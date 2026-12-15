@@ -5,3 +5,4 @@ tar-exclude.txt
 *.md
 *.png
 settings
+music
