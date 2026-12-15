@@ -182,37 +182,48 @@ local function graphics_outline(x, y, lines, color)
     graphics_text(x, y + i * 2, lines[i + 1], color)
   end
 end
+-- Big "DAEDALUS" logo, 7 rows tall, with a credit line under it. Every letter is 5 cells wide with 1 cell between letters (47 cells),
+-- plus the border on the left: about 50 cells, so it fits the 80-cell boot resolution set above.
+local LOGO_WIDTH = 50
 local function gui_logo(x, y, version, border, primary, accent)
   local bColor = border
   local pColor = primary
   local aColor = accent
-  local logo1 = {
-    "█◣  █  ◢  ███◣   ◢█◣  ◢███◣",
-    "█◥◣ █  █  █  ◥◣ ◢◤ ◥◣ █   ",
-    "█ ◥◣█  █  █   █ █   █ █    ",
-    "█  ◥█  █  █   █ █▃▃▃█ ◥███◣",
-    "█   █  █  █   █ █   █     █",
-    "█   █  █  █  ◢◤ █   █     █",
-    "█   █  ◤  ███◤  █   █ ◢███◤"
+  local glyphs = {
+    D = {"███◣ ", "█  ◥◣", "█   █", "█   █", "█   █", "█  ◢◤", "███◤ "},
+    A = {" ◢█◣ ", "◢◤ ◥◣", "█   █", "█▃▃▃█", "█   █", "█   █", "█   █"},
+    E = {"█████", "█    ", "█    ", "█▃▃▃ ", "█    ", "█    ", "█████"},
+    L = {"█    ", "█    ", "█    ", "█    ", "█    ", "█    ", "█████"},
+    U = {"█   █", "█   █", "█   █", "█   █", "█   █", "◥◣ ◢◤", " ◥█◤ "},
+    S = {"◢███◣", "█    ", "█    ", "◥███◣", "    █", "    █", "◢███◤"}
   }
-  local logo2 = {
-    " ◢█◣ ",
-    "◢◤ ◥◣",
-    "█   █",
-    "█▃▃▃█",
-    "█   █",
-    "█   █",
-    "█   █"
-  }
+  local word = "DAEDALUS"
+  local lines = {}
+  for row = 1, 7 do
+    local line = ""
+    for i = 1, #word do
+      if i > 1 then line = line .. " " end
+      line = line .. glyphs[word:sub(i, i)][row]
+    end
+    lines[row] = line
+  end
+  local lettersWidth = #word * 6 - 1
 
   graphics_text(x + 1, y + 3, "◢", bColor)
   graphics_text(x + 1, y + 14, "◥", bColor)
   graphics_rectangle(x + 1, y + 5, 1, 12, bColor)
-  graphics_rectangle(x + 2, y + 14, 27, 1, bColor)
-  graphics_outline(x + 3, y + 1, logo1, pColor)
-  graphics_outline(x + 19, y + 1, logo2, aColor)
-  graphics_text(x + 27, y + 3, "Ver", aColor)
-  graphics_text(x + 27, y + 5, version, aColor)
+  graphics_rectangle(x + 2, y + 14, lettersWidth + 1, 1, bColor)
+  graphics_outline(x + 3, y + 1, lines, pColor)
+  -- Both A's (2nd and 5th letter) in the accent color
+  graphics_outline(x + 3 + 6, y + 1, glyphs.A, aColor)
+  graphics_outline(x + 3 + 24, y + 1, glyphs.A, aColor)
+  -- Version sits in the hollow of the last letter (S), rows 2 and 3, as in the original logo
+  local versionX = x + 3 + lettersWidth - 5 + 2
+  graphics_text(versionX, y + 3, "Ver", aColor)
+  graphics_text(versionX, y + 5, version, aColor)
+  -- Credit line one row under the bottom border, right-aligned to the letters (same text as the main menu logo)
+  local credit = "by kwangsing3 - github"
+  graphics_text(x + 3 + lettersWidth - #credit, y + 17, credit, pColor)
 end
 
 local x, y = gpu.getResolution()
@@ -224,7 +235,7 @@ local steps = (#scripts + 1)
 table.sort(scripts)
 for i = 2, (#scripts + 1) do
   gui_logo(
-    x / 2 - 15,
+    math.max(0, math.floor(x / 2 - LOGO_WIDTH / 2)),
     y / 2 + 1,
     dofile("/home/NIDAS/nidas_version.lua"),
     screen_divideHex(0x181828, (i / (steps)) ^ 2),
