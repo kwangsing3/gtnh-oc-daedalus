@@ -290,7 +290,7 @@ local function saveSettings()
         location.y,
         graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
         graphics.context().height - 5,
-        "NIDAS 設定",
+        "Daedalus 設定",
         menu
     )
     renderer.update()
@@ -410,7 +410,7 @@ local function generateMenu()
             location.y,
             graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
             graphics.context().height - 5,
-            "NIDAS 設定",
+            "Daedalus 設定",
             menu
         }
     )
