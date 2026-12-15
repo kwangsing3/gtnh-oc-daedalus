@@ -36,17 +36,19 @@ Daedalus 是給 **GregTech: New Horizons 2.9.2** 用的 OpenComputers（OC）基
 | 模組 | 需要 |
 |---|---|
 | 主伺服器 | 轉接器（Adapter）貼著 GT 機器或電力緩衝（LSC、電池箱），用 OC 纜線接到電腦 |
-| 自動補貨 | **ME 介面**（`me_interface`）：轉接器要貼著 ME 介面，再用 OC 纜線接到電腦。轉接器貼著 ME 控制器時，程式認不到 |
-| HUD | OpenGlasses 眼鏡終端（`glasses`）。流體顯示需要 **AE2FC 二合一接口**（轉接器上顯示為 `fluid_interface`），程式透過它的 `getFluidsInNetwork()` 讀流體 |
-| 流體選擇 | AE2FC 二合一接口（`fluid_interface`）、眼鏡終端 |
+| 自動補貨 | **ME 控制器**（`me_controller`）：轉接器貼著 ME 控制器，再用 OC 纜線把轉接器接到電腦 |
+| HUD | OpenGlasses 眼鏡終端（`glasses`）。流體顯示需要 **ME 控制器**（`me_controller`），程式透過它的 `getFluidsInNetwork()` 讀流體 |
+| 流體選擇 | ME 控制器（`me_controller`）、眼鏡終端 |
 | 電力控制 | 紅石 I/O（`redstone`）；並啟用主伺服器模組，設好電力緩衝 |
 | 機器顯示 | 啟用主伺服器模組 |
 | 礦石處理 | 兩台轉運器（`transposer`），設定畫面內有擺放說明 |
-| 注魔 | ME 介面、轉運器、紅石 I/O；建議用獨立電腦接 ME 子網路 |
+| 注魔 | ME 控制器（`me_controller`）、轉運器、紅石 I/O；建議用獨立電腦接 ME 子網路 |
 
-> **流體與物品要接不同的介面。** GTNH 的普通 ME 介面（`me_interface`）讀不到流體，所以 HUD 流體顯示和流體選擇是從 AE2FC 二合一接口（`fluid_interface`）讀；自動補貨仍然要接普通 ME 介面。
-> 兩種都要用時，可以讓同一個轉接器同時貼著兩種介面（轉接器的每一面都能接一個方塊），或各用一個轉接器，再用 OC 纜線接到電腦。
-> 沒接 `fluid_interface` 時，程式會退回從 `me_interface` 讀，讀不到就略過流體顯示，不會報錯停下。
+> **查 ME 網路要把轉接器貼在 ME 控制器旁。** 遊戲內實測，只有 ME 控制器（`me_controller`）提供查網路的方法（樣板、物品、流體、源質、合成 CPU）：
+> - 普通 ME 接口（`me_interface`）、AE2FC 二合一接口（`fluid_interface`）只有介面設定的方法，讀不到網路。
+> - 轉接器接在 P2P 通道上只會出現 `aemultipart`，也讀不到網路。
+>
+> 自動補貨、HUD 流體顯示、流體選擇、注魔都從 ME 控制器讀；找不到時才退回 `me_interface`。都讀不到時不會讓主程式停掉：自動補貨會顯示接線提示，流體顯示則略過。
 
 # **安裝**
 
@@ -103,7 +105,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
   - 偵測到無線電網時，改顯示 5 分鐘與 1 小時的平均值，以及無線電網的儲電量。
 - **工具列：** 遊戲內時間（第幾年第幾天）與現實時間。
 - **通知：** 機器停機或需要維護時跳出通知，恢復後自動消失。
-- **流體顯示：** 用長條顯示 ME 網路中選定流體的存量與最大值。最大值是程式記錄的歷史最高值。流體從 AE2FC 二合一接口（`fluid_interface`）讀取。
+- **流體顯示：** 用長條顯示 ME 網路中選定流體的存量與最大值。最大值是程式記錄的歷史最高值。流體從 ME 控制器（`me_controller`）讀取。
 
 ## **電力控制**（`modules/tools/powerControl.lua`）
 
@@ -124,7 +126,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 - 在 ME 子網路中找出符合的注魔樣板。
 - 確認源質足夠、而且有空閒的合成 CPU 後，把材料放上祭壇並開始注魔，完成後取出成品。
-- 目前只支援一座祭壇、一台轉運器、一個 ME 介面。
+- 目前只支援一座祭壇、一台轉運器；ME 網路從 ME 控制器讀取。
 
 ## **自動補貨**（`modules/tools/autostocker.lua`）
 
@@ -147,11 +149,11 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 - 讀樣板不再等所有 CPU 空閒；舊版會一直等到全部 CPU 閒下來才顯示。
 - 「自動下單」可以關閉下單。關閉時，仍會追蹤已下的單和做逾時取消。
 - ME 與 CPU 的呼叫都包在 `pcall` 裡，出錯只記一筆，程式繼續跑。
-- 沒接 ME 介面時，不會讓主程式停掉，會顯示接線提示，並每分鐘重試一次。
+- 找不到 ME 控制器時，不會讓主程式停掉，會顯示接線提示，並每分鐘重試一次。
 
 ## **流體選擇**（`modules/displays/fluidSelector.lua`）
 
-- 列出 ME 網路中的流體（從 AE2FC 二合一接口 `fluid_interface` 讀取），替每副眼鏡挑選要在 HUD 顯示哪些流體、以什麼順序顯示。
+- 列出 ME 網路中的流體（從 ME 控制器 `me_controller` 讀取），替每副眼鏡挑選要在 HUD 顯示哪些流體、以什麼順序顯示。
 - 可調整：名稱與數量的縮放、文字顏色、寬度、長條高度與位置。
 
 ## **礦石處理**（`modules/tools/OreProcessing.lua`）
@@ -177,7 +179,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 | 畫面上的訊息 | 原因與處理 |
 |---|---|
 | `找不到網卡：主伺服器需要插入網卡或無線網卡才能執行。` | 主伺服器模組需要網路卡或無線網路卡，插上後重新開機。 |
-| `找不到 ME 介面（me_interface），無法自動補貨。` | 自動補貨找不到 ME 介面。請把轉接器貼在 **ME 介面**旁，再用 OC 纜線接到這台電腦；貼著 ME 控制器（`me_controller`）程式認不到。接好後約一分鐘內會自動開始。 |
+| `找不到 ME 控制器（me_controller），無法自動補貨。` | 自動補貨找不到 ME 控制器。請把轉接器貼在 **ME 控制器**旁，可用 OC 纜線把轉接器接到這台電腦。ME 接口、二合一接口、P2P 都讀不到網路。接好後約一分鐘內會自動開始。 |
 | `更新失敗！`，下方附一行原因 | `setup` 有某一步失敗，例如下載失敗或解壓縮不完整。電腦**不會**重新開機，舊版與開機檔維持原樣。依原因修正（多半是網際網路卡或網路），再執行一次 `setup`。 |
 | `attempt to index a nil value (global 'unicode')` | v1.61 的 `setup.lua` 從主選單執行時的錯誤，見「[更新](#更新)」，手動換掉一次 `setup.lua`。 |
 | `未安裝導航升級！` | 在機器人上執行時缺少導航升級，把升級放進插槽。 |
