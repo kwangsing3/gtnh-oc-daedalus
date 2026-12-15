@@ -144,7 +144,9 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 **啟動與容錯：**
 - 開機就讀目標量並開始補貨，不必先開畫面，也不必先讀完整份樣板清單。
-- 編輯畫面的樣板清單只在第一次開畫面時讀一次（樣板多時要好幾分鐘），讀完快取到 `/home/NIDAS/settings/autostockerPatterns`，之後開畫面直接用快取。
+- 編輯畫面的樣板清單只在第一次開畫面時讀一次，讀完快取到 `/home/NIDAS/settings/autostockerPatterns`，之後開畫面直接用快取。
+  - 先用 `getItemsInNetwork({isCraftable = true})` 一次拿回所有可合成物品，通常很快。
+  - 這個呼叫出錯、沒有回傳，或回傳的物品沒有 `isCraftable` 欄位時，改成逐個樣板讀取，右側紀錄會寫一行說明。逐個讀取每個樣板至少 1 tick，樣板多或 TPS 低時要好幾分鐘，畫面上會顯示進度。
 - 新增或移除樣板後，按畫面底部的「重新讀取樣板」更新清單。
 - 讀樣板不再等所有 CPU 空閒；舊版會一直等到全部 CPU 閒下來才顯示。
 - 「自動下單」可以關閉下單。關閉時，仍會追蹤已下的單和做逾時取消。
