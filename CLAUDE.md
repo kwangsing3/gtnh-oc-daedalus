@@ -25,14 +25,15 @@
 
 ## 發佈
 
-- 推 `master` 產生正式 Release（`NIDAS.tar`）。
-- 其他分支產生 `auto-release-<分支名>` 預先發行版。
-- 刪除分支會刪除對應的 Release。
+- 發佈方式：推 tag（`auto-release*` 以外）才產生正式 Release（`NIDAS.tar`），由 `CI-master` 執行；推 `master` 不會發佈。`CI-master` 的觸發條件（只寫 `tags-ignore: auto-release*`）就是為此，不要改。
+- 發佈前先在 `master` 上調高 `nidas_version.lua` 的版本號並推上去，再推 tag；遊戲內的更新檢查讀的是 `master` 上的 `nidas_version.lua`。
+- 推 `master` 以外的分支，由 `CI-test` 產生 `auto-release-<分支名>` 預先發行版。
+- 刪除分支時 `CI-delete` 會刪除對應的 Release（`dev-drprasad/delete-tag-and-release@v1.1`，權杖用 `github_token` 輸入傳入）。
+- 打包、安裝與開發循環的細節寫在 `README.md` 的「建置方式」「開發循環」。
 - `setup.lua` 的下載網址與 `configuration/menu.lua` 的版本檢查網址都要指向 `kwangsing3/gtnh-oc-daedalus`：
   - Release：`https://github.com/kwangsing3/gtnh-oc-daedalus/releases/latest/download/NIDAS.tar`
   - raw 檔：`https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/nidas_version.lua`
-- 權杖使用 repo secret `RELEASE_SECRET`，或內建 `GITHUB_TOKEN`（workflow 需加 `permissions: contents: write`）。權杖不得寫進程式或提交。
-- 發佈前遞增 `nidas_version.lua` 的版本號。
+- 權杖使用 repo secret `RELEASE_SECRET`（已設定），或內建 `GITHUB_TOKEN`（workflow 需加 `permissions: contents: write`）。權杖不得寫進程式或提交。
 
 ## 範圍
 
