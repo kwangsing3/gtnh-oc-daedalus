@@ -20,13 +20,57 @@ function gui.borderColor() return borderColor end
 function gui.primaryColor() return primaryColor end
 function gui.accentColor() return accentColor end
 
+--Display width in screen cells. CJK characters take 2 cells and 3 bytes in UTF-8, so #text is wrong for them.
+local function textWidth(text)
+    return uc.wlen(tostring(text))
+end
+gui.textWidth = textWidth
+
+--Cuts text so it takes at most maxWidth screen cells, without splitting a multi-byte character.
+local function truncate(text, maxWidth)
+    text = tostring(text)
+    if maxWidth < 0 then maxWidth = 0 end
+    if textWidth(text) <= maxWidth then return text end
+    local result = ""
+    for i = 1, uc.len(text) do
+        local char = uc.sub(text, i, i)
+        if textWidth(result .. char) > maxWidth then break end
+        result = result .. char
+    end
+    return result
+end
+gui.truncate = truncate
+
+--Stored values stay in English (e.g. "None"); only the text shown on screen is translated.
+local valueLabels = {
+    None = "無"
+}
+function gui.displayValue(value)
+    if value == nil then return value end
+    return valueLabels[value] or value
+end
+
+local colorLabels = {
+    red = "紅", lime = "萊姆綠", blue = "藍", magenta = "洋紅", yellow = "黃", cyan = "青",
+    greenYellow = "黃綠", green = "綠", darkOliveGreen = "暗橄欖綠", indigo = "靛", purple = "紫",
+    electricBlue = "電光藍", dodgerBlue = "道奇藍", steelBlue = "鋼藍", darkSlateBlue = "暗岩藍",
+    midnightBlue = "午夜藍", darkBlue = "深藍", darkOrange = "暗橙", rosyBrown = "玫瑰褐",
+    golden = "金", maroon = "栗紅", black = "黑", white = "白", gray = "灰", lightGray = "淺灰",
+    darkGray = "深灰", darkSlateGrey = "暗岩灰"
+}
+--Translated name of a color from lib.graphics.colors; the color keys themselves are not changed.
+function gui.colorLabel(name)
+    if name == nil then return nil end
+    return colorLabels[name] or name
+end
+
 --Creates a bounded 3-tall button.
 --  text = Text to display on button
 --  onClick = Function to call when button is pressed
 --  args = Arguments to pass to the button
 --  [width] = Optional width to force the button to be a certain width. Defaults to the length of the text + 2
 function gui.bigButton(x, y, text, onClick, args, width, suppressFlash)
-    width = width or #text+2
+    width = width or textWidth(text)+2
     local gpu = graphics.context().gpu
     local page = renderer.createObject(x, y, width, 3, true)
     gpu.setActiveBuffer(page)
@@ -42,10 +86,10 @@ function gui.bigButton(x, y, text, onClick, args, width, suppressFlash)
     middle = middle .. "│"
     bottom = bottom .. "╯"
     graphics.outline(1, 1, {top, middle, bottom}, primaryColor)
-    graphics.text(width/2 - #text/2 + 1, 3, text, accentColor)
+    graphics.text(math.floor(width/2 - textWidth(text)/2 + 1), 3, text, accentColor)
     local function flash()
         graphics.outline(x, y*2-1, {top, middle, bottom}, accentColor)
-        graphics.text(x+width/2 - #text/2, y*2+1, text, accentColor)
+        graphics.text(math.floor(x+width/2 - textWidth(text)/2), y*2+1, text, accentColor)
         local function done()
             gpu.bitblt(0, x, y, width, 3, page, 1, 1)
         end
@@ -64,7 +108,11 @@ end
 function gui.smallButton(x, y, text, onClick, args, width, color, leftAlign)
     color = color or primaryColor
     text = tostring(text)
-    width = width or #text+2
+    if width then
+        --Keep the label inside the button (2 cells of padding), e.g. long item or fluid names in lists.
+        text = truncate(text, width-2)
+    end
+    width = width or textWidth(text)+2
     leftAlign = leftAlign or false
     local gpu = graphics.context().gpu
     local page = renderer.createObject(x, y, width, 1, true)
@@ -72,7 +120,7 @@ function gui.smallButton(x, y, text, onClick, args, width, color, leftAlign)
     if leftAlign then
         graphics.text(2, 1, text, color)
     else
-        graphics.text(math.ceil(width/2 - #text/2 + 1), 1, text, color)
+        graphics.text(math.ceil(width/2 - textWidth(text)/2 + 1), 1, text, color)
     end
     renderer.setClickable(page, onClick, args, {x, y}, {x+width, y+1})
     gpu.setActiveBuffer(0)
@@ -99,7 +147,7 @@ function gui.listFrame(x, y, width, height, title)
     gpu.setActiveBuffer(page)
     graphics.outline(1, 1, borders, borderColor)
     if title ~= nil then
-        graphics.text(math.ceil(1+width/2-#title/2), 3, title, borderColor)
+        graphics.text(math.ceil(1+width/2-textWidth(title)/2), 3, title, borderColor)
     end
     gpu.setActiveBuffer(0)
     return page
@@ -147,18 +195,18 @@ function gui.textInput(x, y, maxWidth, startValue)
         local _, _, key, _, _ = event.pull(0.05, "key_down")
         if key ~= nil then
             value = key
-            if #returnString < maxWidth then
+            if textWidth(returnString) < maxWidth then
                 if key >= 32 and key <= 126 then
                     returnString = returnString..uc.char(key)
                 end
             end
             if key == 8 then
-                returnString = returnString:sub(1, -2)
+                returnString = uc.sub(returnString, 1, -2)
             end
             local padded = returnString
-            if #returnString ~= maxWidth then
+            if textWidth(returnString) ~= maxWidth then
                 padded = returnString.."_"
-                for i = 2, maxWidth-#returnString+1 do padded = padded.." " end
+                for i = 2, maxWidth-textWidth(returnString)+1 do padded = padded.." " end
             end
             graphics.text(x, -1+2*y, padded, accentColor)
         end
@@ -169,7 +217,7 @@ function gui.textInput(x, y, maxWidth, startValue)
         event.push("touch", _, x, y+1)
     end
     local padded = returnString
-    for i = 1, maxWidth-#padded+1 do padded = padded.." " end
+    for i = 1, maxWidth-textWidth(padded)+1 do padded = padded.." " end
     graphics.text(x, -1+2*y, padded, primaryColor)
     renderer.multicast()
     return returnString
@@ -184,22 +232,44 @@ local function split(string, sep)
     return words
 end
 
+--Splits text into wrap units: runs of ASCII non-space characters stay together as one word,
+--every other character (e.g. CJK) is its own unit, and spaces are kept as " " units.
+local function wrapTokens(text)
+    local tokens = {}
+    local word = ""
+    for i = 1, uc.len(text) do
+        local char = uc.sub(text, i, i)
+        if char == " " then
+            if word ~= "" then table.insert(tokens, word); word = "" end
+            table.insert(tokens, " ")
+        elseif #char == 1 then
+            word = word .. char
+        else
+            if word ~= "" then table.insert(tokens, word); word = "" end
+            table.insert(tokens, char)
+        end
+    end
+    if word ~= "" then table.insert(tokens, word) end
+    return tokens
+end
+
 --Creates a bounded text box that wraps the text.
 function gui.wrappedTextBox(x, y, width, height, text, title)
     local page = gui.listFrame(x, y, width, height, title)
     local gpu = graphics.context().gpu
-    local words = split(text, " ")
+    local tokens = wrapTokens(text or "")
     local lines = {}
-    local line = ""
-    for i = 1, #words do
-        if #line+#words[i] < width-3 then
-            line = line .. " " .. words[i]
-        else
+    local line = " "
+    for i = 1, #tokens do
+        local token = tokens[i]
+        if textWidth(line) + textWidth(token) < width-2 then
+            line = line .. token
+        elseif token ~= " " then
             table.insert(lines, line)
-            line = " "..words[i]
+            line = " " .. token
         end
     end
-    if #line > 0 then
+    if textWidth(line) > 1 then
         table.insert(lines, line)
     end
     gpu.setActiveBuffer(page)
@@ -322,8 +392,9 @@ function gui.colorSelection(x, y, colorList)
     end
     for name, value in pairs(colorList) do
         if type(name) == "string" then
-            if #name > longestName then longestName = #name end
-            table.insert(colorTable, {name, value})
+            local label = gui.colorLabel(name)
+            if textWidth(label) > longestName then longestName = textWidth(label) end
+            table.insert(colorTable, {label, value})
         end
     end
     table.sort(colorTable, compareColors)
@@ -334,7 +405,7 @@ function gui.colorSelection(x, y, colorList)
     gpu.setActiveBuffer(page)
     graphics.rectangle(1, 1, 5+longestName, 6+2*#colorTable, borderColor)
     graphics.rectangle(5, 3, longestName, 2+2*#colorTable, colors.black)
-    graphics.text(5, 3, "Custom")
+    graphics.text(5, 3, "自訂")
     for i = 1, #colorTable do
         graphics.text(5, 3+2*i, colorTable[i][1], colorTable[i][2])
         graphics.rectangle(2, 3+2*i, 2, 2, colorTable[i][2])
@@ -358,7 +429,7 @@ function gui.colorSelection(x, y, colorList)
     if touchX > x and touchX < x+longestName+4 and touchY > y and touchY < y+height then
         if touchY == y + 1 then
             if customColor ~= nil then
-                return tonumber(customColor), "Custom", longestName
+                return tonumber(customColor), "自訂", longestName
             else
                 return nil
             end
@@ -403,7 +474,7 @@ function gui.selectionBox(x, y, choices)
     end
 
     for i = 1, #choices do
-        if #choices[i].displayName > longestName then longestName = #choices[i].displayName end
+        if textWidth(choices[i].displayName) > longestName then longestName = textWidth(choices[i].displayName) end
     end
     longestName = longestName + 2
     local height = #choices + 2
@@ -484,10 +555,10 @@ local function setColorAttribute(x, y, tableToModify, tableValue, attribute)
     if value ~= nil then
         if tableValue ~= nil then
             tableToModify[tableValue][attribute] = value
-            for i = 1, longest-#name do name = name .. " " end
+            for i = 1, longest-textWidth(name) do name = name .. " " end
         else
             tableToModify[attribute] = value
-            for i = 1, longest-#name do name = name .. " " end
+            for i = 1, longest-textWidth(name) do name = name .. " " end
         end
         graphics.text(x, 2*y-1, name, value)
     end
@@ -503,7 +574,7 @@ local function setBooleanAttribute(x, y, tableToModify, tableValue, attribute)
     local value = not startValue
     local color = borderColor
     local displayName = ""
-    if value then displayName = "Enabled"; color = primaryColor else displayName = "Disabled" end
+    if value then displayName = "啟用"; color = primaryColor else displayName = "停用" end
     graphics.text(x, y*2-1, displayName.." ", color)
     renderer.multicast()
     if value ~= nil then
@@ -545,7 +616,7 @@ local function setComponentAttribute(x, y, tableToModify, tableValue, attribute,
         end
     end
     table.insert(components,
-    {displayName = "None",
+    {displayName = gui.displayValue("None"),
     value = "None",
     args = nil})
     local value = gui.selectionBox(x+2, y, components)
@@ -553,11 +624,11 @@ local function setComponentAttribute(x, y, tableToModify, tableValue, attribute,
         if tableValue ~= nil then
             if value == "None" then tableToModify[tableValue][attribute] = nil end
             tableToModify[tableValue][attribute] = value
-            graphics.text(x, y*2-1, value, primaryColor)
+            graphics.text(x, y*2-1, gui.displayValue(value), primaryColor)
         else
             if value == "None" then tableToModify[attribute] = nil end
             tableToModify[attribute] = value
-            graphics.text(x, y*2-1, value, primaryColor)
+            graphics.text(x, y*2-1, gui.displayValue(value), primaryColor)
         end
     end
 end
@@ -570,7 +641,7 @@ function gui.multiAttributeList(x, y, page, pageTable, attributeData, dataTable,
     dataValue = dataValue or nil
     local longestAttribute = 0
     for i = 1, #attributeData do
-        if #attributeData[i].name > longestAttribute then longestAttribute = #attributeData[i].name end
+        if textWidth(attributeData[i].name) > longestAttribute then longestAttribute = textWidth(attributeData[i].name) end
     end
     for i = 1, #attributeData do
         local attribute = attributeData[i].attribute
@@ -581,19 +652,19 @@ function gui.multiAttributeList(x, y, page, pageTable, attributeData, dataTable,
         graphics.context().gpu.setActiveBuffer(page)
         graphics.text(3, 2*y+2*i-1, name)
         if type == "string" then
-            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, displayName or attributeData[i].defaultValue or "None", setTextAttribute, {x+longestAttribute+1, y+i, dataTable, dataValue, attribute, maxLength}, maxLength, nil, true))
+            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, gui.displayValue(displayName or attributeData[i].defaultValue or "None"), setTextAttribute, {x+longestAttribute+1, y+i, dataTable, dataValue, attribute, maxLength}, maxLength, nil, true))
         elseif type == "number" then
-            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, displayName or attributeData[i].defaultValue or "None", setNumberAttribute, {x+longestAttribute+1, y+i, dataTable, dataValue, attribute, attributeData[i].minValue, attributeData[i].maxValue, maxLength}))
+            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, gui.displayValue(displayName or attributeData[i].defaultValue or "None"), setNumberAttribute, {x+longestAttribute+1, y+i, dataTable, dataValue, attribute, attributeData[i].minValue, attributeData[i].maxValue, maxLength}))
         elseif type == "color" then
-            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, colors[displayName] or "Custom", setColorAttribute,
+            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, gui.colorLabel(colors[displayName]) or "自訂", setColorAttribute,
             {x+longestAttribute+1, y+i, dataTable, dataValue, attribute}, _, displayName or attributeData[i].defaultValue))
         elseif type == "boolean" then
             local color = borderColor
-            if displayName then displayName = "Enabled"; color = primaryColor else displayName = "Disabled" end
+            if displayName then displayName = "啟用"; color = primaryColor else displayName = "停用" end
             table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, displayName, setBooleanAttribute, {x+longestAttribute+1, y+i, dataTable, dataValue, attribute, attributeData[i].defaultValue}, _, color))
         elseif type == "header" then --Do nothing
         elseif type == "component" then
-            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, displayName or attributeData[i].defaultValue or "None", setComponentAttribute, {x+longestAttribute+1, y+i, dataTable, dataValue, attribute, attributeData[i].componentType, attributeData[i].nameTable}))
+            table.insert(pageTable, gui.smallButton(x+longestAttribute, y+i, gui.displayValue(displayName or attributeData[i].defaultValue or "None"), setComponentAttribute, {x+longestAttribute+1, y+i, dataTable, dataValue, attribute, attributeData[i].componentType, attributeData[i].nameTable}))
         end
     end
     return pageTable
