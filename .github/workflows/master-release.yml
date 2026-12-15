@@ -21,17 +21,18 @@ jobs:
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Build
         run: tar -cvf NIDAS.tar .shrc --exclude-from=tar-exclude.txt *
       - name: Extract branch name
         shell: bash
         run: echo "branch=${GITHUB_REF#refs/heads/}" >> "$GITHUB_OUTPUT"
         id: get_branch_name
-      - uses: meeDamian/github-release@v2.0.3
+      - uses: softprops/action-gh-release@v3
         with:
           token: ${{ secrets.RELEASE_SECRET }}
+          tag_name: ${{ github.ref_name }}
+          name: Daedalus ${{ github.ref_name }}
           prerelease: false
-          gzip: false
           files: NIDAS.tar
-          allow_override: true
+          overwrite_files: true

@@ -17,15 +17,8 @@ jobs:
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Extract branch name
-        shell: bash
-        run: echo "branch=${{ github.event.ref }}" >> "$GITHUB_OUTPUT"
-        id: get_branch_name
-      - uses: dev-drprasad/delete-tag-and-release@v1.1
-        with:
-          delete_release: true
-          tag_name: 'auto-release-${{ steps.get_branch_name.outputs.branch }}'
-          github_token: ${{ secrets.RELEASE_SECRET }}
+      # 用 runner 內建的 gh CLI 刪除 Release 與 tag，不依賴第三方 action
+      - name: Delete auto-release
+        run: gh release delete "auto-release-${{ github.event.ref }}" --cleanup-tag --yes -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SECRET }}
