@@ -414,11 +414,14 @@ local function generateMenu()
             menu
         }
     )
-    if updateAvailable() then
-        gui.smallButton(graphics.context().width - 21, graphics.context().height, "有可用更新！", update)
-    end
     local version = require("nidas_version")
-    gui.smallLogo(graphics.context().width - gui.smallLogoWidth(version), graphics.context().height - 4, version)
+    local logoX = graphics.context().width - gui.smallLogoWidth(version)
+    if updateAvailable() then
+        --The logo now uses the bottom row too (credit line), so put the button left of the whole logo
+        local updateLabel = "有可用更新！"
+        gui.smallButton(logoX - 1 - (gui.textWidth(updateLabel) + 2), graphics.context().height, updateLabel, update)
+    end
+    gui.smallLogo(logoX, graphics.context().height - 4, version)
     addWindowButtons()
     component.gpu.fill(1, 1, 160, 50, " ")
     renderer.update()

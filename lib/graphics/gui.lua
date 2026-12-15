@@ -712,7 +712,7 @@ function gui.logo(x, y, version, border, primary, accent)
     --gpu.setActiveBuffer(0)
 end
 
---Small "DAEDALUS" logo with the version number, 4 rows tall.
+--Small "DAEDALUS" logo with the version number (4 rows) and a credit line under it (5th row, right-aligned).
 --Letters are 20 cells wide; the object grows with the version text, use gui.smallLogoWidth to right-align it.
 local smallLogoLetters = {
     "▛▚▗▀▖▛▀ ▛▚▗▀▖▌ ▌▐ ▞▀",
@@ -725,6 +725,7 @@ local smallLogoA = {
     "▐ ▌",
 }
 local smallLogoVersionX = 3 + textWidth(smallLogoLetters[1]) + 1
+gui.smallLogoCredit = "by kwangsing3 - github"
 
 function gui.smallLogoWidth(version)
     return smallLogoVersionX + textWidth(tostring(version))
@@ -733,7 +734,7 @@ end
 function gui.smallLogo(x, y, version)
     version = tostring(version)
     local width = gui.smallLogoWidth(version)
-    local page = renderer.createObject(x, y, width, 4)
+    local page = renderer.createObject(x, y, width, 5)
     local gpu = graphics.context().gpu
     gpu.setActiveBuffer(page)
     graphics.text(1, 3, "◢", borderColor)
@@ -746,6 +747,7 @@ function gui.smallLogo(x, y, version)
     graphics.text(smallLogoVersionX, 5, version, accentColor)
     graphics.text(width, 5, "◢", borderColor)
     graphics.text(width, 7, "◤", borderColor)
+    graphics.text(width - textWidth(gui.smallLogoCredit) + 1, 9, gui.smallLogoCredit, borderColor)
     gpu.setActiveBuffer(0)
 end
 
