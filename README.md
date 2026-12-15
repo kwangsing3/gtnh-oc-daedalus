@@ -37,14 +37,16 @@ Daedalus 是給 **GregTech: New Horizons 2.9.2** 用的 OpenComputers（OC）基
 |---|---|
 | 主伺服器 | 轉接器（Adapter）貼著 GT 機器或電力緩衝（LSC、電池箱），用 OC 纜線接到電腦 |
 | 自動補貨 | **ME 介面**（`me_interface`）：轉接器要貼著 ME 介面，再用 OC 纜線接到電腦。轉接器貼著 ME 控制器時，程式認不到 |
-| HUD | OpenGlasses 眼鏡終端（`glasses`）。流體顯示需要 ME 介面，程式透過它的 `getFluidsInNetwork()` 讀流體 |
-| 流體選擇 | ME 介面、眼鏡終端 |
+| HUD | OpenGlasses 眼鏡終端（`glasses`）。流體顯示需要 **AE2FC 二合一接口**（轉接器上顯示為 `fluid_interface`），程式透過它的 `getFluidsInNetwork()` 讀流體 |
+| 流體選擇 | AE2FC 二合一接口（`fluid_interface`）、眼鏡終端 |
 | 電力控制 | 紅石 I/O（`redstone`）；並啟用主伺服器模組，設好電力緩衝 |
 | 機器顯示 | 啟用主伺服器模組 |
 | 礦石處理 | 兩台轉運器（`transposer`），設定畫面內有擺放說明 |
 | 注魔 | ME 介面、轉運器、紅石 I/O；建議用獨立電腦接 ME 子網路 |
 
-> 哪一種 ME 介面（一般介面或二合一介面）能讀到流體，以遊戲內實測為準。
+> **流體與物品要接不同的介面。** GTNH 的普通 ME 介面（`me_interface`）讀不到流體，所以 HUD 流體顯示和流體選擇是從 AE2FC 二合一接口（`fluid_interface`）讀；自動補貨仍然要接普通 ME 介面。
+> 兩種都要用時，可以讓同一個轉接器同時貼著兩種介面（轉接器的每一面都能接一個方塊），或各用一個轉接器，再用 OC 纜線接到電腦。
+> 沒接 `fluid_interface` 時，程式會退回從 `me_interface` 讀，讀不到就略過流體顯示，不會報錯停下。
 
 # **安裝**
 
@@ -101,7 +103,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
   - 偵測到無線電網時，改顯示 5 分鐘與 1 小時的平均值，以及無線電網的儲電量。
 - **工具列：** 遊戲內時間（第幾年第幾天）與現實時間。
 - **通知：** 機器停機或需要維護時跳出通知，恢復後自動消失。
-- **流體顯示：** 用長條顯示 ME 網路中選定流體的存量與最大值。最大值是程式記錄的歷史最高值。
+- **流體顯示：** 用長條顯示 ME 網路中選定流體的存量與最大值。最大值是程式記錄的歷史最高值。流體從 AE2FC 二合一接口（`fluid_interface`）讀取。
 
 ## **電力控制**（`modules/tools/powerControl.lua`）
 
@@ -146,7 +148,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 ## **流體選擇**（`modules/displays/fluidSelector.lua`）
 
-- 列出 ME 網路中的流體，替每副眼鏡挑選要在 HUD 顯示哪些流體、以什麼順序顯示。
+- 列出 ME 網路中的流體（從 AE2FC 二合一接口 `fluid_interface` 讀取），替每副眼鏡挑選要在 HUD 顯示哪些流體、以什麼順序顯示。
 - 可調整：名稱與數量的縮放、文字顏色、寬度、長條高度與位置。
 
 ## **礦石處理**（`modules/tools/OreProcessing.lua`）
