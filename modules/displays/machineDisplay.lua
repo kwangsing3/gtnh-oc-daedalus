@@ -73,7 +73,7 @@ local function genericMachine(savedX, savedY, skipRendering)
     graphics.text(14, 1, "╶", border)
     graphics.text(16, 3, "┭───╯", border)
     graphics.text(16, 5, "┊", border)
-    graphics.text(3, 1, "Set Address", accent)
+    graphics.text(3, 1, "設定機器", accent)
     reset(1, 1)
 
     local function fillBar(x, y, percentage)
@@ -112,16 +112,16 @@ local function genericMachine(savedX, savedY, skipRendering)
             graphics.text(x+16, y*2+3, maxString, progress)
             if maxProgress - currentProgress <= 5 then reset(x, y, true) end
             if data.state.name == states.BROKEN.name then
-                graphics.text(x+1, y*2+1, "Broken", accent)
+                graphics.text(x+1, y*2+1, "故障", accent)
             end
         elseif data.state.name == states.IDLE.name then
             reset(x, y)
         elseif data.state.name == states.OFF.name then
             reset(x, y)
-            graphics.text(x+1, y*2+1, "Disabled", 0xFF0000)
+            graphics.text(x+1, y*2+1, "已停機", 0xFF0000)
         elseif data.state.name == states.MISSING.name then
             reset(x, y)
-            graphics.text(x+1, y*2+1, "Not Found", 0xFF0000)
+            graphics.text(x+1, y*2+1, "找不到", 0xFF0000)
         end
     end
     local function delete()
@@ -166,7 +166,7 @@ local function genericMachine(savedX, savedY, skipRendering)
             local name = knownMachines[value].name
             graphics.text(1, 1, "┎╴╶────────────────╮", border)
             graphics.text(3, 1, name, accent)
-            graphics.text(3+#name, 1, "╶", border)
+            graphics.text(3+gui.textWidth(name), 1, "╶", border)
             gpu.setActiveBuffer(0)
             renderer.update()
             table.insert(machineList, {address = value, x = xLoc, y = yLoc, update = update})
@@ -174,10 +174,10 @@ local function genericMachine(savedX, savedY, skipRendering)
         end
     end
     local onActivation = {
-        {displayName = "Set Address",
+        {displayName = "設定機器",
         value = setMachine,
         args = {}},
-        {displayName = "Remove",
+        {displayName = "移除",
         value = delete,
         args = {}}
     }
@@ -200,7 +200,7 @@ local function displayView()
     local context = graphics.context()
     machineList = {}
     renderer.switchWindow("machineDisplay")
-    gui.smallButton(1, (context.height), "< < < Return", returnToMenu, {}, nil, gui.primaryColor())
+    gui.smallButton(1, (context.height), "< < < 返回", returnToMenu, {}, nil, gui.primaryColor())
     local divider = renderer.createObject(1, context.height - 1, context.width, 1)
     context.gpu.setActiveBuffer(divider)
     local bar = ""
@@ -208,7 +208,7 @@ local function displayView()
     graphics.text(1, 1, bar, gui.borderColor())
     context.gpu.setActiveBuffer(0)
     local onActivation = {
-        {displayName = "Add Display",
+        {displayName = "新增顯示",
         value = genericMachine,
         args = {}}
     }
@@ -217,7 +217,7 @@ local function displayView()
 end
 
 function machineDisplay.windowButton()
-    return {name = "Machines", func = displayView}
+    return {name = "機器", func = displayView}
 end
 --gui.bigButton(40, graphics.context().height-4, "Machines", displayView, _, _, true)
 

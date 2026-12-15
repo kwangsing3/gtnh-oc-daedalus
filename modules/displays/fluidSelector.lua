@@ -116,11 +116,11 @@ local function stockingEditor()
         renderer.removeObject(editorPages)
     end
     editorPages = {}
-    editorPage = gui.listFrame(x+width+1, 1, context.width - width - 2 - x, height, "Fluid Display")
+    editorPage = gui.listFrame(x+width+1, 1, context.width - width - 2 - x, height, "流體顯示")
     table.insert(editorPages, editorPage)
 
     context.gpu.setActiveBuffer(editorPage)
-    graphics.text(3, 5, "User:", 0xFFFFFF)
+    graphics.text(3, 5, "玩家：", 0xFFFFFF)
 
     if selectedGlasses then
         local fluidsDisplayed = 0
@@ -131,7 +131,7 @@ local function stockingEditor()
 
                 local onActivation = {
                     {
-                        displayName = "Remove from HUD",
+                        displayName = "從 HUD 移除",
                         value = removeFluidFromGlasses,
                         args = {fluid.id}
                     }
@@ -154,9 +154,9 @@ local function stockingEditor()
         end
     end
     local displayName = selectedGlasses
-    table.insert(editorPages, gui.smallButton(x+width+9, 3, displayName or "[ Select ]", gui.selectionBox, {x+56, y+2, onActivation}))
+    table.insert(editorPages, gui.smallButton(x+width+9, 3, displayName or "[ 選擇 ]", gui.selectionBox, {x+56, y+2, onActivation}))
     context.gpu.setActiveBuffer(0)
-    table.insert(editorPages, gui.bigButton(x+width+1, height+1, "Save Configuration", save, {}, context.width - width - 2 - x, false))
+    table.insert(editorPages, gui.bigButton(x+width+1, height+1, "儲存設定", save, {}, context.width - width - 2 - x, false))
 
     renderer.update(editorPages)
 end
@@ -202,7 +202,7 @@ local function displayPatterns(filterString)
         for fluidID, fluidName in pairs(fluids) do
             local onActivation = {
                 {
-                    displayName = "Add to HUD",
+                    displayName = "加入 HUD",
                     value = addFluidToGlasses,
                     args = {{id=fluidID, name=fluidName}}
                 }
@@ -215,7 +215,7 @@ local function displayPatterns(filterString)
             i = i + 1
             if i > maxEntries then break end
         end
-        idPages = gui.multiButtonList(x, y, buttons, width, height, "Available Fluids", colors.white, true)
+        idPages = gui.multiButtonList(x, y, buttons, width, height, "可用流體", colors.white, true)
         if levelPage == nil then
             levelPage = gui.listFrame(1, 1, x - 1, height, " ")
         end
@@ -273,14 +273,14 @@ local function searchBox()
     graphics.text(1, 1, top, gui.primaryColor())
     graphics.text(1, 3, middle, gui.primaryColor())
     graphics.text(1, 5, bottom, gui.primaryColor())
-    graphics.text(2, 3, "Search:", 0xFFFFFF)
-    gui.multiAttributeList(x, context.height-4, searchFrame, currentConfigWindow, {{name = "Search: ", attribute = "keyword", type = "string", defaultValue = ""}}, searchKey, nil, 35)
+    graphics.text(2, 3, "搜尋：", 0xFFFFFF)
+    gui.multiAttributeList(x, context.height-4, searchFrame, currentConfigWindow, {{name = "搜尋：", attribute = "keyword", type = "string", defaultValue = ""}}, searchKey, nil, 35)
 end
 
 local function discoverFluids(amount)
     amount = amount or 100000
     local context = graphics.context()
-    local frame = gui.listFrame(context.width/2 - 11, context.height/2-3, 26, 4, "Discovering Fluids")
+    local frame = gui.listFrame(context.width/2 - 11, context.height/2-3, 26, 4, "正在讀取流體")
     renderer.update()
     local fluids = component.me_interface.getFluidsInNetwork()
     local total = #fluids
@@ -312,7 +312,7 @@ local function displayView()
     load()
     local context = graphics.context()
     renderer.switchWindow("fluidDisplay")
-    gui.smallButton(1, (context.height), "< < < Return", returnToMenu, {}, nil, gui.primaryColor())
+    gui.smallButton(1, (context.height), "< < < 返回", returnToMenu, {}, nil, gui.primaryColor())
     local divider = renderer.createObject(1, context.height - 1, context.width, 1)
     context.gpu.setActiveBuffer(divider)
     local bar = ""
@@ -334,7 +334,7 @@ local function displayView()
 end
 
 function fluidDisplay.windowButton()
-    return {name = "Fluid Selector", func = displayView}
+    return {name = "流體選擇", func = displayView}
 end
 
 local function saveSettings()
@@ -350,15 +350,15 @@ function fluidDisplay.configure(configX, configY, _, _, _, page)
     graphics.context().gpu.setActiveBuffer(page)
     local configWindow = {}
     local attributeChangeList = {
-        {name = "Name Scale (10-200)", attribute = "nameScale", type = "number", defaultValue = 70, minValue = 10, maxValue = 200},
-        {name = "Amount Scale (10-200)", attribute = "amountScale", type = "number", defaultValue = 70, minValue = 10, maxValue = 200},
-        {name = "Text Color (Hex)", attribute = "textColor", type = "color", defaultValue = 0x111111},
-        {name = "Display Width", attribute = "displayWidth", type = "number", defaultValue = 50, minValue = 10, maxValue = 200},
-        {name = "Bar Height", attribute = "barHeight", type = "number", defaultValue = 8, minValue = 1, maxValue = 100},
-        {name = "Display Height Offset", attribute = "heightOffset", type = "number", defaultValue = 0, minValue = -50, maxValue = 2000},
+        {name = "名稱縮放 (10-200)", attribute = "nameScale", type = "number", defaultValue = 70, minValue = 10, maxValue = 200},
+        {name = "數量縮放 (10-200)", attribute = "amountScale", type = "number", defaultValue = 70, minValue = 10, maxValue = 200},
+        {name = "文字顏色", attribute = "textColor", type = "color", defaultValue = 0x111111},
+        {name = "顯示寬度", attribute = "displayWidth", type = "number", defaultValue = 50, minValue = 10, maxValue = 200},
+        {name = "條高度", attribute = "barHeight", type = "number", defaultValue = 8, minValue = 1, maxValue = 100},
+        {name = "顯示高度偏移", attribute = "heightOffset", type = "number", defaultValue = 0, minValue = -50, maxValue = 2000},
     }
     gui.multiAttributeList(configX + 3, configY + 3, page, configWindow, attributeChangeList, configurationData)
-    table.insert(configWindow, gui.bigButton(configX + 2, configY + tonumber(ySize) - 4, "Save Configuration", saveSettings))
+    table.insert(configWindow, gui.bigButton(configX + 2, configY + tonumber(ySize) - 4, "儲存設定", saveSettings))
     renderer.update()
     return configWindow
 end

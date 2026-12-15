@@ -105,7 +105,7 @@ end
 function hud.configure(x, y, gui, graphics, renderer, page)
     local renderingData = {x, y, gui, graphics, renderer, page}
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 5, "Selected Glasses:")
+    graphics.text(3, 5, "選擇的眼鏡：")
     local onActivation = {}
     for address, componentType in component.list() do
         if componentType == "glasses" then
@@ -118,26 +118,26 @@ function hud.configure(x, y, gui, graphics, renderer, page)
         end
     end
     local _, ySize = graphics.context().gpu.getBufferSize(page)
-    table.insert(currentConfigWindow, gui.smallButton(x+19, y+2, selectedGlasses, gui.selectionBox, {x+24, y+2, onActivation}))
-    table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "Save Configuration", save))
+    table.insert(currentConfigWindow, gui.smallButton(x+19, y+2, gui.displayValue(selectedGlasses), gui.selectionBox, {x+24, y+2, onActivation}))
+    table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", save))
 
     if selectedGlasses ~= "None" then
         local attributeChangeList = {
-            {name = "Glass Owner",      attribute = "owner",            type = "string",    defaultValue = component.proxy(selectedGlasses).getBindPlayers()},
-            {name = "Resolution (X)",   attribute = "xRes",             type = "number",    defaultValue = 2560},
-            {name = "Resolution (Y)",   attribute = "yRes",             type = "number",    defaultValue = 1440},
-            {name = "Scale",            attribute = "scale",            type = "number",    defaultValue = 3},
-            {name = "Compact Mode",     attribute = "compactMode",      type = "boolean",   defaultValue = false},
-            {name = "UTC Offset",       attribute = "offset",           type = "number",    defaultValue = 0},
-            {name = "Primary Color",    attribute = "primaryColor",     type = "color",     defaultValue = colors.electricBlue},
-            {name = "Accent Color",     attribute = "accentColor",      type = "color",     defaultValue = colors.magenta},
-            {name = "Background Color", attribute = "backgroundColor",  type = "color",     defaultValue = colors.darkGray},
+            {name = "眼鏡持有者",      attribute = "owner",            type = "string",    defaultValue = component.proxy(selectedGlasses).getBindPlayers()},
+            {name = "解析度 (X)",   attribute = "xRes",             type = "number",    defaultValue = 2560},
+            {name = "解析度 (Y)",   attribute = "yRes",             type = "number",    defaultValue = 1440},
+            {name = "縮放",            attribute = "scale",            type = "number",    defaultValue = 3},
+            {name = "精簡模式",     attribute = "compactMode",      type = "boolean",   defaultValue = false},
+            {name = "UTC 時差",       attribute = "offset",           type = "number",    defaultValue = 0},
+            {name = "主色",    attribute = "primaryColor",     type = "color",     defaultValue = colors.electricBlue},
+            {name = "強調色",     attribute = "accentColor",      type = "color",     defaultValue = colors.magenta},
+            {name = "背景色", attribute = "backgroundColor",  type = "color",     defaultValue = colors.darkGray},
             {name = "",                 attribute = nil,                type = "header",    defaultValue = nil},
-            {name = "Active Modules",   attribute = nil,                type = "header",    defaultValue = nil},
-            {name = "  Energy Display", attribute = "energyDisplay",    type = "boolean",   defaultValue = true},
-            {name = "  Toolbar Overlay",attribute = "toolbar",          type = "boolean",   defaultValue = true},
-            {name = "  Notifications",  attribute = "notifications",    type = "boolean",   defaultValue = true},
-            {name = "  Fluid Display",  attribute = "fluidDisplay",     type = "boolean",   defaultValue = true},
+            {name = "啟用的模組",   attribute = nil,                type = "header",    defaultValue = nil},
+            {name = "  電力顯示", attribute = "energyDisplay",    type = "boolean",   defaultValue = true},
+            {name = "  工具列覆蓋",attribute = "toolbar",          type = "boolean",   defaultValue = true},
+            {name = "  通知",  attribute = "notifications",    type = "boolean",   defaultValue = true},
+            {name = "  流體顯示",  attribute = "fluidDisplay",     type = "boolean",   defaultValue = true},
         }
         gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, glassData, selectedGlasses)
     end

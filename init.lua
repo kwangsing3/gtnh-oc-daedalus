@@ -14,8 +14,8 @@ for _, part in pairs(require("computer").getDeviceInfo()) do
             end
         end
         if not navigation then
-            print("Navigation upgrade not installed!")
-            print("Please put and upgrade in the slot.")
+            print("未安裝導航升級！")
+            print("請把升級放進插槽。")
         end
         break
     end

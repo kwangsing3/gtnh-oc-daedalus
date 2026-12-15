@@ -51,8 +51,8 @@ local function getMachineName(server)
             event.push("key_up", "", 0.0, 29.0)
         end
     )
-    print("Please enter a name for the machine")
-    print("PS: If you take longer then " .. constants.tabletInputTimeout .. ' seconds, machine will be named "Unknown"')
+    print("請輸入機器名稱")
+    print("注意：超過 " .. constants.tabletInputTimeout .. ' 秒未輸入，機器會被命名為 "Unknown"')
     local name = io.read()
     if name then
         event.cancel(timeout)

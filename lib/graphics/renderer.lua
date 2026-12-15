@@ -210,8 +210,8 @@ function renderer.update(pages)
         end
         local _, y = gpu.getResolution()
         --graphics.text(1, y*2-5, str)
-        graphics.text(1, y*2-3, "Memory free: "..gpu.freeMemory().."      ")
-        graphics.text(1, y*2-1, "Memory used by buffers: "..bufferSum.."    ")
+        graphics.text(1, y*2-3, "可用記憶體："..gpu.freeMemory().."      ")
+        graphics.text(1, y*2-1, "緩衝區記憶體："..bufferSum.."    ")
         renderer.multicast()
     end
 end
@@ -224,7 +224,7 @@ local function checkClick(_, _, X, Y)
     if not focused then
         if DEBUG then
             local _, y = graphics.context().gpu.getResolution()
-            graphics.text(35, y*2-1, "Registered click at: "..X.." "..Y.."      ")
+            graphics.text(35, y*2-1, "點擊位置："..X.." "..Y.."      ")
         end
         clickX = X
         clickY = Y

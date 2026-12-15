@@ -19,8 +19,8 @@ local function setCheckAndInfuse(namespace)
     -- TODO: Order missing essentia
     local hasWarnedAboutMissingEssentia = false
     local function warnAboutMissingEssentia(missingEssentia, label)
-        printIfDebug("WARNING! NOT ENOUGH ESSENTIA" .. (label and " TO MAKE " .. string.upper(label) .. "!" or "!"))
-        printIfDebug("Missing:")
+        printIfDebug("警告！源質不足" .. (label and "，無法製作 " .. label .. "！" or "！"))
+        printIfDebug("缺少：")
         for essentia, amount in pairs(missingEssentia) do
             printIfDebug("  " .. essentia .. ": " .. amount)
         end
@@ -62,12 +62,12 @@ local function setCheckAndInfuse(namespace)
                 local missingEssentia = checkForMissingEssentia(namespace.recipes[label] or {essentia = {}})
                 if not namespace.recipes[label] or not missingEssentia then
                     local craftable = component.me_interface.getCraftables({label = label})[1]
-                    printIfDebug("Crafting " .. label)
+                    printIfDebug("正在製作 " .. label)
                     request = craftable.request()
 
                     local isCanceled, reason = request.isCanceled()
                     if isCanceled then
-                        printIfDebug("Request cancelled. Please clean up your altar if that is the case")
+                        printIfDebug("請求已取消。若是如此，請清理你的祭壇")
                         printIfDebug(reason)
                         printIfDebug()
                         return
@@ -114,8 +114,8 @@ local function setCheckAndInfuse(namespace)
 
                             emptyCenterPedestal()
 
-                            printIfDebug("Removed " .. itemLabel .. " from the center pedestal. Sorry for the flux.")
-                            printIfDebug("Please cancel the craft manually.")
+                            printIfDebug("已從中央基座取出 " .. itemLabel .. "。抱歉產生了咒波。")
+                            printIfDebug("請手動取消製作。")
                             printIfDebug()
                             return
                         end
@@ -136,13 +136,13 @@ local function setCheckAndInfuse(namespace)
                     emptyCenterPedestal()
 
                     if request.isDone() then
-                        printIfDebug("Done")
+                        printIfDebug("完成")
                     else
-                        printIfDebug("Oh, oh...")
-                        printIfDebug("Removed " .. itemLabel .. " from the pedestal.")
-                        printIfDebug("But the craft for " .. label .. " is still going in the ME system.")
-                        printIfDebug("Please cancel the craft manually.")
-                        printIfDebug("Are you using a dummy item?")
+                        printIfDebug("糟糕……")
+                        printIfDebug("已從基座取出 " .. itemLabel .. "。")
+                        printIfDebug("但 ME 系統中 " .. label .. " 的製作仍在進行。")
+                        printIfDebug("請手動取消製作。")
+                        printIfDebug("你是否使用了假物品？")
                     end
                     printIfDebug()
                     hasWarnedAboutMissingEssentia = false

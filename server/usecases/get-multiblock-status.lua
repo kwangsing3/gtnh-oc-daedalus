@@ -19,7 +19,7 @@ local function exec(address, name, location)
     if multiblock.getSensorInformation then
         sensorInformation = multiblock:getSensorInformation()
     else
-        error("\n-----------------------------------------------------\nA GT TileEntity with no interface was detected!\nCheck for pipes and cables next to adapters!\n-----------------------------------------------------")
+        error("\n-----------------------------------------------------\n偵測到沒有介面的 GT 方塊實體！\n請檢查轉接器旁是否有管線或線纜！\n-----------------------------------------------------")
     end
     if sensorInformation ~= nil then
         local gtPlusPlus = string.match(sensorInformation[5] or "", "EU") and 7 or 5

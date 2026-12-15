@@ -46,13 +46,13 @@ function time.format(number)
         if hours > 17000 then
             local years = math.floor(hours / (24 * 365))
             local days = math.floor((hours - (years * 24 * 365)) / 24)
-            return (years .. " Years " .. days .. " Days")
+            return (years .. "年 " .. days .. "天")
         elseif hours > 48 then
             local days = math.floor(hours / 24)
             hours = math.floor(hours - days * 24)
-            return (days .. "d " .. hours .. "h " .. minutes .. "m")
+            return (days .. "天 " .. hours .. "時 " .. minutes .. "分")
         else
-            return (hours .. "h " .. minutes .. "m " .. seconds .. "s")
+            return (hours .. "時 " .. minutes .. "分 " .. seconds .. "秒")
         end
     end
 end

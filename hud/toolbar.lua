@@ -44,7 +44,7 @@ function toolbar.widget(glasses)
     if #hudObjects == 0 then
         for i = 1, #glasses do
             if glasses[i][1] == nil then
-                error("Must provide glass proxy for toolbar.")
+                error("工具列必須提供眼鏡元件。")
             end
             table.insert(
                 hudObjects,
@@ -76,7 +76,7 @@ function toolbar.widget(glasses)
     local date = math.floor((((os.time() / 60) / 60) / 24) - ((year - 1) * 365))
     local hours = timeString:sub(10, #timeString - 3)
     --year = year - 70 + 0
-    timeString = hours .. " | " .. "Day " .. date .. " Year " .. year
+    timeString = hours .. " | " .. "第" .. year .. "年 第" .. date .. "天"
     if requestCounter == 100 then
         pcall(function()
             realtime = time.realtime()
@@ -120,7 +120,7 @@ function toolbar.widget(glasses)
             if DEBUG then
                 local maxMemory = computer.totalMemory()
                 local usedMemory = maxMemory - computer.freeMemory()
-                hudObjects[i].dynamic.memory.setText("Memory used: "..parser.percentage(usedMemory/maxMemory))
+                hudObjects[i].dynamic.memory.setText("記憶體用量："..parser.percentage(usedMemory/maxMemory))
             end
             if formattedTime ~= nil then
                 hudObjects[i].dynamic.realtime.setText(formattedTime)

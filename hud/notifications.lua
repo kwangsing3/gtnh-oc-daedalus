@@ -160,11 +160,11 @@ end
 local function displayMachineStateNotification(address, values)
     if values.state.name == states.OFF.name then
         local displayString = values.name or address
-        displayedMachines[address] = notifications.addNotification(displayString .. " is disabled", nil, 0xFF0000)
+        displayedMachines[address] = notifications.addNotification(displayString .. " 已停機", nil, 0xFF0000)
         --Add location displaying here
     elseif values.state.name == states.BROKEN.name then
         local displayString = values.name or address
-        displayedMachines[address] = notifications.addNotification(displayString .. " requires maintenance", nil, gui.accentColor())
+        displayedMachines[address] = notifications.addNotification(displayString .. " 需要維護", nil, gui.accentColor())
         --Add location displaying here
     end
     if displayedMachines[address] then
@@ -206,7 +206,7 @@ function notifications.widget(glasses)
     if #hudObjects < #glasses then
         for i = 1, #glasses do
             if glasses[i][1] == nil then
-                error("Must provide glass proxy for notification service.")
+                error("通知服務必須提供眼鏡元件。")
             end
             local ySize = screen.size(glasses[i][2] or {2560, 1440}, glasses[i][3])[2] / 1.55
             local notificationTable = {}

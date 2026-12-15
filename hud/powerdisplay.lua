@@ -195,7 +195,7 @@ function powerDisplay.widget(glasses, data)
     if #hudObjects < #glasses then
         for i = 1, #glasses do
             if glasses[i][1] == nil then
-                error("Must provide glass proxy for energy display.")
+                error("電力顯示必須提供眼鏡元件。")
             end
             table.insert(hudObjects,  {
                 static          = {},
@@ -246,7 +246,7 @@ function powerDisplay.widget(glasses, data)
                 hudObjects[i].dynamic.maxEU = ar.text(hudObjects[i].glasses, "", {x+w-90, y-9}, accentColor)
                 hudObjects[i].dynamic.percentage = ar.text(hudObjects[i].glasses, "", {x+w/2-5, y-9}, accentColor)
                 hudObjects[i].dynamic.wirelessEU = ar.text(hudObjects[i].glasses, "", {x+w/2-5 + 50, y-9}, primaryColor)
-                hudObjects[i].dynamic.filltime = ar.text(hudObjects[i].glasses, "Time to empty:", {x+30+hIO, y+2*hDivisor+hProgress+3}, accentColor, 0.7)
+                hudObjects[i].dynamic.filltime = ar.text(hudObjects[i].glasses, "耗盡時間：", {x+30+hIO, y+2*hDivisor+hProgress+3}, accentColor, 0.7)
                 hudObjects[i].dynamic.fillrate = ar.text(hudObjects[i].glasses, "", {x+w/2-10, y+2*hDivisor+hProgress+2}, borderColor)
                 hudObjects[i].dynamic.input = ar.text(hudObjects[i].glasses, "", {x+w - 46, y+2*hDivisor+hProgress - 1}, primaryColor, 0.55)
                 hudObjects[i].dynamic.output = ar.text(hudObjects[i].glasses, "", {x+w - 40, y+2*hDivisor+hProgress + 5}, accentColor, 0.55)
@@ -331,10 +331,10 @@ function powerDisplay.widget(glasses, data)
             else
                 if energyData.energyPerTick > 0 then
                     fillTime = math.floor((maxEU-currentEU)/(energyData.energyPerTick*20))
-                    fillTimeString = "Full: " .. time.format(math.abs(fillTime))
+                    fillTimeString = "充滿：" .. time.format(math.abs(fillTime))
                 elseif energyData.energyPerTick < 0 then
                     fillTime = math.floor((currentEU)/(energyData.energyPerTick*20))
-                    fillTimeString = "Empty: " .. time.format(math.abs(fillTime))
+                    fillTimeString = "耗盡：" .. time.format(math.abs(fillTime))
                 else
                     fillTimeString = ""
                 end
@@ -348,10 +348,10 @@ function powerDisplay.widget(glasses, data)
             end
 
             if data.state == states.OFF then
-                hudObjects[i].dynamic.state.setText("Disabled")
+                hudObjects[i].dynamic.state.setText("已停機")
             else
                 if data.problems > 0 then
-                    hudObjects[i].dynamic.state.setText("Maintenance")
+                    hudObjects[i].dynamic.state.setText("需要維護")
                 else
                     hudObjects[i].dynamic.state.setText("")
                 end

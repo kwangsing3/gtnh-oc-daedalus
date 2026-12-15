@@ -33,7 +33,7 @@ function text(x, y, text, colour, GPU)
     GPU.setBackground(oldBG); GPU.setForeground(oldFG)
 end
 local function addCategory()
-    board.categories[#board.categories+1] = {id = categoryID, name = "New Category", tasks = {}, y=0}
+    board.categories[#board.categories+1] = {id = categoryID, name = "新分類", tasks = {}, y=0}
     categoryID = categoryID + 1
     board.categoryID = categoryID
 end
@@ -54,7 +54,7 @@ local function addTask(parent, id)
     local p = 1
     for p = 1, #board.categories do
         if board.categories[p].id == parent then
-            board.categories[p].tasks[#board.categories[p].tasks+1] = {id = taskID, name = "New Task "..taskID, y=0, players = {}}
+            board.categories[p].tasks[#board.categories[p].tasks+1] = {id = taskID, name = "新任務 "..taskID, y=0, players = {}}
             taskID = taskID + 1
             board.taskID = taskID
             return
@@ -172,7 +172,7 @@ local function display(x, y, width, taskWidth)
         text(x, y+offset-2, categoryBarrier, borderColor)
         text(x, y+offset, barrier, borderColor)
         text(x+6, y+offset, category.name, categoryColor)
-        text(x+2, y+offset, "DEL", 0xFF0000)
+        text(x+1, y+offset, "刪除", 0xFF0000)
         text(x+taskWidth+10, y+offset, "+", 0x00FF00)
         offset = offset + 2
         for j = 1, #category.tasks do
@@ -182,7 +182,7 @@ local function display(x, y, width, taskWidth)
             text(x, y+offset, barrier, borderColor)
             text(x+9, y+offset, task.name, taskColor)
             text(x+taskWidth+10, y+offset, "-", 0xFF0000)
-            text(x+1, y+offset, "JOIN", 0x00FF00)
+            text(x+1, y+offset, "加入", 0x00FF00)
             if #task.players > 0 then
                 local playerString = ""
                 for p = 1, #category.tasks[j].players do
@@ -195,7 +195,7 @@ local function display(x, y, width, taskWidth)
     end
     text(x, y, topBarrier, borderColor)
     text(x, y+offset, bottomBarrier, borderColor)
-    text(x+taskWidth/2+3, y+offset+2, "Add Category", 0x00FF00)
+    text(x+taskWidth/2+3, y+offset+2, "新增分類", 0x00FF00)
     categoryAddY = y+offset/2 + 1
     save()
 end
@@ -235,7 +235,7 @@ local function processClick(event, address, x, y, button, player)
         end
     --New Categories
     elseif x >= xLocation + taskWidth/2 + 2 and x < xLocation + taskWidth/2 + 14 and y == categoryAddY then
-        addCategory("New Category")
+        addCategory("新分類")
         display(xLocation, yLocation, displayWidth, taskWidth)
 
     elseif x > xLocation + 6 and x < xLocation + taskWidth + 4 then
@@ -268,16 +268,16 @@ local function editText(x, y, nameString, color, category, task)
         _, _, key, _, _ = event.pull(1, "key_down")
         if key ~= nil then
             value = key
-            if #textString < taskWidth then
+            if uc.wlen(textString) < taskWidth then
                 if key >= 32 and key <= 126 then
                     textString = textString..uc.char(key)
                 end
             end
             if key == 8 then
-                textString = textString:sub(1, -2)
+                textString = uc.sub(textString, 1, -2)
             end
             local padded = textString.."_"
-            for i = 2, taskWidth-#textString+1 do padded = padded.." " end
+            for i = 2, taskWidth-uc.wlen(textString)+1 do padded = padded.." " end
             text(x, y, padded, editingColor)
         end
     end

@@ -12,7 +12,7 @@ local function setConfigure(server)
     local function configure(x, y, page)
         graphics.context().gpu.setActiveBuffer(page)
 
-        graphics.text(3, 11, "Machine:")
+        graphics.text(3, 11, "機器：")
         local function changeMachine(machineAddress)
             selectedMachineAddress = machineAddress
             renderer.removeObject(currentConfigWindow)
@@ -30,15 +30,15 @@ local function setConfigure(server)
         end
         table.insert(
             currentConfigWindow,
-            gui.smallButton(x + 10, y + 5, selectedMachineAddress, refreshAndOpenSelectionBox)
+            gui.smallButton(x + 10, y + 5, gui.displayValue(selectedMachineAddress), refreshAndOpenSelectionBox)
         )
 
         local _, ySize = graphics.context().gpu.getBufferSize(page)
-        table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "Save Configuration", server.save))
+        table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", server.save))
         local attributeChangeList = {
-            {name = "Main Server", attribute = "isMain", type = "boolean", defaultValue = false},
+            {name = "主伺服器", attribute = "isMain", type = "boolean", defaultValue = false},
             {
-                name = "Power Capacitor",
+                name = "電力緩衝",
                 attribute = "powerAddress",
                 type = "component",
                 defaultValue = "None",
@@ -50,7 +50,7 @@ local function setConfigure(server)
 
         if selectedMachineAddress ~= "None" then
             attributeChangeList = {
-                {name = "Machine Name", attribute = "name", type = "string", defaultValue = nil}
+                {name = "機器名稱", attribute = "name", type = "string", defaultValue = nil}
             }
             gui.multiAttributeList(
                 x + 3,

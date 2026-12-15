@@ -40,7 +40,7 @@ function fluidDisplay.widget(glasses, fluids, configuration)
     if #hudObjects < #glasses then
         for i = 1, #glasses do
             if glasses[i][1] == nil then
-                error("Must provide glass proxy for energy display.")
+                error("流體顯示必須提供眼鏡元件。")
             end
             table.insert(hudObjects,  {
                 static          = {},

@@ -13,13 +13,13 @@ local configurationData = {}
 
 local modules = {
     {name = "HUD", module = "hud", desc = descriptions.hud},
-    {name = "Primary Server", module = "server", desc = descriptions.server},
-    {name = "Power Control", module = "modules.tools.powerControl", desc = descriptions.powerControl},
-    {name = "Machine Display", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
-    {name = "Infusion", module = "modules.infusion", desc = descriptions.infusion},
-    {name = "Autostocker", module = "modules.tools.autostocker", desc = descriptions.autostocker},
-    {name = "Fluid Selector", module = "modules.displays.fluidSelector", desc = descriptions.fluidSelector},
-    {name = "Ore Processing", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
+    {name = "主伺服器", module = "server", desc = descriptions.server},
+    {name = "電力控制", module = "modules.tools.powerControl", desc = descriptions.powerControl},
+    {name = "機器顯示", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
+    {name = "注魔", module = "modules.infusion", desc = descriptions.infusion},
+    {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},
+    {name = "流體選擇", module = "modules.displays.fluidSelector", desc = descriptions.fluidSelector},
+    {name = "礦石處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
 }
 local processes = {}
 
@@ -84,10 +84,10 @@ local function activate(module, displayName, desc, skipRendering)
         location.y,
         selectionBoxWidth,
         graphics.context().height - 5,
-        "Activate",
+        "啟用",
         activate,
         modules,
-        "Available",
+        "可用",
         selector
     )
     deselector =
@@ -96,10 +96,10 @@ local function activate(module, displayName, desc, skipRendering)
         location.y,
         selectionBoxWidth,
         graphics.context().height - 5,
-        "Disable",
+        "停用",
         deactivateVar,
         processes,
-        "Active",
+        "啟用中",
         deselector
     )
     if not skipRendering then
@@ -124,10 +124,10 @@ local function deactivate(module)
         location.y,
         selectionBoxWidth,
         graphics.context().height - 5,
-        "Activate",
+        "啟用",
         activate,
         modules,
-        "Available",
+        "可用",
         selector
     )
     deselector =
@@ -136,10 +136,10 @@ local function deactivate(module)
         location.y,
         selectionBoxWidth,
         graphics.context().height - 5,
-        "Disable",
+        "停用",
         deactivate,
         processes,
-        "Active",
+        "啟用中",
         deselector
     )
     renderer.update()
@@ -150,7 +150,7 @@ local function addWindowButtons()
     for i = 1, #windows do
         local data = windows[i]
         gui.bigButton(windowOffset, graphics.context().height - 4, data.name, data.func, _, _, true)
-        windowOffset = windowOffset + #data.name + 2
+        windowOffset = windowOffset + gui.textWidth(data.name) + 2
     end
 end
 
@@ -161,12 +161,16 @@ local function load()
         configurationData = serialization.unserialize(file:read("*a"))
         if configurationData ~= nil then
             for i = 1, #configurationData.processes do
-                activate(
-                    configurationData.processes[i].module,
-                    configurationData.processes[i].name,
-                    configurationData.processes[i].desc,
-                    true
-                )
+                local saved = configurationData.processes[i]
+                --Use the current (translated) name and description when the module is known;
+                --settings saved by older versions still hold the English ones.
+                local name, desc = saved.name, saved.desc
+                for j = 1, #modules do
+                    if modules[j].module == saved.module then
+                        name, desc = modules[j].name, modules[j].desc
+                    end
+                end
+                activate(saved.module, name, desc, true)
             end
             local primaryScreen = configurationData.primaryScreen or component.screen.address
             gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)
@@ -226,7 +230,7 @@ local function activator(x, y, width, height, functionName, mainFunction, dataSo
                 args = {dataSource[i].module, dataSource[i].name, dataSource[i].desc}
             },
             {
-                displayName = "Info",
+                displayName = "說明",
                 value = infoScreen,
                 args = {
                     location.x + 2 * selectionBoxWidth + 2,
@@ -238,7 +242,7 @@ local function activator(x, y, width, height, functionName, mainFunction, dataSo
                 }
             },
             {
-                displayName = "Configure",
+                displayName = "設定",
                 value = configScreen,
                 args = {
                     location.x + 2 * selectionBoxWidth + 2,
@@ -284,7 +288,7 @@ local function saveSettings()
         location.y,
         graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
         graphics.context().height - 5,
-        "NIDAS Settings",
+        "NIDAS 設定",
         menu
     )
     renderer.update()
@@ -296,32 +300,32 @@ function menu.configure(x, y, _, _, _, page)
     local currentConfigWindow = {}
     local attributeChangeList = {
         {
-            name = "Primary Screen",
+            name = "主螢幕",
             attribute = "primaryScreen",
             type = "component",
             defaultValue = component.screen.address,
             componentType = "screen"
         },
         {
-            name = "Resolution (X)",
+            name = "解析度 (X)",
             attribute = "xRes",
             type = "number",
             defaultValue = 125,
             minValue = 80,
             maxValue = 160
         },
-        {name = "Resolution (Y)", attribute = "yRes", type = "number", defaultValue = 35, minValue = 20, maxValue = 50},
-        {name = "Primary Color", attribute = "primaryColor", type = "color", defaultValue = colors.electricBlue},
-        {name = "Accent Color", attribute = "accentColor", type = "color", defaultValue = colors.magenta},
-        {name = "Border Color", attribute = "borderColor", type = "color", defaultValue = colors.gray},
+        {name = "解析度 (Y)", attribute = "yRes", type = "number", defaultValue = 35, minValue = 20, maxValue = 50},
+        {name = "主色", attribute = "primaryColor", type = "color", defaultValue = colors.electricBlue},
+        {name = "強調色", attribute = "accentColor", type = "color", defaultValue = colors.magenta},
+        {name = "邊框色", attribute = "borderColor", type = "color", defaultValue = colors.gray},
         {name = "", attribute = nil, type = "header", defaultValue = nil},
-        {name = "Autorun", attribute = "autorun", type = "boolean", defaultValue = false},
-        {name = "Legacy Text Scaling", attribute = "legacyScaling", type = "boolean", defaultValue = false},
-        {name = "Multicasting", attribute = "multicasting", type = "boolean", defaultValue = true},
-        {name = "Developer Mode", attribute = "debug", type = "boolean", defaultValue = false}
+        {name = "開機自動執行", attribute = "autorun", type = "boolean", defaultValue = false},
+        {name = "舊版文字縮放", attribute = "legacyScaling", type = "boolean", defaultValue = false},
+        {name = "多螢幕同步", attribute = "multicasting", type = "boolean", defaultValue = true},
+        {name = "開發者模式", attribute = "debug", type = "boolean", defaultValue = false}
     }
     gui.multiAttributeList(x + 3, y + 3, page, currentConfigWindow, attributeChangeList, configurationData)
-    table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "Save Configuration", saveSettings))
+    table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", saveSettings))
     renderer.update()
     return currentConfigWindow
 end
@@ -368,10 +372,10 @@ local function generateMenu()
         location.y,
         selectionBoxWidth,
         graphics.context().height - 5,
-        "Activate",
+        "啟用",
         activate,
         modules,
-        "Available",
+        "可用",
         selector
     )
     deselector =
@@ -380,32 +384,36 @@ local function generateMenu()
         location.y,
         selectionBoxWidth,
         graphics.context().height - 5,
-        "Disable",
+        "停用",
         deactivate,
         processes,
-        "Active",
+        "啟用中",
         deselector
     )
-    gui.bigButton(location.x, location.y + graphics.context().height - 5, "Run", switchRunStatus)
-    gui.bigButton(location.x + 5, location.y + graphics.context().height - 5, "Save", save)
-    gui.bigButton(location.x + 11, location.y + graphics.context().height - 5, "Reboot", reboot)
-    gui.bigButton(location.x + 19, location.y + graphics.context().height - 5, "Shell", interrupt)
-    gui.bigButton(
-        location.x + 26,
-        location.y + graphics.context().height - 5,
-        "Settings",
+    --Bottom buttons are laid out one after another by display width, so translated labels do not overlap.
+    local buttonX = location.x
+    local function bottomButton(label, onClick, args)
+        gui.bigButton(buttonX, location.y + graphics.context().height - 5, label, onClick, args)
+        buttonX = buttonX + gui.textWidth(label) + 2
+    end
+    bottomButton("執行", switchRunStatus)
+    bottomButton("儲存", save)
+    bottomButton("重新開機", reboot)
+    bottomButton("命令列", interrupt)
+    bottomButton(
+        "設定",
         configScreen,
         {
             location.x + 2 * selectionBoxWidth + 2,
             location.y,
             graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
             graphics.context().height - 5,
-            "NIDAS Settings",
+            "NIDAS 設定",
             menu
         }
     )
     if updateAvailable() then
-        gui.smallButton(graphics.context().width - 21, graphics.context().height, "Update available!", update)
+        gui.smallButton(graphics.context().width - 21, graphics.context().height, "有可用更新！", update)
     end
     gui.smallLogo(graphics.context().width - 20, graphics.context().height - 4, require("nidas_version"))
     addWindowButtons()

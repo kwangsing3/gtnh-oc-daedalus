@@ -66,7 +66,7 @@ end
 function powerControl.configure(x, y, gui, graphics, renderer, page)
     local renderingData = {x, y, gui, graphics, renderer, page}
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 5, "Redstone I/O:")
+    graphics.text(3, 5, "紅石 I/O：")
     local onActivation = {}
     for address, componentType in component.list() do
         if componentType == "redstone" then
@@ -74,13 +74,13 @@ function powerControl.configure(x, y, gui, graphics, renderer, page)
             table.insert(onActivation, {displayName = displayName, value = changeRedstone, args = {address, renderingData}})
         end
     end
-    table.insert(onActivation, {displayName = "None", value = changeRedstone, args = {"None", renderingData}})
+    table.insert(onActivation, {displayName = gui.displayValue("None"), value = changeRedstone, args = {"None", renderingData}})
     local _, ySize = graphics.context().gpu.getBufferSize(page)
-    table.insert(currentConfigWindow, gui.smallButton(x+15, y+2, powerControlData.address or "None", gui.selectionBox, {x+16, y+2, onActivation}))
-    table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "Save Configuration", save))
+    table.insert(currentConfigWindow, gui.smallButton(x+15, y+2, gui.displayValue(powerControlData.address or "None"), gui.selectionBox, {x+16, y+2, onActivation}))
+    table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", save))
     local attributeChangeList = {
-        {name = "Active Level",     attribute = "enableLevel",  type = "string",    defaultValue = "None"},
-        {name = "Disable Level",    attribute = "disableLevel", type = "string",    defaultValue = "None"},
+        {name = "啟動門檻",     attribute = "enableLevel",  type = "string",    defaultValue = "None"},
+        {name = "停止門檻",    attribute = "disableLevel", type = "string",    defaultValue = "None"},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, powerControlData, nil, nil)
 

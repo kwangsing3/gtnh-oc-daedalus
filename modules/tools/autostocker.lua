@@ -70,18 +70,18 @@ local function stockingEditor()
         if #numberInput ~= 0 then
             renderer.removeObject(numberInput)
         end
-        editorPage = gui.listFrame(x+width+1, height-3, context.width - width - 2 - x, 6, "Stocking Editor")
+        editorPage = gui.listFrame(x+width+1, height-3, context.width - width - 2 - x, 6, "補貨編輯")
         renderedPattern = activePattern
         context.gpu.setActiveBuffer(editorPage)
         graphics.rectangle(2, 5, context.width - width - 4 - x, 6, colors.black) --Clear the background
-        graphics.text(4, 5, "Pattern: ", gui.accentColor())
-        graphics.text(13, 5, getName(activePattern) or "ERROR", 0xFFFFFF)
-        graphics.text(4, 7, "Stocking to: ", gui.accentColor())
+        graphics.text(4, 5, "樣板：", gui.accentColor())
+        graphics.text(13, 5, getName(activePattern) or "錯誤", 0xFFFFFF)
+        graphics.text(4, 7, "補貨至：", gui.accentColor())
         context.gpu.setActiveBuffer(0)
         local buttonWidth = 13
         graphics.rectangle(x+width+17, 2*height - 1, buttonWidth, 2, colors.black)
         numberInput = gui.multiAttributeList(x+width+16, height - 1, editorPage, numberInput, {{name = "", attribute = activePattern, type = "number", defaultValue = 0}}, stockingLevels, nil, buttonWidth)
-        saveButton = gui.bigButton(x+width+1, height+3, "Add to stocking list", save, {}, context.width - width - 2 - x, false)
+        saveButton = gui.bigButton(x+width+1, height+3, "加入補貨清單", save, {}, context.width - width - 2 - x, false)
         local editorPages = numberInput
         table.insert(editorPages, 1, editorPage)
         table.insert(editorPages, 1, saveButton)
@@ -125,7 +125,7 @@ local function displayPatterns(filterString)
             label = getName(uniqueID)
             local onActivation = {
                 {
-                    displayName = "Edit Stocking Level",
+                    displayName = "編輯補貨數量",
                     value = changeActivePattern,
                     args = {uniqueID}
                 }
@@ -137,9 +137,9 @@ local function displayPatterns(filterString)
             i = i + 1
             if i > maxEntries then break end
         end
-        idPages = gui.multiButtonList(x, y, buttons, width, height, "Patterns", colors.white, true)
+        idPages = gui.multiButtonList(x, y, buttons, width, height, "樣板", colors.white, true)
         if levelPage == nil then
-            levelPage = gui.listFrame(1, 1, x - 1, height, "Levels")
+            levelPage = gui.listFrame(1, 1, x - 1, height, "數量")
         end
         context.gpu.setActiveBuffer(levelPage)
         graphics.rectangle(2, 5, x-3, 2*(height)-6, colors.black)
@@ -181,15 +181,15 @@ local function searchBox()
     graphics.text(1, 1, top, gui.primaryColor())
     graphics.text(1, 3, middle, gui.primaryColor())
     graphics.text(1, 5, bottom, gui.primaryColor())
-    graphics.text(2, 3, "Search:", 0xFFFFFF)
-    gui.multiAttributeList(x, context.height-4, searchFrame, currentConfigWindow, {{name = "Search: ", attribute = "keyword", type = "string", defaultValue = ""}}, searchKey, nil, 35)
+    graphics.text(2, 3, "搜尋：", 0xFFFFFF)
+    gui.multiAttributeList(x, context.height-4, searchFrame, currentConfigWindow, {{name = "搜尋：", attribute = "keyword", type = "string", defaultValue = ""}}, searchKey, nil, 35)
 end
 
 initialized = false
 local function discoverPatterns(amount)
     amount = amount or 100000
     local context = graphics.context()
-    local frame = gui.listFrame(context.width/2 - 11, context.height/2-3, 26, 4, "Discovering Patterns")
+    local frame = gui.listFrame(context.width/2 - 11, context.height/2-3, 26, 4, "正在讀取樣板")
     renderer.update()
     local craftables = component.me_interface.getCraftables()
     local total = #craftables
@@ -216,7 +216,7 @@ local function discoverPatterns(amount)
             if cpus[i].busy then occupiedCpus = occupiedCpus + 1 end
         end
         if occupiedCpus > 0 then
-            graphics.text(context.width/2 - 6, context.height-4, "Waiting for CPUs", gui.accentColor())
+            graphics.text(context.width/2 - 6, context.height-4, "等待 CPU 空閒", gui.accentColor())
         end
         while occupiedCpus > 0 do
             local cpus = component.me_interface.getCpus()
@@ -247,7 +247,7 @@ local function displayView()
     load()
     local context = graphics.context()
     renderer.switchWindow("autostocker")
-    gui.smallButton(1, (context.height), "< < < Return", returnToMenu, {}, nil, gui.primaryColor())
+    gui.smallButton(1, (context.height), "< < < 返回", returnToMenu, {}, nil, gui.primaryColor())
     local divider = renderer.createObject(1, context.height - 1, context.width, 1)
     context.gpu.setActiveBuffer(divider)
     local bar = ""
@@ -269,7 +269,7 @@ local function displayView()
 end
 
 function autostocker.windowButton()
-    return {name = "Autostocker", func = displayView}
+    return {name = "自動補貨", func = displayView}
 end
 
 function autostocker.configure(x, y, _, _, _, page)
@@ -308,7 +308,7 @@ local function requestCraft(pattern, amount)
         end
     else
         if cpuTimeout == 0 then
-            printLog("No free CPUs to order!")
+            printLog("沒有空閒的 CPU 可下單！")
             cpuTimeout = 5000
         end
     end

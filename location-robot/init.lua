@@ -19,12 +19,12 @@ local function save()
 end
 
 local function queryLocation()
-    print("Robot location not set.")
-    term.write("Insert X coordinate: ")
+    print("尚未設定機器人位置。")
+    term.write("輸入 X 座標：")
     local x = tonumber(term.read(_, true))
-    term.write("Insert Y coordinate: ")
+    term.write("輸入 Y 座標：")
     local y = tonumber(term.read(_, true))
-    term.write("Insert Z coordinate: ")
+    term.write("輸入 Z 座標：")
     local z = tonumber(term.read(_, true))
     robotData.coordinates = {x = x, y = y, z = z}
     save()
@@ -37,7 +37,7 @@ local function load()
         if robotData and robotData.robotLocation then
             local x, y, z = component.navigation.getPosition()
             if x == nil then
-                error("The robot is out of range of the map.")
+                error("機器人超出地圖範圍。")
             end
             if robotData.robotLocation[1] ~= x or robotData.robotLocation[2] ~= y or robotData.robotLocation[3] ~= z then
                 robotData.robotLocation = {x, y, z}
@@ -48,7 +48,7 @@ local function load()
     else
         local x, y, z = component.navigation.getPosition()
         if x == nil then
-            error("The robot is out of range of the map.")
+            error("機器人超出地圖範圍。")
         end
         robotData.robotLocation = {x, y, z}
         queryLocation()
@@ -104,7 +104,7 @@ end
 local function sendWaypointData(_, _, senderAddress, port, _, messageName, label)
     if port == portNumber and messageName == "what_is_the_waypoint_data" then
         local unserializedLabel = serialization.unserialize(label)
-        print("Sending coordinate data for waypoint labeled " .. unserializedLabel)
+        print("正在傳送路徑點座標資料：" .. unserializedLabel)
         modem.send(
             senderAddress,
             portNumber,
