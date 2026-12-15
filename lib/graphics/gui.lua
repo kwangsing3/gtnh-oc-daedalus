@@ -712,28 +712,40 @@ function gui.logo(x, y, version, border, primary, accent)
     --gpu.setActiveBuffer(0)
 end
 
+--Small "DAEDALUS" logo with the version number, 4 rows tall.
+--Letters are 20 cells wide; the object grows with the version text, use gui.smallLogoWidth to right-align it.
+local smallLogoLetters = {
+    "▛▚▗▀▖▛▀ ▛▚▗▀▖▌ ▌▐ ▞▀",
+    "▌▐▐▄▌▛▘ ▌▐▐▄▌▌ ▌▐ ▘▗",
+    "▙▞▐ ▌▙▄ ▙▞▐ ▌▙▖▚▞ ▄▞"
+}
+local smallLogoA = {
+    "▗▀▖",
+    "▐▄▌",
+    "▐ ▌",
+}
+local smallLogoVersionX = 3 + textWidth(smallLogoLetters[1]) + 1
+
+function gui.smallLogoWidth(version)
+    return smallLogoVersionX + textWidth(tostring(version))
+end
+
 function gui.smallLogo(x, y, version)
-    local logo1 = {
-        "▙ ▌▐ ▛▚▗▀▖▞▀",
-        "▌▚▌▐ ▌▐▐▄▌▘▗",
-        "▌ ▌▐ ▙▞▐ ▌▄▞"
-    }
-    local logo2 ={
-        "▗▀▖",
-        "▐▄▌",
-        "▐ ▌",
-    }
-    local page = renderer.createObject(x, y, 20, 4)
+    version = tostring(version)
+    local width = gui.smallLogoWidth(version)
+    local page = renderer.createObject(x, y, width, 4)
     local gpu = graphics.context().gpu
     gpu.setActiveBuffer(page)
     graphics.text(1, 3, "◢", borderColor)
     graphics.rectangle(1, 5, 1, 4, borderColor)
-    graphics.rectangle(2, 8, 18, 1, borderColor)
-    graphics.outline(3, 1, logo1, primaryColor)
-    graphics.outline(10, 1, logo2, accentColor)
-    graphics.text(16, 5, version, accentColor)
-    graphics.text(20, 5, "◢", borderColor)
-    graphics.text(20, 7, "◤", borderColor)
+    graphics.rectangle(2, 8, width-2, 1, borderColor)
+    graphics.outline(3, 1, smallLogoLetters, primaryColor)
+    --Both A's in the accent color, like the A of the original logo
+    graphics.outline(5, 1, smallLogoA, accentColor)
+    graphics.outline(13, 1, smallLogoA, accentColor)
+    graphics.text(smallLogoVersionX, 5, version, accentColor)
+    graphics.text(width, 5, "◢", borderColor)
+    graphics.text(width, 7, "◤", borderColor)
     gpu.setActiveBuffer(0)
 end
 

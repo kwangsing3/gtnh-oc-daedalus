@@ -417,7 +417,8 @@ local function generateMenu()
     if updateAvailable() then
         gui.smallButton(graphics.context().width - 21, graphics.context().height, "有可用更新！", update)
     end
-    gui.smallLogo(graphics.context().width - 20, graphics.context().height - 4, require("nidas_version"))
+    local version = require("nidas_version")
+    gui.smallLogo(graphics.context().width - gui.smallLogoWidth(version), graphics.context().height - 4, version)
     addWindowButtons()
     component.gpu.fill(1, 1, 160, 50, " ")
     renderer.update()
