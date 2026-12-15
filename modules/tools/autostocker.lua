@@ -1,4 +1,5 @@
 local component = require("component")
+local computer = require("computer")
 local serialization = require("serialization")
 local transforms = require("transforms")
 local states         = require("server.entities.states")
@@ -17,6 +18,28 @@ local windowRefresh = nil
 local currentConfigWindow = {}
 local failures = {}
 local searchKey = {keyword = ""}
+local itemNames = {} -- "名稱|damage" -> 內部名稱（getItemInNetwork 查數量用）
+local config = {timeoutMinutes = 50} -- 單子卡住超過這麼多分鐘就自動取消
+local configPath = "/home/NIDAS/settings/autostockerConfig"
+
+local function loadConfig()
+    local file = io.open(configPath, "r")
+    if file then
+        local saved = serialization.unserialize(file:read("*a"))
+        file:close()
+        if type(saved) == "table" then
+            for key, value in pairs(saved) do config[key] = value end
+        end
+    end
+end
+
+local function saveConfig()
+    local file = io.open(configPath, "w")
+    if file then
+        file:write(serialization.serialize(config))
+        file:close()
+    end
+end
 local function save()
     local file = io.open("/home/NIDAS/settings/stockingLevels", "w")
     file:write(serialization.serialize(stockingLevels))
@@ -41,11 +64,12 @@ local log = {""}
 
 local function printLog(newline, color)
     color = color or 0xFFFFFF
+    -- 不在畫面中也記下來，回到畫面時看得到
+    table.insert(log, 1, {text = newline, color = color})
+    if #log > maxLines then
+        table.remove(log, maxLines)
+    end
     if inView then
-        table.insert(log, 1, {text = newline, color = color})
-        if #log > maxLines then
-            table.remove(log, maxLines)
-        end
         graphics.rectangle(x+width+1, 3, graphics.context().width-x-width-1, maxLines*2, colors.black)
         for i = 1, #log-1 do
             graphics.text(x+width+1, 1+(2*i), log[#log-i].text, log[#log-i].color)
@@ -203,6 +227,7 @@ local function discoverPatterns(amount)
         if craftable ~= total then --Check for last entry
             local itemStack = craftable.getItemStack()
             craftablesList[itemStack.label.."|"..tostring(itemStack.damage)] = craftable.request
+            itemNames[itemStack.label.."|"..tostring(itemStack.damage)] = itemStack.name
         end
         if i == amount then
             graphics.text(context.width/2 - 5, context.height-4, "DEBUG", gui.accentColor())
@@ -275,29 +300,99 @@ end
 function autostocker.configure(x, y, _, _, _, page)
     local renderingData = {x, y, gui, graphics, renderer, page}
     graphics.context().gpu.setActiveBuffer(page)
+    local _, ySize = graphics.context().gpu.getBufferSize(page)
+    table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", saveConfig))
+    local attributeChangeList = {
+        {name = "卡住取消(分)", attribute = "timeoutMinutes", type = "number", defaultValue = 50},
+    }
+    gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     renderer.update()
     return currentConfigWindow
 end
 
+-- 選一台空閒的 CPU：優先選有名字的，下單時指定它，之後才知道要取消哪一台
+local function pickFreeCpu()
+    local ok, cpus = pcall(component.me_interface.getCpus)
+    if not ok or type(cpus) ~= "table" then
+        printLog("讀取 CPU 失敗："..tostring(cpus), colors.red)
+        return false, nil
+    end
+    local free, named = 0, nil
+    for i = 1, #cpus do
+        if not cpus[i].busy then
+            free = free + 1
+            if named == nil and cpus[i].name ~= nil and cpus[i].name ~= "" then
+                named = cpus[i].name
+            end
+        end
+    end
+    return free > 0, named
+end
+
+-- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
+local function storedAmount(pattern)
+    local name = itemNames[pattern]
+    if name == nil then return nil end
+    local damage = tonumber(string.match(pattern, "|(%-?%d+)$")) or 0
+    local ok, item = pcall(component.me_interface.getItemInNetwork, {name = name, damage = damage})
+    if not ok then
+        printLog("查詢庫存失敗："..getName(pattern), colors.red)
+        return nil
+    end
+    if type(item) == "table" and item.size ~= nil then
+        return item.size
+    end
+    return 0
+end
+
+-- 取消卡住的單：先找下單時指定的 CPU，沒有指定時找正在做這個物品的 CPU
+local function cancelStuckJob(tracker)
+    local ok, cpus = pcall(component.me_interface.getCpus)
+    if not ok or type(cpus) ~= "table" then return false end
+    for i = 1, #cpus do
+        local entry = cpus[i]
+        if entry.busy and entry.cpu ~= nil then
+            local match = false
+            if tracker.cpuName ~= nil then
+                match = (entry.name == tracker.cpuName)
+            else
+                local okOutput, output = pcall(entry.cpu.finalOutput)
+                if okOutput and type(output) == "table" then
+                    match = (output.label.."|"..tostring(output.damage) == tracker.pattern)
+                end
+            end
+            if match then
+                local okCancel, canceled = pcall(entry.cpu.cancel)
+                return okCancel and canceled
+            end
+        end
+    end
+    return false
+end
+
 local cpuTimeout = 0
 local function requestCraft(pattern, amount)
-    local cpus = component.me_interface.getCpus()
-    local occupiedCpus = 0
-    for i = 1, #cpus do
-        if cpus[i].busy then occupiedCpus = occupiedCpus + 1 end
-    end
-    if occupiedCpus < #cpus then
+    local hasFreeCpu, cpuName = pickFreeCpu()
+    if hasFreeCpu then
         if craftablesList[pattern] ~= nil then
-            local tracker = craftablesList[pattern](amount)
-            if tracker.isCanceled() then
-                local _, reason = tracker.isCanceled()
+            local ok, tracker
+            if cpuName ~= nil then
+                ok, tracker = pcall(craftablesList[pattern], amount, true, cpuName)
+            else
+                ok, tracker = pcall(craftablesList[pattern], amount)
+            end
+            local okStatus, canceled = false, true
+            if ok and tracker ~= nil then
+                okStatus, canceled = pcall(tracker.isCanceled)
+            end
+            if not okStatus or canceled then
                 if not failures[pattern] then
                     --printLog("Ordering "..tostring(math.floor(amount)).."x failed:", 0xFFFFFF)
                     printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern), colors.red)
                 end
                 failures[pattern] = true
             else
-                table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker})
+                table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName, startTime = computer.uptime()})
                 currentlyCrafting[pattern] = amount
                 --printLog("Ordered "..tostring(math.floor(amount)).."x of:", 0xFFFFFF)
                 printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern), colors.green)
@@ -317,26 +412,29 @@ end
 local hysteresis = 0.05
 local itemsPerCycle = 10
 local itemIterator = nil
+-- 只查有設定目標量的項目，每輪查 itemsPerCycle 項，不掃整個 ME
+local pendingChecks = {}
 local function doCraftingTasks()
-    if itemIterator == nil then
-        itemIterator = component.me_interface.allItems()
+    if #pendingChecks == 0 then
+        for label, level in pairs(stockingLevels) do
+            if type(level) == "number" and level > 0 then
+                table.insert(pendingChecks, label)
+            end
+        end
+        if #pendingChecks == 0 then return end
     end
     for i = 1, itemsPerCycle do
-        local item = itemIterator()
-        if item ~= nil then
-            local label = item.label.."|"..item.damage
-            --printLog(label, 0xFFFFFF)
-            local stockingLevel = stockingLevels[label] or 0
-            if stockingLevel > 0  then
-                local stocked = item.size
+        local label = table.remove(pendingChecks)
+        if label == nil then break end
+        local stockingLevel = stockingLevels[label] or 0
+        if stockingLevel > 0 and craftablesList[label] ~= nil then
+            local stocked = storedAmount(label)
+            if stocked ~= nil then
                 local ordered = currentlyCrafting[label] or 0
                 if stocked + ordered < (math.ceil(stockingLevel*(1-hysteresis))) then
                     requestCraft(label, stockingLevel - stocked - ordered)
                 end
             end
-        else
-            itemIterator = nil
-            break
         end
     end
 end
@@ -345,14 +443,32 @@ local function checkFinishedTasks()
     for i = 1, #requestTrackers do
         local tracker = requestTrackers[i]
         if tracker ~= nil then
-            if tracker.tracker.isCanceled() then
+            local okCanceled, canceled = pcall(tracker.tracker.isCanceled)
+            local okDone, done = pcall(tracker.tracker.isDone)
+            local elapsed = computer.uptime() - (tracker.startTime or computer.uptime())
+            local timeoutSeconds = (tonumber(config.timeoutMinutes) or 50) * 60
+            if not okCanceled or not okDone then
+                printLog("追蹤失敗，移除："..getName(tracker.pattern), colors.red)
+                currentlyCrafting[tracker.pattern] = 0
+                table.remove(requestTrackers, i)
+            elseif canceled then
                 printLog("- "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.accentColor())
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
-            elseif tracker.tracker.isDone() then
+            elseif done then
                 printLog("R "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.primaryColor())
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
+            elseif timeoutSeconds > 0 and elapsed > timeoutSeconds and not tracker.timedOut then
+                if cancelStuckJob(tracker) then
+                    printLog("逾時取消 "..getName(tracker.pattern), colors.red)
+                    currentlyCrafting[tracker.pattern] = 0
+                    table.remove(requestTrackers, i)
+                else
+                    -- 找不到對應的 CPU 就只記一次，不重複取消
+                    printLog("逾時但無法取消 "..getName(tracker.pattern), colors.red)
+                    tracker.timedOut = true
+                end
             end
         end
     end
@@ -368,14 +484,19 @@ function autostocker.update(data)
         displayPatterns(searchKey.keyword)
         lastKeyword = searchKey.keyword
     end
-    if initialized and (cpuTimeout == 0) then
-        doCraftingTasks()
+    if initialized then
+        -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
         checkFinishedTasks()
+        if cpuTimeout == 0 then
+            doCraftingTasks()
+        end
     end
     if cpuTimeout ~= 0 then
         cpuTimeout = cpuTimeout - 1
     end
     stockingEditor()
 end
+
+loadConfig()
 
 return autostocker

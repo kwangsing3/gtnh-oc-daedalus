@@ -57,6 +57,14 @@
 - 每輪限制下單數量（節流）。
 - 所有 ME 呼叫一律包在 `pcall` 裡。
 - 電量低於門檻時暫停大量補貨。
+- 只查有設定目標量的項目：用 `getItemInNetwork({name=內部名稱, damage=...})` 精確查數量，不用 `allItems()`／`getItemsInNetwork(filter)` 掃整個 ME（後者在 OC 端仍會轉換全部物品）。
+- 卡住超時自動取消：預設 50 分鐘，存在 `/home/NIDAS/settings/autostockerConfig` 的 `timeoutMinutes`。OC 1.12.71-GTNH 的合成追蹤物件沒有 `cancel`，要透過 `getCpus()` 每筆的 `cpu.cancel()` 取消；下單時用 `request(數量, true, CPU名稱)` 指定 CPU，才知道要取消哪台，CPU 沒名字時退而比對 `cpu.finalOutput()`。
+
+## 待辦：轉運器清空輸入倉（只寫設計，尚未實作）
+
+- 轉運器的實體配置由 Jon 處理；程式要能知道哪台轉運器屬於哪台機器。
+- 設定畫面列出所有轉運器位址（遊戲內用 OC 分析器點轉運器也看得到位址），讓玩家替每台填機器名稱，並選「輸入倉在哪一面」「倒出到哪一面」；可用 `transposer.getInventoryName(面)` 顯示每一面接的方塊，協助核對。
+- 卡住時的提示：讀卡住 CPU 的 `pendingItems()`／`activeItems()`（正在處理的材料），比對各轉運器旁輸入倉的內容（`getAllStacks(面)`），找出可能卡住的機器。這兩個 API 實際回傳什麼要先進遊戲 dump 確認。
 
 ## 核對資料
 
