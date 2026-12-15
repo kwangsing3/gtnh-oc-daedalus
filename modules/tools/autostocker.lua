@@ -19,7 +19,9 @@ local currentConfigWindow = {}
 local failures = {}
 local searchKey = {keyword = ""}
 local itemNames = {} -- "名稱|damage" -> 內部名稱（getItemInNetwork 查數量用）
-local config = {timeoutMinutes = 50} -- 單子卡住超過這麼多分鐘就自動取消
+-- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
+-- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
+local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
 local configPath = "/home/NIDAS/settings/autostockerConfig"
 
 local function loadConfig()
@@ -47,12 +49,12 @@ local function save()
     windowRefresh(searchKey.keyword)
 end
 
-local function load()
+local function load(quiet)
     local file = io.open("/home/NIDAS/settings/stockingLevels", "r")
     if file then
         stockingLevels = serialization.unserialize(file:read("*a")) or {}
         file:close()
-        renderer.update()
+        if not quiet then renderer.update() end
     end
 end
 
@@ -259,6 +261,26 @@ local function discoverPatterns(amount)
     initialized = true
 end
 
+-- 開機時不必開畫面：在背景讀取樣板，不畫畫面、不等 CPU 空閒
+local function discoverPatternsQuietly()
+    local ok, craftables = pcall(component.me_interface.getCraftables)
+    if not ok or type(craftables) ~= "table" then
+        printLog("讀取樣板失敗："..tostring(craftables), colors.red)
+        return false
+    end
+    for _, craftable in ipairs(craftables) do
+        local okStack, itemStack = pcall(craftable.getItemStack)
+        if okStack and type(itemStack) == "table" then
+            local key = itemStack.label.."|"..tostring(itemStack.damage)
+            craftablesList[key] = craftable.request
+            itemNames[key] = itemStack.name
+        end
+    end
+    initialized = true
+    printLog("已讀取樣板，開始自動補貨", gui.primaryColor())
+    return true
+end
+
 inView = false
 local function returnToMenu()
     inView = false
@@ -303,30 +325,52 @@ function autostocker.configure(x, y, _, _, _, page)
     local _, ySize = graphics.context().gpu.getBufferSize(page)
     table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", saveConfig))
     local attributeChangeList = {
+        {name = "自動下單", attribute = "enabled", type = "boolean", defaultValue = true},
         {name = "卡住取消(分)", attribute = "timeoutMinutes", type = "number", defaultValue = 50},
+        {name = "保留CPU", attribute = "reservedCpus", type = "string", defaultValue = ""},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     renderer.update()
     return currentConfigWindow
 end
 
--- 選一台空閒的 CPU：優先選有名字的，下單時指定它，之後才知道要取消哪一台
+-- 保留給玩家的 CPU 名稱（設定裡逗號分隔，前後空白忽略）
+local function reservedCpuSet()
+    local set, count = {}, 0
+    for name in string.gmatch(tostring(config.reservedCpus or ""), "[^,，]+") do
+        name = string.match(name, "^%s*(.-)%s*$")
+        if name ~= "" then
+            set[name] = true
+            count = count + 1
+        end
+    end
+    return set, count
+end
+
+-- 選一台空閒的 CPU，下單時指定它，之後才知道要取消哪一台。
+-- 保留 CPU 一律不用。有設定保留 CPU 時只用有名字的 CPU：
+-- 不指定名稱會交給 AE 自己挑，可能挑到保留的那台。
 local function pickFreeCpu()
     local ok, cpus = pcall(component.me_interface.getCpus)
     if not ok or type(cpus) ~= "table" then
         printLog("讀取 CPU 失敗："..tostring(cpus), colors.red)
         return false, nil
     end
-    local free, named = 0, nil
+    local reserved, reservedCount = reservedCpuSet()
+    local unnamedFree, named = 0, nil
     for i = 1, #cpus do
+        local name = cpus[i].name
         if not cpus[i].busy then
-            free = free + 1
-            if named == nil and cpus[i].name ~= nil and cpus[i].name ~= "" then
-                named = cpus[i].name
+            if name ~= nil and name ~= "" then
+                if named == nil and not reserved[name] then named = name end
+            else
+                unnamedFree = unnamedFree + 1
             end
         end
     end
-    return free > 0, named
+    if named ~= nil then return true, named end
+    if reservedCount == 0 and unnamedFree > 0 then return true, nil end
+    return false, nil
 end
 
 -- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
@@ -476,6 +520,7 @@ end
 
 
 local lastKeyword = searchKey.keyword
+local nextDiscoverTime = 0
 function autostocker.update(data)
     if inView and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
@@ -484,10 +529,15 @@ function autostocker.update(data)
         displayPatterns(searchKey.keyword)
         lastKeyword = searchKey.keyword
     end
+    if not initialized and config.enabled and not inView and computer.uptime() >= nextDiscoverTime then
+        if not discoverPatternsQuietly() then
+            nextDiscoverTime = computer.uptime() + 60 -- 失敗就一分鐘後再試
+        end
+    end
     if initialized then
         -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
         checkFinishedTasks()
-        if cpuTimeout == 0 then
+        if cpuTimeout == 0 and config.enabled then
             doCraftingTasks()
         end
     end
@@ -498,5 +548,6 @@ function autostocker.update(data)
 end
 
 loadConfig()
+load(true) -- 開機就讀目標量，不必先開畫面
 
 return autostocker
