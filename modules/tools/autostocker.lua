@@ -252,21 +252,35 @@ local function loadPatternCache()
     return next(craftablesList) ~= nil
 end
 
--- 讀 ME 裡全部樣板，只給編輯畫面列清單用。
--- 每個樣板要各呼叫一次 getItemStack（每次至少 1 tick），樣板多時要好幾分鐘，
--- 所以讀完存到 patternCachePath，之後開畫面直接用存檔；要更新按「重新讀取樣板」。
--- 不再等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
-local function discoverPatterns()
-    local me = meInterface()
-    if me == nil then return false end
-    local context = graphics.context()
-    local frame = gui.listFrame(context.width/2 - 13, context.height/2-3, 30, 4, "正在讀取樣板")
-    renderer.update()
+-- 快速讀法：getItemsInNetwork({isCraftable = true}) 一次拿回所有可合成物品的 label 和 damage。
+-- 這版 OC 回傳的物品有沒有 isCraftable 欄位還沒在遊戲內確認，所以每一項都要有
+-- isCraftable == true 才採用；出錯、回傳空表或欄位不對時回傳 nil，改用慢速讀法。
+local function readCraftablesFast()
+    local net = meLib.get("getItemsInNetwork")
+    if net == nil then return nil end
+    local ok, items = pcall(net.getItemsInNetwork, {isCraftable = true})
+    if not ok or type(items) ~= "table" or items[1] == nil then return nil end
+    local found, total = {}, 0
+    for _, item in ipairs(items) do
+        if type(item) ~= "table" or item.isCraftable ~= true then return nil end
+        if item.label ~= nil then
+            local key = item.label.."|"..tostring(item.damage or 0)
+            if not found[key] then
+                found[key] = true
+                total = total + 1
+            end
+        end
+    end
+    if total == 0 then return nil end
+    return found, total
+end
+
+-- 慢速讀法：getCraftables() 後對每個樣板各呼叫一次 getItemStack（每次至少 1 tick），
+-- 樣板多或 TPS 低時要好幾分鐘。畫面上顯示 目前 / 總數。
+local function readCraftablesSlow(me, context)
     local ok, craftables = pcall(me.getCraftables)
     if not ok or type(craftables) ~= "table" then
-        renderer.removeObject(frame)
-        printLog("讀取樣板失敗："..tostring(craftables), colors.red)
-        return false
+        return nil, craftables
     end
     local total = #craftables
     local found = {}
@@ -278,6 +292,28 @@ local function discoverPatterns()
         local okStack, itemStack = pcall(craftable.getItemStack)
         if okStack and type(itemStack) == "table" and itemStack.label ~= nil then
             found[itemStack.label.."|"..tostring(itemStack.damage or 0)] = true
+        end
+    end
+    return found, total
+end
+
+-- 讀 ME 裡全部樣板，只給編輯畫面列清單用。先試快速讀法，不行再逐個讀。
+-- 讀完存到 patternCachePath，之後開畫面直接用存檔；要更新按「重新讀取樣板」。
+-- 不等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
+local function discoverPatterns()
+    local me = meInterface()
+    if me == nil then return false end
+    local context = graphics.context()
+    local frame = gui.listFrame(context.width/2 - 13, context.height/2-3, 30, 4, "正在讀取樣板")
+    renderer.update()
+    local found, total = readCraftablesFast()
+    if found == nil then
+        printLog("無法一次讀取可合成物品，改用逐個讀取（較慢）", gui.accentColor())
+        found, total = readCraftablesSlow(me, context)
+        if found == nil then
+            renderer.removeObject(frame)
+            printLog("讀取樣板失敗："..tostring(total), colors.red)
+            return false
         end
     end
     craftablesList = found
