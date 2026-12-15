@@ -1,0 +1,19 @@
+# 換行一律 LF：OC 遇到 CRLF 會報錯，不論 core.autocrlf 怎麼設，這裡的設定優先。
+* text=auto eol=lf
+
+# 遊戲內會讀的檔案，明確固定成 LF
+*.lua text eol=lf
+.shrc text eol=lf
+*.txt text eol=lf
+
+# 其他文字檔
+*.md text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# 二進位檔
+*.png binary
+*.sqlite binary
+*.tar binary

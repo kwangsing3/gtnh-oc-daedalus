@@ -193,7 +193,7 @@ GTNH-OC-Daedalus 是在 OpenOS shell 上執行的程式。
 # **開發循環**
 
 1. **在電腦上改程式。** 遵守 `CLAUDE.md` 的規則（遊戲內文字、寬度計算、`/home/NIDAS` 路徑等）。
-2. **確認換行是 LF。** 這個 repo 設了 `core.autocrlf=false`，提交前可以檢查：
+2. **確認換行是 LF。** 根目錄的 `.gitattributes` 已把 `.lua`、`.shrc` 等檔案固定成 LF，一般不用特別處理；想確認時可以執行：
    ```shell
    git ls-files --eol "*.lua"
    ```

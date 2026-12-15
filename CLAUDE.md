@@ -12,7 +12,7 @@
 ## 換行
 
 - 所有 `.lua` 一律使用 LF 換行，否則 OC 會報錯。
-- 本 repo 設定 `core.autocrlf=false`；新 clone 時用 `git clone -c core.autocrlf=false ...`。
+- 由根目錄的 `.gitattributes` 固定成 LF（`*.lua`、`.shrc`、`*.txt` 等），不受各人 `core.autocrlf` 設定影響，不用另外提醒；新增會被遊戲讀取的文字檔類型時，記得加進 `.gitattributes`。
 
 ## 遊戲內安裝路徑
 
