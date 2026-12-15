@@ -15,8 +15,16 @@ gpu.fill(1, 1, width, height, " ")
 gpu.setForeground(0x181818)
 gpu.fill(width / 2 - 11, height / 2 - 3, 23, 6, "▄")
 gpu.fill(width / 2 - 10, height / 2 - 2, 21, 4, " ")
+-- 在框內第 row 列（相對畫面中央）置中顯示文字；先清掉該列，避免殘留較長的舊字
+-- 中文字在 OC 佔 2 格，寬度用 unicode.wlen 計算
+local function showLine(row, text)
+    local y = math.floor(height / 2) + row
+    gpu.fill(math.floor(width / 2) - 10, y, 21, 1, " ")
+    gpu.set(math.floor(width / 2 - unicode.wlen(text) / 2) + 1, y, text)
+end
+
 gpu.setForeground(colorA)
-gpu.set(width / 2 - 7, height / 2 - 2, "Updating NIDAS")
+showLine(-2, "更新 Daedalus")
 local tarMan = "https://raw.githubusercontent.com/mpmxyz/ocprograms/master/usr/man/tar.man"
 local tarBin = "https://raw.githubusercontent.com/mpmxyz/ocprograms/master/home/bin/tar.lua"
 
@@ -58,10 +66,10 @@ local successful =
         filesystem.remove(workDir)
         filesystem.makeDirectory(workDir)
         shell.setWorkingDirectory(workDir)
-        gpu.set(width / 2 - 8, height / 2 - 1, "Downloading . . .")
+        showLine(-1, "下載中 . . .")
         shell.execute("wget -fq " .. NIDAS)
-        gpu.set(width / 2 - 8, height / 2 - 1, "                 ")
-        gpu.set(width / 2 - 7, height / 2, "Extracting . . .")
+        showLine(-1, "")
+        showLine(0, "解壓縮中 . . .")
         shell.execute("tar -xf NIDAS.tar")
         filesystem.remove(workDir .. "NIDAS.tar")
         filesystem.copy(workDir .. ".shrc", "/home/.shrc")
@@ -81,15 +89,14 @@ local successful =
         filesystem.remove("/etc/profile.lua")
         filesystem.copy(workDir .. "nidas_profile.lua", "/etc/profile.lua")
 
-        gpu.set(width / 2 - 7, height / 2, "                ")
-        gpu.set(width / 2 - 7, height / 2, "Update complete.  ")
+        showLine(0, "更新完成")
         gpu.setForeground(colorB)
-        gpu.set(width / 2 - 5, height / 2 + 1, "Rebooting  ")
+        showLine(1, "重新開機中")
         os.sleep(1)
         computer.shutdown(true)
     end
 )
 if (not successful) then
     gpu.setForeground(0xFF0000)
-    gpu.set(width / 2 - 7, height / 2, "Update failed!  ")
+    showLine(0, "更新失敗！")
 end
