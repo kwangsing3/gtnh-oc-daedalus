@@ -6,6 +6,7 @@ local findMatchingPattern = require("modules.infusion.find-matching-pattern")
 local checkForMissingEssentia = require("modules.infusion.check-for-missing-essentia")
 local getRequiredEssentia = require("modules.infusion.get-required-essentia")
 local getFreeCPU = require("modules.infusion.get-free-cpu")
+local me = require("lib.utils.me")
 
 --
 
@@ -40,16 +41,23 @@ local function setCheckAndInfuse(namespace)
 
     local request
     local function checkAndInfuse()
-        if getFreeCPU(component.me_interface.address) then
+        -- 優先用 ME 控制器，沒有才退回 me_interface（見 lib/utils/me.lua）
+        local meNet = me.get("getCraftables")
+        if meNet == nil then
+            printIfDebug("找不到 ME 控制器（me_controller），無法注魔。")
+            for _, line in ipairs(me.hintLines) do printIfDebug(line) end
+            return
+        end
+        if getFreeCPU(meNet.address) then
             local itemsInChest = {}
             -- Adds all items in the chest connected through the storage bus to the list
-            for item in component.me_interface.allItems() do
+            for item in meNet.allItems() do
                 if item.size > 0 then
                     table.insert(itemsInChest, item)
                 end
             end
 
-            local pattern = findMatchingPattern(itemsInChest, component.me_interface.address)
+            local pattern = findMatchingPattern(itemsInChest, meNet.address)
             if pattern then
                 local label
                 for _, output in ipairs(pattern.outputs) do
@@ -61,7 +69,7 @@ local function setCheckAndInfuse(namespace)
 
                 local missingEssentia = checkForMissingEssentia(namespace.recipes[label] or {essentia = {}})
                 if not namespace.recipes[label] or not missingEssentia then
-                    local craftable = component.me_interface.getCraftables({label = label})[1]
+                    local craftable = meNet.getCraftables({label = label})[1]
                     printIfDebug("正在製作 " .. label)
                     request = craftable.request()
 

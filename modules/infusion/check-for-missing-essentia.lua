@@ -1,13 +1,17 @@
 -- Import section
 
-local component = require("component")
+local me = require("lib.utils.me")
 
 --
 
 local function exec(pattern)
     local missing = false
     local missingEssentia = {}
-    local essentiaInNetwork = component.me_interface.getEssentiaInNetwork()
+    -- 讀不到源質時當成全部缺少，不會下單
+    local meNet = me.get("getEssentiaInNetwork")
+    local ok, essentiaInNetwork = false, nil
+    if meNet ~= nil then ok, essentiaInNetwork = pcall(meNet.getEssentiaInNetwork) end
+    if not ok or type(essentiaInNetwork) ~= "table" then essentiaInNetwork = {} end
     -- Searches for each essentia in the pattern
     for patternName, patternAmount in pairs(pattern.essentia) do
         local found = false

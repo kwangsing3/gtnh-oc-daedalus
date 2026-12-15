@@ -78,19 +78,17 @@ local function printLog(newline, color)
     end
 end
 
--- 沒接 ME 介面時，讀 component.me_interface 本身就會丟錯（在 pcall 外），會讓整個主程式停掉；
--- 一律先用 meInterface() 檢查。轉接器貼著 ME 控制器時只會出現 me_controller，程式用不了。
-local meMissingLines = {
-    "找不到 ME 介面（me_interface），無法自動補貨。",
-    "請把轉接器（Adapter）貼在 ME 介面旁，",
-    "再用 OC 纜線接到這台電腦。",
-    "轉接器貼著 ME 控制器（me_controller）程式認不到。"
-}
+-- 查 ME 網路一律經過 meInterface()：優先用 ME 控制器（me_controller），沒有才退回 me_interface
+-- （見 lib/utils/me.lua）。找不到時回傳 nil 並提示一次，不讓主程式停掉。
+local meLib = require("lib.utils.me")
+local meMissingLines = {"找不到 ME 控制器（me_controller），無法自動補貨。"}
+for _, line in ipairs(meLib.hintLines) do table.insert(meMissingLines, line) end
 local meHintLogged = false
 local function meInterface()
-    if component.isAvailable("me_interface") then
+    local net = meLib.get("getCraftables")
+    if net ~= nil then
         meHintLogged = false -- 之後若又拔掉，再提示一次
-        return component.me_interface
+        return net
     end
     if not meHintLogged then
         meHintLogged = true
@@ -337,7 +335,7 @@ local function displayView()
     context.gpu.setActiveBuffer(0)
     -- 直接檢查，不經 meInterface()，免得同一段提示又寫進右側紀錄而在畫面上出現兩次
     if not initialized then initialized = loadPatternCache() end
-    if not initialized and not component.isAvailable("me_interface") then
+    if not initialized and meLib.get("getCraftables") == nil then
         for i, line in ipairs(meMissingLines) do
             graphics.text(3, 1 + 2 * i, line, i == 1 and colors.red or 0xFFFFFF)
         end
