@@ -282,7 +282,7 @@ local function discoverFluids(amount)
     local context = graphics.context()
     local frame = gui.listFrame(context.width/2 - 11, context.height/2-3, 26, 4, "正在讀取流體")
     renderer.update()
-    local fluids = component.me_interface.getFluidsInNetwork()
+    local fluids = require("lib.utils.fluids").inNetwork() or {}
     local total = #fluids
     context.gpu.setActiveBuffer(0)
     graphics.text(context.width/2 + 1, context.height-4, "/ "..tostring(total), gui.primaryColor())
