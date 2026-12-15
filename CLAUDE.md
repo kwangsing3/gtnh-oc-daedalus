@@ -1,0 +1,73 @@
+# Daedalus 維護規則
+
+回覆與文件一律使用繁體中文。
+
+## 專案
+
+- Daedalus：GTNH 2.9.2 的 OpenComputers（OC）基地監控程式。
+- Fork 自 [S4mpsa/NIDAS](https://github.com/S4mpsa/NIDAS)，授權為 GPLv3。
+  - 保留 `LICENSE.md`，公開發佈時必須維持 GPLv3。
+- 合併原作者更新時，透過 `upstream` remote（指向 S4mpsa/NIDAS）取得，不要改寫已推送的歷史（不 force push、不 rebase 已推送的提交）。
+
+## 換行
+
+- 所有 `.lua` 一律使用 LF 換行，否則 OC 會報錯。
+- 本 repo 設定 `core.autocrlf=false`；新 clone 時用 `git clone -c core.autocrlf=false ...`。
+
+## 遊戲內安裝路徑
+
+- 安裝路徑寫死為 `/home/NIDAS`，出現在：
+  - `init.lua` 的 `package.path`
+  - `.shrc`
+  - `setup.lua` 的 `workDir`
+  - 各模組的 settings 讀寫（`/home/NIDAS/settings/...`）與 `nidas_boot.lua`
+- 要改路徑就全部一起改，不可只改一部分。
+
+## 發佈
+
+- 推 `master` 產生正式 Release（`NIDAS.tar`）。
+- 其他分支產生 `auto-release-<分支名>` 預先發行版。
+- 刪除分支會刪除對應的 Release。
+- `setup.lua` 的下載網址與 `configuration/menu.lua` 的版本檢查網址都要指向 `kwangsing3/gtnh-oc-daedalus`：
+  - Release：`https://github.com/kwangsing3/gtnh-oc-daedalus/releases/latest/download/NIDAS.tar`
+  - raw 檔：`https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/nidas_version.lua`
+- 權杖使用 repo secret `RELEASE_SECRET`，或內建 `GITHUB_TOKEN`（workflow 需加 `permissions: contents: write`）。權杖不得寫進程式或提交。
+- 發佈前遞增 `nidas_version.lua` 的版本號。
+
+## 範圍
+
+1. 第一段：只在遊戲內執行——OC 監控、遊戲內表板、ME 自動補貨、發電監控。
+2. 第二段：才把資料送到遊戲外、輪詢網頁下單。第一段完成前不做。
+
+## 架構
+
+- 每台主機只跑一支主程式：用計時器輪流執行各模組、用事件接收訊息，不開多支程序。
+- 發電主機與各規劃區蘭波頓旁的 OC 主動回報（push）給 ME 主機的固定 port，使用同一種回報格式。
+- ME 主機記錄每個來源最後收到的時間，逾時就標成「過時」。
+
+## 自動補貨
+
+- 物品鍵使用 `名稱|damage`。
+- 設定水位下限與上限（遲滯），低於下限才補到上限。
+- 只使用名為 `AUTO` 的 CPU；它忙碌時就跳過本輪。
+- 記錄追蹤中的製作物件，防止重複下單。
+- 下單失敗後進入冷卻。
+- 每輪限制下單數量（節流）。
+- 所有 ME 呼叫一律包在 `pcall` 裡。
+- 電量低於門檻時暫停大量補貨。
+
+## 核對資料
+
+- 機器讀值文字、物品名稱、LSC 元件與 API 名稱，都要先在遊戲內 dump 核對過再寫進程式；不可照猜測或舊版行號寫。
+
+## 遊戲內顯示文字
+
+- 螢幕上的文字用繁體中文；存檔值、設定鍵、modem 訊息名稱、元件類型、機器狀態名（`server/entities/states.lua`）與拿來比對遊戲讀值的字串維持英文。
+- 存的值是英文、畫面要顯示中文時，用 `gui.displayValue`（例如 `"None"` → 「無」）或模組內的對照表（例如 OreProcessing 的方向），不要直接改存的值。
+- 中文字在 OC 佔 2 格、UTF-8 佔 3 位元組：算寬度、置中、截字一律用 `gui.textWidth`／`gui.truncate`（底層是 `unicode.wlen`、`unicode.sub`），不要用 `#text`、`string.sub`。
+- 固定位置的標籤後面接按鈕時，確認中文標籤寬度不會蓋到按鈕。
+
+## 用語
+
+- GTNH 中文名照官方簡體中文轉繁體。
+- 硅系列保留「硅」（例如「硅岩」），不改成「矽」。
