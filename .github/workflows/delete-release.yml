@@ -19,14 +19,13 @@ jobs:
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
       - name: Extract branch name
         shell: bash
-        run: echo "##[set-output name=branch;]$(echo ${{ github.event.ref }})"
+        run: echo "branch=${{ github.event.ref }}" >> "$GITHUB_OUTPUT"
         id: get_branch_name
-      - uses: dev-drprasad/delete-tag-and-release@v0.1.3
+      - uses: dev-drprasad/delete-tag-and-release@v1.1
         with:
           delete_release: true
           tag_name: 'auto-release-${{ steps.get_branch_name.outputs.branch }}'
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_SECRET }}
+          github_token: ${{ secrets.RELEASE_SECRET }}
