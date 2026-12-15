@@ -1,5 +1,6 @@
 *.tar
 .vscode
 *.png
+!docs/*.png
 settings/*
 available_version.lua
