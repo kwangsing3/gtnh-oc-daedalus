@@ -18,3 +18,4 @@
 *.sqlite binary
 *.tar binary
 *.dfpwm binary
+*.holo binary
