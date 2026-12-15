@@ -1,74 +1,74 @@
-# **NIDAS** - Networked Information Display &amp; Automation Software
-    NIDAS runs as a program over the OpenOS shell.
+# **NIDAS** - 網路化資訊顯示與自動化軟體（Networked Information Display &amp; Automation Software）
+    NIDAS 是在 OpenOS shell 上執行的程式。
 
-    The program is mostly developed for use with the GregTech: New Horizons modpack.
+    本程式主要為 GregTech: New Horizons 模組包而開發。
 
-Check out [our wiki](https://github.com/S4mpsa/NIDAS/wiki) for more information!
+更多資訊請參閱[我們的 wiki](https://github.com/S4mpsa/NIDAS/wiki)！
 
-# **Installation**
-* Download and run the `setup` file from the OC shell:
+# **安裝**
+* 在 OC shell 中下載並執行 `setup` 檔案：
     ```shell
     wget -f https://raw.githubusercontent.com/S4mpsa/NIDAS/master/setup.lua && setup
     ```
 
-# **Main Features**
-## **AR HUD (OpenGlasses)**
-### **Power monitor**
-* Displays current power status: 
-  * Total capacity
-  * Current capacity
-  * Input / Output rate
-  * Time to full or empty based on the rate.
+# **主要功能**
+## **AR HUD（OpenGlasses）**
+### **電力監控**
+* 顯示目前的電力狀態：
+  * 總容量
+  * 目前儲量
+  * 輸入／輸出速率
+  * 依目前速率推算的充滿或耗盡所需時間。
 
-### **Toolbar decoration**
-* Provides an overlay for the toolbar, displaying both the in game time and real world time.
+### **工具列裝飾**
+* 在工具列上加一層覆蓋顯示，同時顯示遊戲內時間與現實時間。
 
-### **Notifications**
-* Displays a HUD notification of important events, such as machines needing maintenance.
+### **通知**
+* 在 HUD 上顯示重要事件的通知，例如機器需要維護。
 
-### **Gregtech machine maintenance overlay**
-* Notifies of maintenance need on the HUD and displays an in-world location helper.
+### **GregTech 機器維護提示**
+* 在 HUD 上通知需要維護的機器，並在遊戲世界中顯示位置指引。
 
-## **Machine monitoring**
-Tracks machine information:
-  * Names 
-  * Recipe progress 
-  * Efficiency
-  * Power usage
-  * Number of issues.
+## **機器監控**
+追蹤機器資訊：
+  * 名稱
+  * 配方進度
+  * 效率
+  * 耗電量
+  * 問題數量。
 
-  * Locations
-    
-        Each machine has to be individually configured for location support.
+  * 位置
 
-    `Local servers` can display the data on a connected screen, while the `main server` provides HUD notifications of maintenace from all `local servers`.
+        每台機器都必須個別設定才能支援位置功能。
 
-## **Automated Infusions**
-  * Checks for a pattern that maches the items in an ME subnetwork
-  * Checks for the required essentia for the infusion
-  * Infuses
+    本地伺服器（`Local servers`）可以把資料顯示在連接的螢幕上，而主伺服器（`main server`）則會彙整所有本地伺服器的維護需求，以 HUD 通知顯示。
 
-# **Configuration options**
-## **System**
-* Color scheme with support for custom colors. Each of the three colors are configurable.
-* Screen resolution.
-* Primary screen: Choose which one of the screens connected to the computer is the primary screen.
-* Autorun: Choose whether the program should run as soon as the computer boots. There is a `run` button for running it manually.
-* Multicasting: Choose whether you want to have all connected screens display the same image.
-* Developer mode: Show debug information such as allocated memory.
+## **自動注魔**
+  * 檢查 ME 子網路中的物品是否符合某個樣板
+  * 檢查注魔所需的源質
+  * 進行注魔
 
-## **Server**
-* Choose if the server is the central server in the system, the one that is connected to the power buffer and controls the glasses.
-* Choose which of the connected machines is the power buffer. We will soon suggest a power buffer based on the `sensorInformation` the machines gives us.
+# **設定選項**
+## **系統**
+* 配色方案，支援自訂顏色。三種顏色都可以個別設定。
+* 螢幕解析度。
+* 主螢幕：選擇連接到電腦的螢幕中哪一台作為主螢幕。
+* 自動執行：選擇是否在電腦開機後立即執行程式。也有 `run` 按鈕可以手動執行。
+* 多重投放（Multicasting）：選擇是否讓所有連接的螢幕顯示相同畫面。
+* 開發者模式：顯示除錯資訊，例如已配置的記憶體。
+
+## **伺服器**
+* 選擇此伺服器是否為系統中的中央伺服器，也就是連接電力緩衝並控制眼鏡的那一台。
+* 選擇連接的機器中哪一台作為電力緩衝。我們很快就會根據機器提供的 `sensorInformation` 自動建議電力緩衝。
 
 ## **HUD**
-* Name the owner of the glasses.
-* Change the rendering resolution.
-* Chose GUI scale on the video options of the game: 1 for Small, 2 for Medium, ,3 for Large and 4 for Auto.
-* Choose your timezone offset so the real world clock displays your time correctly.
+* 設定眼鏡持有者的名稱。
+* 變更渲染解析度。
+* 依遊戲影像設定中的 GUI 縮放選擇：1 為小、2 為中、3 為大、4 為自動。
+* 選擇你的時區偏移，讓現實時鐘正確顯示你的當地時間。
 
-    (If the offset is negative, you must type the number first and then press -, blame @S4mpsa for that)
+    （若偏移為負數，必須先輸入數字再按 -，這點請怪 @S4mpsa）
 
-## **Power**
-* Set the redstone component which controls the power.
-* Configure the thresholds at which the power generators whould be turned on or off.
+## **電力**
+* 設定控制電力的紅石元件。
+* 設定開啟或關閉發電機的門檻值。
