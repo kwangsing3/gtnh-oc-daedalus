@@ -18,7 +18,6 @@ local windowRefresh = nil
 local currentConfigWindow = {}
 local failures = {}
 local searchKey = {keyword = ""}
-local itemNames = {} -- "名稱|damage" -> 內部名稱（getItemInNetwork 查數量用）
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
 -- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
 local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
@@ -232,76 +231,88 @@ local function searchBox()
     gui.multiAttributeList(x, context.height-4, searchFrame, currentConfigWindow, {{name = "搜尋：", attribute = "keyword", type = "string", defaultValue = ""}}, searchKey, nil, 35)
 end
 
+-- craftablesList：補貨編輯畫面要列的樣板，"名稱|damage" -> true
+-- initialized：編輯畫面的樣板清單是否已讀好（自動補貨本身不需要它）
 initialized = false
-local function discoverPatterns(amount)
-    amount = amount or 100000
-    local context = graphics.context()
-    local frame = gui.listFrame(context.width/2 - 11, context.height/2-3, 26, 4, "正在讀取樣板")
-    renderer.update()
-    local craftables = component.me_interface.getCraftables()
-    local total = #craftables
-    context.gpu.setActiveBuffer(0)
-    graphics.text(context.width/2 + 1, context.height-4, "/ "..tostring(total), gui.primaryColor())
-    graphics.text(context.width/2 - #tostring(total), context.height-4, "_", gui.primaryColor())
-    for i, craftable in pairs(craftables) do
-        if i ~= "n" then
-            graphics.text(context.width/2 - #tostring(total), context.height-4, tostring(i), gui.accentColor())
-        end
-        if craftable ~= total then --Check for last entry
-            local itemStack = craftable.getItemStack()
-            craftablesList[itemStack.label.."|"..tostring(itemStack.damage)] = craftable.request
-            itemNames[itemStack.label.."|"..tostring(itemStack.damage)] = itemStack.name
-        end
-        if i == amount then
-            graphics.text(context.width/2 - 5, context.height-4, "DEBUG", gui.accentColor())
-            break
-        end
+local patternCachePath = "/home/NIDAS/settings/autostockerPatterns"
+
+local function savePatternCache()
+    local file = io.open(patternCachePath, "w")
+    if file then
+        file:write(serialization.serialize(craftablesList))
+        file:close()
     end
-    if not initialized then
-        local cpus = component.me_interface.getCpus()
-        local occupiedCpus = 0
-        for i = 1, #cpus do
-            if cpus[i].busy then occupiedCpus = occupiedCpus + 1 end
-        end
-        if occupiedCpus > 0 then
-            graphics.text(context.width/2 - 6, context.height-4, "等待 CPU 空閒", gui.accentColor())
-        end
-        while occupiedCpus > 0 do
-            local cpus = component.me_interface.getCpus()
-            occupiedCpus = 0
-            for i = 1, #cpus do
-                if cpus[i].busy then occupiedCpus = occupiedCpus + 1 end
-            end
-            os.sleep(5)
-        end
-    end
-    renderer.removeObject(frame)
-    context.gpu.fill(1, 1, context.width, context.height-2, " ")
-    displayPatterns()
-    renderer.update()
-    initialized = true
 end
 
--- 開機時不必開畫面：在背景讀取樣板，不畫畫面、不等 CPU 空閒
-local function discoverPatternsQuietly()
+local function loadPatternCache()
+    local file = io.open(patternCachePath, "r")
+    if file == nil then return false end
+    local saved = serialization.unserialize(file:read("*a"))
+    file:close()
+    if type(saved) ~= "table" then return false end
+    for key in pairs(saved) do craftablesList[key] = true end
+    return next(craftablesList) ~= nil
+end
+
+-- 讀 ME 裡全部樣板，只給編輯畫面列清單用。
+-- 每個樣板要各呼叫一次 getItemStack（每次至少 1 tick），樣板多時要好幾分鐘，
+-- 所以讀完存到 patternCachePath，之後開畫面直接用存檔；要更新按「重新讀取樣板」。
+-- 不再等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
+local function discoverPatterns()
     local me = meInterface()
     if me == nil then return false end
+    local context = graphics.context()
+    local frame = gui.listFrame(context.width/2 - 13, context.height/2-3, 30, 4, "正在讀取樣板")
+    renderer.update()
     local ok, craftables = pcall(me.getCraftables)
     if not ok or type(craftables) ~= "table" then
+        renderer.removeObject(frame)
         printLog("讀取樣板失敗："..tostring(craftables), colors.red)
         return false
     end
-    for _, craftable in ipairs(craftables) do
+    local total = #craftables
+    local found = {}
+    context.gpu.setActiveBuffer(0)
+    for i, craftable in ipairs(craftables) do
+        if i % 20 == 0 or i == total then
+            graphics.text(context.width/2 - 8, context.height + 1, tostring(i).." / "..tostring(total).."      ", gui.accentColor())
+        end
         local okStack, itemStack = pcall(craftable.getItemStack)
-        if okStack and type(itemStack) == "table" then
-            local key = itemStack.label.."|"..tostring(itemStack.damage)
-            craftablesList[key] = craftable.request
-            itemNames[key] = itemStack.name
+        if okStack and type(itemStack) == "table" and itemStack.label ~= nil then
+            found[itemStack.label.."|"..tostring(itemStack.damage or 0)] = true
         end
     end
+    craftablesList = found
+    savePatternCache()
+    renderer.removeObject(frame)
+    context.gpu.fill(1, 1, context.width, context.height-2, " ")
     initialized = true
-    printLog("已讀取樣板，開始自動補貨", gui.primaryColor())
+    printLog("已讀取 "..tostring(total).." 個樣板", gui.primaryColor())
     return true
+end
+
+-- 自動補貨只查有設定目標量的項目：用名稱＋damage 向 ME 要那一個樣板，
+-- 不用先掃整個 ME。查到的結果記起來；查不到的 5 分鐘後再試（可能之後才加樣板）。
+local resolved = {} -- "名稱|damage" -> {request = 函式, name = 內部名稱} 或 {missingUntil = 時間}
+local function resolvePattern(key)
+    local entry = resolved[key]
+    if entry ~= nil then
+        if entry.request ~= nil then return entry end
+        if computer.uptime() < entry.missingUntil then return nil end
+    end
+    local me = meInterface()
+    if me == nil then return nil end
+    local label, damage = string.match(key, "^(.*)|(%-?%d+)$")
+    if label == nil then return nil end
+    local ok, list = pcall(me.getCraftables, {label = label, damage = tonumber(damage)})
+    if ok and type(list) == "table" and list[1] ~= nil then
+        local okStack, itemStack = pcall(list[1].getItemStack)
+        entry = {request = list[1].request, name = okStack and type(itemStack) == "table" and itemStack.name or nil}
+        resolved[key] = entry
+        return entry
+    end
+    resolved[key] = {missingUntil = computer.uptime() + 300}
+    return nil
 end
 
 inView = false
@@ -325,20 +336,26 @@ local function displayView()
     graphics.text(1, 1, bar, gui.borderColor())
     context.gpu.setActiveBuffer(0)
     -- 直接檢查，不經 meInterface()，免得同一段提示又寫進右側紀錄而在畫面上出現兩次
+    if not initialized then initialized = loadPatternCache() end
     if not initialized and not component.isAvailable("me_interface") then
         for i, line in ipairs(meMissingLines) do
             graphics.text(3, 1 + 2 * i, line, i == 1 and colors.red or 0xFFFFFF)
         end
-    elseif not initialized then
-        discoverPatterns() --Debug number
-        searchBox()
-        stockingEditor()
     else
+        if not initialized then discoverPatterns() end
         idPages = nil
         levelPage = nil
         displayPatterns()
         searchBox()
         stockingEditor()
+        gui.smallButton(16, context.height, "重新讀取樣板", function()
+            if discoverPatterns() then
+                idPages = nil
+                levelPage = nil
+                displayPatterns(searchKey.keyword)
+                renderer.update()
+            end
+        end, {}, nil, gui.primaryColor())
     end
     renderer.update()
 end
@@ -405,7 +422,8 @@ end
 
 -- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
 local function storedAmount(pattern)
-    local name = itemNames[pattern]
+    local entry = resolvePattern(pattern)
+    local name = entry and entry.name
     if name == nil then return nil end
     local damage = tonumber(string.match(pattern, "|(%-?%d+)$")) or 0
     local me = meInterface()
@@ -452,13 +470,15 @@ local cpuTimeout = 0
 local function requestCraft(pattern, amount)
     local hasFreeCpu, cpuName = pickFreeCpu()
     if hasFreeCpu then
-        if craftablesList[pattern] ~= nil then
+        local entry = resolvePattern(pattern)
+        if entry ~= nil then
             local ok, tracker
             if cpuName ~= nil then
-                ok, tracker = pcall(craftablesList[pattern], amount, true, cpuName)
+                ok, tracker = pcall(entry.request, amount, true, cpuName)
             else
-                ok, tracker = pcall(craftablesList[pattern], amount)
+                ok, tracker = pcall(entry.request, amount)
             end
+            if not ok then resolved[pattern] = nil end -- 樣板可能被拿掉，下次重新查
             local okStatus, canceled = false, true
             if ok and tracker ~= nil then
                 okStatus, canceled = pcall(tracker.isCanceled)
@@ -505,7 +525,7 @@ local function doCraftingTasks()
         local label = table.remove(pendingChecks)
         if label == nil then break end
         local stockingLevel = stockingLevels[label] or 0
-        if stockingLevel > 0 and craftablesList[label] ~= nil then
+        if stockingLevel > 0 and resolvePattern(label) ~= nil then
             local stocked = storedAmount(label)
             if stocked ~= nil then
                 local ordered = currentlyCrafting[label] or 0
@@ -554,7 +574,6 @@ end
 
 
 local lastKeyword = searchKey.keyword
-local nextDiscoverTime = 0
 function autostocker.update(data)
     if inView and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
@@ -563,12 +582,7 @@ function autostocker.update(data)
         displayPatterns(searchKey.keyword)
         lastKeyword = searchKey.keyword
     end
-    if not initialized and config.enabled and not inView and computer.uptime() >= nextDiscoverTime then
-        if not discoverPatternsQuietly() then
-            nextDiscoverTime = computer.uptime() + 60 -- 失敗就一分鐘後再試
-        end
-    end
-    if initialized and meInterface() ~= nil then
+    if meInterface() ~= nil then
         -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
         checkFinishedTasks()
         if cpuTimeout == 0 and config.enabled then
