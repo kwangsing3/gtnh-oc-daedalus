@@ -19,3 +19,4 @@
 *.tar binary
 *.dfpwm binary
 *.holo binary
+*.scr binary
