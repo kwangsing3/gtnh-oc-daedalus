@@ -1,6 +1,9 @@
 -- Import section
 
 local component = require("component")
+if not component.isAvailable("modem") then
+    error("找不到網卡：主伺服器需要插入網卡或無線網卡才能執行。", 0)
+end
 local modem = component.modem
 local serialization = require("serialization")
 local event = require("event")
