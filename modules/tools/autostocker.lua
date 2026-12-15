@@ -275,54 +275,99 @@ local function readCraftablesFast()
     return found, total
 end
 
--- 慢速讀法：getCraftables() 後對每個樣板各呼叫一次 getItemStack（每次至少 1 tick），
--- 樣板多或 TPS 低時要好幾分鐘。畫面上顯示 目前 / 總數。
-local function readCraftablesSlow(me, context)
-    local ok, craftables = pcall(me.getCraftables)
-    if not ok or type(craftables) ~= "table" then
-        return nil, craftables
-    end
-    local total = #craftables
-    local found = {}
+-- 讀 ME 裡全部樣板，只給編輯畫面列清單用，在背景分批進行，不卡主程式：
+-- 每次 update 做一步。先試上面的快速讀法；不行就改用 getCraftables() 後逐個 getItemStack
+-- （每個至少 1 tick），每次 update 只處理 slowBatch 個。
+-- 讀完才更新清單並存到 patternCachePath；使用者還在畫面上就直接刷新。
+-- 不等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
+local patternLoad = nil -- 讀取中的狀態；nil 表示沒有在讀
+local patternLoadFailed = false
+local slowBatch = 5
+local refreshView -- 在 displayView 之後定義
+local statusX = 34 -- 底部狀態列的起點，在「返回」「重新讀取樣板」兩個按鈕右邊
+
+local function drawLoadStatus()
+    if not inView or patternLoad == nil then return end
+    local context = graphics.context()
     context.gpu.setActiveBuffer(0)
-    for i, craftable in ipairs(craftables) do
-        if i % 20 == 0 or i == total then
-            graphics.text(context.width/2 - 8, context.height + 1, tostring(i).." / "..tostring(total).."      ", gui.accentColor())
-        end
-        local okStack, itemStack = pcall(craftable.getItemStack)
-        if okStack and type(itemStack) == "table" and itemStack.label ~= nil then
-            found[itemStack.label.."|"..tostring(itemStack.damage or 0)] = true
-        end
+    context.gpu.fill(statusX, context.height, context.width - statusX + 1, 1, " ")
+    local progress = "準備中"
+    if patternLoad.total ~= nil then
+        progress = "已讀 "..tostring(patternLoad.index).." / "..tostring(patternLoad.total)
     end
-    return found, total
+    graphics.text(statusX, 2 * context.height - 1, "樣板背景讀取中，可先離開，晚點再回來看  "..progress, gui.accentColor())
 end
 
--- 讀 ME 裡全部樣板，只給編輯畫面列清單用。先試快速讀法，不行再逐個讀。
--- 讀完存到 patternCachePath，之後開畫面直接用存檔；要更新按「重新讀取樣板」。
--- 不等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
-local function discoverPatterns()
-    local me = meInterface()
-    if me == nil then return false end
-    local context = graphics.context()
-    local frame = gui.listFrame(context.width/2 - 13, context.height/2-3, 30, 4, "正在讀取樣板")
-    renderer.update()
-    local found, total = readCraftablesFast()
-    if found == nil then
-        printLog("無法一次讀取可合成物品，改用逐個讀取（較慢）", gui.accentColor())
-        found, total = readCraftablesSlow(me, context)
-        if found == nil then
-            renderer.removeObject(frame)
-            printLog("讀取樣板失敗："..tostring(total), colors.red)
-            return false
-        end
+local function startPatternLoad()
+    if patternLoad ~= nil then
+        printLog("樣板已在背景讀取中", gui.accentColor())
+        return false
     end
+    if meInterface() == nil then return false end
+    patternLoad = {index = 0}
+    patternLoadFailed = false
+    printLog("開始在背景讀取樣板", gui.primaryColor())
+    drawLoadStatus()
+    return true
+end
+
+local function finishPatternLoad(found, total)
     craftablesList = found
     savePatternCache()
-    renderer.removeObject(frame)
-    context.gpu.fill(1, 1, context.width, context.height-2, " ")
     initialized = true
+    patternLoad = nil
     printLog("已讀取 "..tostring(total).." 個樣板", gui.primaryColor())
-    return true
+    if inView then refreshView() end
+end
+
+local function failPatternLoad(message)
+    patternLoad = nil
+    patternLoadFailed = true
+    printLog(message, colors.red)
+    if inView then refreshView() end
+end
+
+local function stepPatternLoad()
+    local state = patternLoad
+    if state == nil then return end
+    local me = meInterface()
+    if me == nil then
+        failPatternLoad("讀取樣板中斷：找不到 ME")
+        return
+    end
+    if state.craftables == nil then
+        local found, total = readCraftablesFast()
+        if found ~= nil then
+            finishPatternLoad(found, total)
+            return
+        end
+        printLog("無法一次讀取可合成物品，改用逐個讀取（較慢）", gui.accentColor())
+        local ok, craftables = pcall(me.getCraftables)
+        if not ok or type(craftables) ~= "table" then
+            failPatternLoad("讀取樣板失敗："..tostring(craftables))
+            return
+        end
+        state.craftables = craftables
+        state.total = #craftables
+        state.found = {}
+        drawLoadStatus()
+        return
+    end
+    for _ = 1, slowBatch do
+        local i = state.index + 1
+        local craftable = state.craftables[i]
+        if craftable == nil then break end
+        state.index = i
+        local okStack, itemStack = pcall(craftable.getItemStack)
+        if okStack and type(itemStack) == "table" and itemStack.label ~= nil then
+            state.found[itemStack.label.."|"..tostring(itemStack.damage or 0)] = true
+        end
+    end
+    if state.index >= state.total then
+        finishPatternLoad(state.found, state.total)
+    else
+        drawLoadStatus()
+    end
 end
 
 -- 自動補貨只查有設定目標量的項目：用名稱＋damage 向 ME 要那一個樣板，
@@ -357,7 +402,8 @@ local function returnToMenu()
     renderer.update()
 end
 
-local function displayView()
+-- refresh：讀完樣板後刷新畫面用，這時不自動再開始讀取（避免讀取失敗後一直重試）
+local function displayView(refresh)
     inView = true
     load()
     local context = graphics.context()
@@ -375,23 +421,41 @@ local function displayView()
         for i, line in ipairs(meMissingLines) do
             graphics.text(3, 1 + 2 * i, line, i == 1 and colors.red or 0xFFFFFF)
         end
+    elseif not initialized then
+        -- 還沒有樣板清單：在背景讀，不卡住主程式
+        if patternLoad == nil and not refresh then startPatternLoad() end
+        local lines
+        if patternLoad ~= nil then
+            lines = {
+                "樣板正在背景讀取，第一次需要一些時間。",
+                "可以先離開這個畫面，主程式和補貨照常運作，",
+                "晚點再回來看；讀完會自動顯示清單。"
+            }
+        else
+            lines = {
+                "讀取樣板失敗，原因見右側紀錄。",
+                "離開這個畫面再進來會重新讀取。"
+            }
+        end
+        for i, line in ipairs(lines) do
+            graphics.text(3, 1 + 2 * i, line, i == 1 and gui.accentColor() or 0xFFFFFF)
+        end
     else
-        if not initialized then discoverPatterns() end
         idPages = nil
         levelPage = nil
         displayPatterns()
         searchBox()
         stockingEditor()
-        gui.smallButton(16, context.height, "重新讀取樣板", function()
-            if discoverPatterns() then
-                idPages = nil
-                levelPage = nil
-                displayPatterns(searchKey.keyword)
-                renderer.update()
-            end
-        end, {}, nil, gui.primaryColor())
+        gui.smallButton(16, context.height, "重新讀取樣板", startPatternLoad, {}, nil, gui.primaryColor())
     end
     renderer.update()
+    drawLoadStatus()
+end
+
+refreshView = function()
+    renderer.switchWindow("main")
+    renderer.clearWindow("autostocker")
+    displayView(true)
 end
 
 function autostocker.windowButton()
@@ -616,6 +680,7 @@ function autostocker.update(data)
         displayPatterns(searchKey.keyword)
         lastKeyword = searchKey.keyword
     end
+    stepPatternLoad() -- 背景讀樣板，每次只做一步
     if meInterface() ~= nil then
         -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
         checkFinishedTasks()
