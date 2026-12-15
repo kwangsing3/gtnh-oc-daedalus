@@ -156,8 +156,10 @@ end
 --Creates a list of multiple small buttons at x, y, with borders.
 --Buttons are passed as a table of tables:
 --Each button is of the form {name = "Name", func = functionToCall, args = argsToPass}
-function gui.multiButtonList(x, y, buttons, width, height, title, color, leftAlign)
+--  [spacing] = Optional rows per button (default 1 = buttons on consecutive rows, 2 = one empty row between them)
+function gui.multiButtonList(x, y, buttons, width, height, title, color, leftAlign, spacing)
     leftAlign = leftAlign or false
+    spacing = spacing or 1
     color = color or primaryColor
     local pages = {}
     table.insert(pages, gui.listFrame(x, y, width, height, title))
@@ -165,9 +167,9 @@ function gui.multiButtonList(x, y, buttons, width, height, title, color, leftAli
     if title ~= nil then titleOffset = 1 end
     for i = 0, #buttons-1 do
         if leftAlign then
-            table.insert(pages, gui.smallButton(x+1, y+i+1+titleOffset, buttons[i+1].name, buttons[i+1].func, buttons[i+1].args, width-2, color, true))
+            table.insert(pages, gui.smallButton(x+1, y+i*spacing+1+titleOffset, buttons[i+1].name, buttons[i+1].func, buttons[i+1].args, width-2, color, true))
         else
-            table.insert(pages, gui.smallButton(x+1, y+i+1+titleOffset, buttons[i+1].name, buttons[i+1].func, buttons[i+1].args, width-2, color))
+            table.insert(pages, gui.smallButton(x+1, y+i*spacing+1+titleOffset, buttons[i+1].name, buttons[i+1].func, buttons[i+1].args, width-2, color))
         end
     end
     return pages
@@ -390,6 +392,7 @@ function gui.colorSelection(x, y, colorList)
     if y < 0 then
         y = renderer.getY()
     end
+    x, y = math.floor(x), math.floor(y)
     for name, value in pairs(colorList) do
         if type(name) == "string" then
             local label = gui.colorLabel(name)
@@ -412,8 +415,9 @@ function gui.colorSelection(x, y, colorList)
     end
     gpu.setActiveBuffer(0)
     local background = gpu.allocateBuffer(longestName+5, height)
-    gpu.bitblt(background, 1, 1, maxY, maxX, 0, y, x)
-    gpu.bitblt(_, x, y, maxX, maxY, page)
+    --Save exactly the screen area the popup will cover, so closing it restores what was underneath.
+    gpu.bitblt(background, 1, 1, longestName+5, height, 0, x, y)
+    gpu.bitblt(0, x, y, longestName+5, height, page, 1, 1)
     renderer.setFocus()
     renderer.multicast()
     local _, _, touchX, touchY, button, _ = event.pull(_, "touch")
@@ -422,7 +426,7 @@ function gui.colorSelection(x, y, colorList)
         customColor = gui.textInput(x+4, y+1, 8, "0x")
     end
     renderer.leaveFocus()
-    gpu.bitblt(0, x, y, maxX, maxY, background)
+    gpu.bitblt(0, x, y, longestName+5, height, background, 1, 1)
     renderer.multicast()
     gpu.freeBuffer(page)
     gpu.freeBuffer(background)
@@ -472,6 +476,7 @@ function gui.selectionBox(x, y, choices)
     if type(y) == "function" then
         y = y()
     end
+    x, y = math.floor(x), math.floor(y)
 
     for i = 1, #choices do
         if textWidth(choices[i].displayName) > longestName then longestName = textWidth(choices[i].displayName) end
@@ -492,13 +497,14 @@ function gui.selectionBox(x, y, choices)
     end
     gpu.setActiveBuffer(0)
     local background = gpu.allocateBuffer(longestName+2, height)
-    gpu.bitblt(background, 1, 1, maxY, maxX, 0, y, x)
-    gpu.bitblt(_, x, y, maxX, maxY, page)
+    --Save exactly the screen area the popup will cover, so closing it restores what was underneath.
+    gpu.bitblt(background, 1, 1, longestName+2, height, 0, x, y)
+    gpu.bitblt(0, x, y, longestName+2, height, page, 1, 1)
     renderer.multicast()
     renderer.setFocus()
     local _, _, touchX, touchY, button, _ = event.pull(_, "touch")
     renderer.leaveFocus()
-    gpu.bitblt(0, x, y, maxX, maxY, background)
+    gpu.bitblt(0, x, y, longestName+2, height, background, 1, 1)
     gpu.freeBuffer(page)
     gpu.freeBuffer(background)
     renderer.multicast()

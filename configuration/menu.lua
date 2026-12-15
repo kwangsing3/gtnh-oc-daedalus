@@ -8,6 +8,7 @@ local descriptions = require("configuration.descriptions")
 local component = require("component")
 
 local selectionBoxWidth = 20
+local listSpacing = 2 --Rows per entry in the 可用／啟用中 lists (2 = one empty row between entries)
 local location = {x = 2, y = 1}
 local configurationData = {}
 
@@ -256,10 +257,11 @@ local function activator(x, y, width, height, functionName, mainFunction, dataSo
         }
         table.insert(
             buttons,
-            {name = dataSource[i].name, func = gui.selectionBox, args = {x + width / 2, y + i, onActivation}}
+            --The popup opens one row above the button; buttons sit listSpacing rows apart (see multiButtonList).
+            {name = dataSource[i].name, func = gui.selectionBox, args = {x + width / 2, y + 1 + (i - 1) * listSpacing, onActivation}}
         )
     end
-    return gui.multiButtonList(x, y, buttons, width, height, listName .. " " .. "(" .. math.floor(#buttons) .. ")")
+    return gui.multiButtonList(x, y, buttons, width, height, listName .. " " .. "(" .. math.floor(#buttons) .. ")", nil, nil, listSpacing)
 end
 activatorVar = activator
 
