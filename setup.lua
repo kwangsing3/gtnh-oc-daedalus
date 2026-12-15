@@ -1,5 +1,5 @@
 -- Paste this into OpenComputer terminal to download and set up NIDAS
--- wget https://raw.githubusercontent.com/S4mpsa/NIDAS/master/setup.lua -f
+-- wget https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup.lua -f
 
 local shell = require("shell")
 local filesystem = require("filesystem")
@@ -28,11 +28,11 @@ shell.execute("wget -fq " .. tarBin)
 local NIDAS
 local arg = {...}
 if arg[1] == "test" or arg[1] == "latest" then
-    NIDAS = "https://github.com/S4mpsa/NIDAS/releases/download/v-1/NIDAS.tar"
+    NIDAS = "https://github.com/kwangsing3/gtnh-oc-daedalus/releases/download/v-1/NIDAS.tar"
 elseif arg[1] == "dev" or arg[1] == "staging" then
-    NIDAS = "https://github.com/S4mpsa/NIDAS/releases/download/v0/NIDAS.tar"
+    NIDAS = "https://github.com/kwangsing3/gtnh-oc-daedalus/releases/download/v0/NIDAS.tar"
 else
-    NIDAS = "https://github.com/S4mpsa/NIDAS/releases/latest/download/NIDAS.tar"
+    NIDAS = "https://github.com/kwangsing3/gtnh-oc-daedalus/releases/latest/download/NIDAS.tar"
 end
 
 local successful =
