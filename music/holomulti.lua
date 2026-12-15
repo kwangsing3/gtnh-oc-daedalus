@@ -196,87 +196,57 @@ else
   f:close()
 end
 
-if data:sub(1, 2) ~= "H2" then print("這不是多台版的 .holo 檔") return end
-local COLS, ROWS, W, H = data:byte(3), data:byte(4), data:byte(5), data:byte(6)
-local N = data:byte(7) + data:byte(8) * 256
-local pixBytes = math.floor(W * H / 4)
-local tileSize = 9 + pixBytes
-local frameSize = tileSize * COLS * ROWS
-if #data < 8 + frameSize * N then
-  print("檔案不完整：大小 " .. #data .. " bytes")
-  return
-end
+if data:sub(1, 2) ~= "H3" then print("這不是新版 .hol3 檔，請用 ricardo-3x3.hol3") return end
+local COLS, ROWS, W, H, N = string.unpack("<BBBBH", data, 3)
+local loopPos = string.unpack("<I4", data, #data - 3) + 1
 for _, e in ipairs(hs) do
   if e.col < 1 or e.col > COLS or e.row < 1 or e.row > ROWS then
     print(("這個檔案是 %d 欄 x %d 列，設定裡有超出範圍的位置"):format(COLS, ROWS))
     return
   end
 end
-print(("載入 %d 格，%d 欄 x %d 列，%d fps，按 Ctrl+C 停止"):format(N, COLS, ROWS, fps))
-
-for _, e in ipairs(hs) do
-  e.h.clear()
-  e.prev = {}
-  e.cur = {}
-  for i = 1, W * H do e.prev[i] = 0 end
-  e.lastPal = ""
-  e.offset = ((e.row - 1) * COLS + (e.col - 1)) * tileSize
-end
+-- 依「列、欄」順序找到每塊對應的投影機（沒有接的那塊就略過）
+local byTile = {}
+for _, e in ipairs(hs) do e.h.clear(); byTile[(e.row - 1) * COLS + e.col] = e.h end
+print(("載入 %d 格，%d 欄 x %d 列，%d fps，按 Ctrl+C 停止"):format(N - 1, COLS, ROWS, fps))
 
 local tape = withTape == "tape" and component.isAvailable("tape_drive") and component.tape_drive
-if tape then
-  tape.stop()
-  tape.seek(-tape.getSize())
-  tape.play()
-end
-
+if tape then tape.stop(); tape.seek(-tape.getSize()); tape.play() end
 local SONG = 1045499  -- 歌曲長度（bytes），播到這裡就倒帶重播
-local frame, interval = 0, 1 / fps
+
+-- 檔案裡每格已經預先算好「每台要畫哪幾段」，這裡只照著呼叫，不做解碼
+-- 調色盤只在換場景時才改（setPaletteColor 每次呼叫都要等一個 tick，是最慢的部分）
+local pos, frame, interval = 9, 0, 1 / fps
 while true do
   local t0 = computer.uptime()
-  for _, e in ipairs(hs) do
-    local h = e.h
-    local base = 9 + frame * frameSize + e.offset
-    local pal = data:sub(base, base + 8)
-    if pal ~= e.lastPal then
-      for c = 0, 2 do
-        local r, g, b = pal:byte(c * 3 + 1, c * 3 + 3)
-        h.setPaletteColor(c + 1, r * 65536 + g * 256 + b)
+  for tile = 1, COLS * ROWS do
+    local h = byTile[tile]
+    local flag = data:byte(pos); pos = pos + 1
+    if flag == 1 then
+      if h then
+        for c = 0, 2 do
+          local r, g, b = data:byte(pos + c * 3, pos + c * 3 + 2)
+          h.setPaletteColor(c + 1, r * 65536 + g * 256 + b)
+        end
       end
-      e.lastPal = pal
+      pos = pos + 9
     end
-    -- 解碼這一格，記下哪些直行有變
-    local p, i, prev = base + 9, 1, e.prev
-    local cur, dirty = e.cur, {}
-    for k = 0, pixBytes - 1 do
-      local byte = data:byte(p + k)
-      for j = 0, 3 do
-        local v = math.floor(byte / 4 ^ j) % 4
-        cur[i] = v
-        if v ~= prev[i] then dirty[(i - 1) % W + 1] = true end
-        i = i + 1
+    local n = string.unpack("<H", data, pos); pos = pos + 2
+    if h then
+      for k = 0, n - 1 do
+        local col, y1, y2, v = data:byte(pos + k * 4, pos + k * 4 + 3)
+        fillcol(h, col, y1, y2, v)
       end
     end
-    -- 有變的直行，用 fill 一次畫一整段同色（比逐點 set 少很多次呼叫）
-    for col in pairs(dirty) do
-      local r = 0
-      while r < H do
-        local v = cur[r * W + col]
-        local r2 = r
-        while r2 + 1 < H and cur[(r2 + 1) * W + col] == v do r2 = r2 + 1 end
-        fillcol(h, col, H - r2, H - r, v)
-        r = r2 + 1
-      end
-      for rr = 0, H - 1 do prev[rr * W + col] = cur[rr * W + col] end
-    end
+    pos = pos + n * 4
   end
-  frame = (frame + 1) % N
+  frame = frame + 1
+  if frame >= N then frame = 1; pos = loopPos end
   if tape and (tape.getPosition() >= SONG or tape.getState() ~= "PLAYING") then
     tape.stop(); tape.seek(-tape.getSize()); tape.play()
   end
   local wait = interval - (computer.uptime() - t0)
-  local ev = event.pull(wait > 0 and wait or 0, "interrupted")
-  if ev == "interrupted" then break end
+  if event.pull(wait > 0 and wait or 0, "interrupted") then break end
 end
 
 for _, e in ipairs(hs) do e.h.clear() end
