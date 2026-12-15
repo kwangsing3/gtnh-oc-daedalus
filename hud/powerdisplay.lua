@@ -288,8 +288,8 @@ function powerDisplay.widget(glasses, data)
                     hudObjects[i].dynamic.maxEU.setPosition(x+w-30-(4.5*#parser.splitNumber(maxEU)), y-9)
                 end
             end
-            --Show LSC EU if wireless mode, and if you are Sampsa :) 
-            if energyData.wirelessMode and hudObjects[i].glasses.getBindPlayers() == "Sampsa_" then
+            --Show LSC EU if wireless mode (for every player)
+            if energyData.wirelessMode then
                 hudObjects[i].dynamic.wirelessEU.setText(parser.metricNumber(math.abs(math.floor(data.storedEU))).." "..energyUnit)
             end
 
