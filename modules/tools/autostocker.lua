@@ -79,6 +79,27 @@ local function printLog(newline, color)
     end
 end
 
+-- 沒接 ME 介面時，讀 component.me_interface 本身就會丟錯（在 pcall 外），會讓整個主程式停掉；
+-- 一律先用 meInterface() 檢查。轉接器貼著 ME 控制器時只會出現 me_controller，程式用不了。
+local meMissingLines = {
+    "找不到 ME 介面（me_interface），無法自動補貨。",
+    "請把轉接器（Adapter）貼在 ME 介面旁，",
+    "再用 OC 纜線接到這台電腦。",
+    "轉接器貼著 ME 控制器（me_controller）程式認不到。"
+}
+local meHintLogged = false
+local function meInterface()
+    if component.isAvailable("me_interface") then
+        meHintLogged = false -- 之後若又拔掉，再提示一次
+        return component.me_interface
+    end
+    if not meHintLogged then
+        meHintLogged = true
+        for _, line in ipairs(meMissingLines) do printLog(line, colors.red) end
+    end
+    return nil
+end
+
 local activePattern = ""
 local renderedPattern = ""
 
@@ -263,7 +284,9 @@ end
 
 -- 開機時不必開畫面：在背景讀取樣板，不畫畫面、不等 CPU 空閒
 local function discoverPatternsQuietly()
-    local ok, craftables = pcall(component.me_interface.getCraftables)
+    local me = meInterface()
+    if me == nil then return false end
+    local ok, craftables = pcall(me.getCraftables)
     if not ok or type(craftables) ~= "table" then
         printLog("讀取樣板失敗："..tostring(craftables), colors.red)
         return false
@@ -301,7 +324,12 @@ local function displayView()
     for i = 1, context.width do bar = bar .. "▂" end
     graphics.text(1, 1, bar, gui.borderColor())
     context.gpu.setActiveBuffer(0)
-    if not initialized then
+    -- 直接檢查，不經 meInterface()，免得同一段提示又寫進右側紀錄而在畫面上出現兩次
+    if not initialized and not component.isAvailable("me_interface") then
+        for i, line in ipairs(meMissingLines) do
+            graphics.text(3, 1 + 2 * i, line, i == 1 and colors.red or 0xFFFFFF)
+        end
+    elseif not initialized then
         discoverPatterns() --Debug number
         searchBox()
         stockingEditor()
@@ -351,7 +379,9 @@ end
 -- 保留 CPU 一律不用。有設定保留 CPU 時只用有名字的 CPU：
 -- 不指定名稱會交給 AE 自己挑，可能挑到保留的那台。
 local function pickFreeCpu()
-    local ok, cpus = pcall(component.me_interface.getCpus)
+    local me = meInterface()
+    if me == nil then return false, nil end
+    local ok, cpus = pcall(me.getCpus)
     if not ok or type(cpus) ~= "table" then
         printLog("讀取 CPU 失敗："..tostring(cpus), colors.red)
         return false, nil
@@ -378,7 +408,9 @@ local function storedAmount(pattern)
     local name = itemNames[pattern]
     if name == nil then return nil end
     local damage = tonumber(string.match(pattern, "|(%-?%d+)$")) or 0
-    local ok, item = pcall(component.me_interface.getItemInNetwork, {name = name, damage = damage})
+    local me = meInterface()
+    if me == nil then return nil end
+    local ok, item = pcall(me.getItemInNetwork, {name = name, damage = damage})
     if not ok then
         printLog("查詢庫存失敗："..getName(pattern), colors.red)
         return nil
@@ -391,7 +423,9 @@ end
 
 -- 取消卡住的單：先找下單時指定的 CPU，沒有指定時找正在做這個物品的 CPU
 local function cancelStuckJob(tracker)
-    local ok, cpus = pcall(component.me_interface.getCpus)
+    local me = meInterface()
+    if me == nil then return false end
+    local ok, cpus = pcall(me.getCpus)
     if not ok or type(cpus) ~= "table" then return false end
     for i = 1, #cpus do
         local entry = cpus[i]
@@ -534,7 +568,7 @@ function autostocker.update(data)
             nextDiscoverTime = computer.uptime() + 60 -- 失敗就一分鐘後再試
         end
     end
-    if initialized then
+    if initialized and meInterface() ~= nil then
         -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
         checkFinishedTasks()
         if cpuTimeout == 0 and config.enabled then
