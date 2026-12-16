@@ -63,6 +63,18 @@ local function setConfigure(server)
             )
         end
 
+        --Non-main servers: how this computer reaches the main server (see server/uplink.lua).
+        if not server.serverData.isMain and server.getUplinkStatus then
+            local status = server.getUplinkStatus()
+            local text, color = "上層：尋找中", 0xFF0000
+            if status.mode == "direct" then
+                text, color = "上層：直接連上主伺服器", nil
+            elseif status.mode == "relay" then
+                text, color = "上層：經由 " .. tostring(status.parent) .. "（到主伺服器 " .. tostring(status.depth) .. " 跳）", nil
+            end
+            graphics.text(3, 2 * (y + 10) - 1, gui.truncate(text, 70), color)
+        end
+
         --Overview of the computers reporting to this main server, by source name.
         if server.serverData.isMain and server.getSources then
             local top = y + 10

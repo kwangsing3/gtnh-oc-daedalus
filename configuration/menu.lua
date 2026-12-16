@@ -5,6 +5,7 @@ local serialization = require("serialization")
 local colors = require("lib.graphics.colors")
 local descriptions = require("configuration.descriptions")
 local hostname = require("lib.utils.hostname")
+local report = require("lib.utils.report")
 
 local component = require("component")
 
@@ -21,9 +22,16 @@ local modules = {
     {name = "注魔", module = "modules.infusion", desc = descriptions.infusion},
     {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},
     {name = "流體選擇", module = "modules.displays.fluidSelector", desc = descriptions.fluidSelector},
-    {name = "礦石處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
+    {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
 }
 local processes = {}
+
+--Enabled modules, sent to the main server with every heartbeat (see lib/utils/report.lua).
+local function updateEnabledModules()
+    local list = {}
+    for i = 1, #processes do table.insert(list, processes[i].module) end
+    report.setEnabledModules(list)
+end
 
 local activatorVar = nil
 local selector = nil
@@ -31,6 +39,7 @@ local deselector = nil
 
 local function save()
     hostname.set(configurationData.hostname)
+    report.setPreferredParent(configurationData.uplinkParent)
     configurationData.modules = {}
     configurationData.processes = {}
     for i = 1, #modules do
@@ -81,6 +90,7 @@ local function activate(module, displayName, desc, skipRendering)
     if found ~= 0 then
         table.remove(modules, found)
     end
+    updateEnabledModules()
     selector =
         activatorVar(
         location.x,
@@ -121,6 +131,7 @@ local function deactivate(module)
     if found ~= 0 then
         table.remove(processes, found)
     end
+    updateEnabledModules()
     selector =
         activatorVar(
         location.x,
@@ -165,6 +176,7 @@ local function load()
         if configurationData ~= nil then
             --Set before the modules start, so the first report already carries the name.
             hostname.set(configurationData.hostname)
+            report.setPreferredParent(configurationData.uplinkParent)
             for i = 1, #configurationData.processes do
                 local saved = configurationData.processes[i]
                 --Use the current (translated) name and description when the module is known;
@@ -307,6 +319,9 @@ function menu.configure(x, y, _, _, _, page)
     local attributeChangeList = {
         --Source name when reporting to the main server; left unset, the first characters of the computer address are used.
         {name = "主機名稱", attribute = "hostname", type = "string", defaultValue = hostname.default()},
+        --Non-main servers that cannot reach the main server relay through another computer; "None" picks the one
+        --with the fewest hops, a host name picks that computer when it answers (see server/uplink.lua).
+        {name = "指定上層主機", attribute = "uplinkParent", type = "string", defaultValue = "None"},
         {
             name = "主螢幕",
             attribute = "primaryScreen",

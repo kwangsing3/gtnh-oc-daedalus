@@ -1,0 +1,187 @@
+-- 各模組回報給 Main 的共用格式。
+--
+-- 模組呼叫 report.publish(模組代號, 資料表) 交出自己目前的資料（只放平均值或整數，數字先四捨五入，
+-- 免得小數點跳動就要重送）。server 模組每隔 constants.moduleReportInterval 秒呼叫 report.collect()，
+-- 只把和上次送出時不同的部分做成 patch 送給 Main；每 constants.moduleFullReportInterval 秒、
+-- 或上層連線改變時（report.resend()），才整包重送一次（full = true），補回中途掉的訊息。
+--
+-- patch 的格式：和資料表同樣的巢狀結構，只含有變化的鍵；表格一律往下比對，
+-- 被刪掉的鍵列在同一層的 "__del" 清單裡。Main 用 report.apply() 合併。
+--
+-- 這台主機啟用了哪些模組由 configuration/menu.lua 呼叫 report.setEnabledModules() 設定，
+-- 隨 source_heartbeat 送給 Main。
+
+local serialization = require("serialization")
+
+local report = {}
+
+local DEL = "__del"
+--OC 的網路封包預設上限 8192 位元組，還要留空間給訊息名稱與轉送用的欄位。
+local maxPayload = 6000
+
+local enabledModules = {}
+local enabledSet = nil -- 尚未設定啟用清單時為 nil，不擋任何模組
+local preferredParent = nil
+local current = {} -- 模組代號 -> 最新資料
+local sent = {} -- 模組代號 -> 上次送出時的資料（深拷貝）
+local forceFull = true
+
+local function copy(value)
+    if type(value) ~= "table" then return value end
+    local result = {}
+    for k, v in pairs(value) do result[k] = copy(v) end
+    return result
+end
+report.copy = copy
+
+--old 到 new 的差異；沒有差異時回傳 nil。
+local function diff(old, new)
+    local patch, changed = {}, false
+    old = type(old) == "table" and old or {}
+    for k, v in pairs(new) do
+        if type(v) == "table" then
+            local sub = diff(old[k], v)
+            if sub ~= nil or type(old[k]) ~= "table" then
+                patch[k] = sub or {}
+                changed = true
+            end
+        elseif old[k] ~= v then
+            patch[k] = v
+            changed = true
+        end
+    end
+    local removed = nil
+    for k in pairs(old) do
+        if new[k] == nil then
+            removed = removed or {}
+            table.insert(removed, k)
+        end
+    end
+    if removed then
+        patch[DEL] = removed
+        changed = true
+    end
+    return changed and patch or nil
+end
+report.diff = diff
+
+--把 patch 合併進 target（就地修改），回傳 target。
+local function apply(target, patch)
+    if type(target) ~= "table" then target = {} end
+    if type(patch) ~= "table" then return target end
+    if type(patch[DEL]) == "table" then
+        for _, k in ipairs(patch[DEL]) do target[k] = nil end
+    end
+    for k, v in pairs(patch) do
+        if k ~= DEL then
+            if type(v) == "table" then
+                target[k] = apply(target[k], v)
+            else
+                target[k] = v
+            end
+        end
+    end
+    return target
+end
+report.apply = apply
+
+--模組代號一律用模組路徑（例如 "modules.displays.machineDisplay"），和啟用清單相同，
+--Main 才能依心跳裡的清單丟掉已停用模組的資料。停用的模組不再送資料。
+function report.setEnabledModules(list)
+    enabledModules = {}
+    local enabled = {}
+    enabledSet = enabled
+    for _, module in ipairs(list or {}) do
+        if type(module) == "string" then
+            table.insert(enabledModules, module)
+            enabled[module] = true
+        end
+    end
+    for module in pairs(current) do
+        if not enabled[module] then
+            current[module] = nil
+            sent[module] = nil
+        end
+    end
+end
+
+function report.getEnabledModules()
+    return enabledModules
+end
+
+--Daedalus 設定頁指定的上層主機名稱；"None" 或空白表示自動選。
+function report.setPreferredParent(name)
+    if type(name) == "string" then
+        name = name:match("^%s*(.-)%s*$")
+        if name == "" or name == "None" then name = nil end
+    else
+        name = nil
+    end
+    preferredParent = name
+end
+
+function report.getPreferredParent()
+    return preferredParent
+end
+
+function report.publish(module, data)
+    if type(module) ~= "string" or type(data) ~= "table" then return end
+    if enabledSet ~= nil and not enabledSet[module] then return end
+    current[module] = data
+end
+
+--這台主機自己的最新資料（Main 直接存成本機來源用）。
+function report.snapshot()
+    return current
+end
+
+--下次 collect() 整包重送（上層連線改變、Main 重開時）。
+function report.resend()
+    forceFull = true
+end
+
+--把一個模組的 patch 依頂層鍵切成數段，每段序列化後不超過 maxPayload。
+local function split(module, patch, full)
+    local whole = {module = module, full = full, patch = patch}
+    local text = serialization.serialize(whole)
+    if #text <= maxPayload then return {text} end
+    local pieces, chunk, size, first = {}, {}, 0, true
+    local function flush()
+        if next(chunk) == nil and not first then return end
+        table.insert(pieces, serialization.serialize({module = module, full = full and first, patch = chunk}))
+        chunk, size, first = {}, 0, false
+    end
+    for k, v in pairs(patch) do
+        local part = serialization.serialize({[k] = v})
+        if size > 0 and size + #part > maxPayload then flush() end
+        chunk[k] = v
+        size = size + #part
+    end
+    flush()
+    return pieces
+end
+
+--回傳要送出的訊息內容清單（每筆是一段序列化字串），並記下已送出的資料。
+--full 為 true 時整包重送。
+function report.collect(full)
+    full = full or forceFull
+    forceFull = false
+    local messages = {}
+    for module, data in pairs(current) do
+        local patch
+        if full then
+            patch = copy(data)
+        else
+            patch = diff(sent[module], data)
+        end
+        if patch ~= nil then
+            for _, text in ipairs(split(module, patch, full)) do
+                table.insert(messages, text)
+            end
+            sent[module] = copy(data)
+        end
+    end
+    return messages
+end
+
+return report

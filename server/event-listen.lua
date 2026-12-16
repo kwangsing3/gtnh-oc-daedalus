@@ -49,39 +49,6 @@ local function listen(server)
         end
         event.listen("modem_message", identifyAsMainServer)
 
-        -- Remembers when each reporting computer was last heard from, by its source name.
-        -- Older versions send no name: the first characters of their modem address are used instead.
-        local reportMessages = {
-            local_multiblock_statuses = 2,
-            local_power_status = 2,
-            source_heartbeat = 1
-        }
-        local function recordSource(_, _, sender, port, _, messageName, ...)
-            local nameIndex = reportMessages[messageName]
-            if port ~= portNumber or not nameIndex then
-                return
-            end
-            local name = select(nameIndex, ...)
-            if type(name) ~= "string" or name == "" then
-                name = hostname.fromAddress(sender)
-            end
-            server.sources[name] = {address = sender, lastSeen = computer.uptime()}
-        end
-        event.listen("modem_message", recordSource)
-
-        -- Gets other server statuses
-        local function updateMachineStatuses(_, _, sender, port, _, messageName, arg, name)
-            if port == portNumber and messageName == "local_multiblock_statuses" then
-                local statuses = serialization.unserialize(arg) or {}
-                local source = (type(name) == "string" and name ~= "") and name or hostname.fromAddress(sender)
-                for address, status in pairs(statuses) do
-                    status.source = source
-                    server.statuses.multiblocks[address] = status
-                end
-                event.push("notification", arg)
-            end
-        end
-        event.listen("modem_message", updateMachineStatuses)
         modem.broadcast(portNumber, "get_status")
     end
 
@@ -133,19 +100,69 @@ local function listen(server)
         event.listen("modem_message", sendStatuses)
     end
 
-    -- Power reports are kept per source on the main server; other computers only use their own reading.
-    local function updatePowerStatus(_, _, sender, port, _, messageName, arg, name)
-        if port == portNumber and messageName == "local_power_status" and server.serverData.isMain then
-            local status = serialization.unserialize(arg)
-            if type(status) == "table" then
-                if type(name) ~= "string" or name == "" then
-                    name = hostname.fromAddress(sender)
-                end
-                server.powerSources[name] = {status = status, address = sender, lastSeen = computer.uptime()}
-            end
+    -- Reports to the main server. A report arrives directly (modem_message) or relayed by another
+    -- computer (server.uplink unwraps relay_report and calls server.handleReport with the original name).
+    -- The source name is the last parameter; older versions send no name, the first characters of
+    -- the sender's modem address are used instead.
+    local handlers = {}
+    function handlers.source_heartbeat(_, name, modulesText)
+        if type(modulesText) == "string" then
+            local ok, modules = pcall(serialization.unserialize, modulesText)
+            if ok and type(modules) == "table" then server.moduleReportStore.setModules(name, modules) end
         end
     end
-    event.listen("modem_message", updatePowerStatus)
+    function handlers.local_multiblock_statuses(_, name, arg)
+        local ok, statuses = pcall(serialization.unserialize, arg)
+        if not ok or type(statuses) ~= "table" then return end
+        for address, status in pairs(statuses) do
+            if type(status) == "table" then
+                status.source = name
+                server.statuses.multiblocks[address] = status
+            end
+        end
+        event.push("notification", arg)
+    end
+    -- Power reports are kept per source on the main server; other computers only use their own reading.
+    function handlers.local_power_status(sender, name, arg)
+        local ok, status = pcall(serialization.unserialize, arg)
+        if ok and type(status) == "table" then
+            server.powerSources[name] = {status = status, address = sender, lastSeen = computer.uptime()}
+        end
+    end
+    function handlers.module_report(sender, name, arg)
+        local ok, content = pcall(serialization.unserialize, arg)
+        if ok then server.moduleReportStore.applyReport(name, content, sender) end
+    end
+
+    function server.handleReport(sender, messageName, name, ...)
+        local handler = handlers[messageName]
+        if handler == nil or not server.serverData.isMain then return end
+        if type(name) ~= "string" or name == "" then name = hostname.fromAddress(sender) end
+        server.sources[name] = {address = sender, lastSeen = computer.uptime()}
+        local ok, err = pcall(handler, sender, name, ...)
+        if not ok and DEBUG then print("回報處理失敗：" .. tostring(err)) end
+    end
+
+    -- Parameters before the source name, per message. source_heartbeat: (name) from older versions,
+    -- (serialized module list, name) from this one.
+    local argCounts = {local_multiblock_statuses = 1, local_power_status = 1, module_report = 1}
+    local function receiveReport(_, _, sender, port, _, messageName, ...)
+        if port ~= portNumber or handlers[messageName] == nil then return end
+        local n = select("#", ...)
+        if messageName == "source_heartbeat" then
+            local a, b = ...
+            if n >= 2 then
+                server.handleReport(sender, messageName, b, a)
+            else
+                server.handleReport(sender, messageName, a)
+            end
+        else
+            local count = argCounts[messageName]
+            local args = table.pack(...)
+            server.handleReport(sender, messageName, args[count + 1], table.unpack(args, 1, count))
+        end
+    end
+    event.listen("modem_message", receiveReport)
 end
 
 return listen

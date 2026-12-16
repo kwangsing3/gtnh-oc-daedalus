@@ -2,6 +2,7 @@
 local parser = require "lib.utils.parser"
 
 local states = require("server.entities.states")
+local uptime = require("computer").uptime
 
 local getMachine = require("server.usecases.get-machine")
 local getNumberOfProblems = require("server.usecases.get-number-of-problems")
@@ -26,9 +27,18 @@ local function exec(address, name, location)
         if gtPlusPlus == 7 then gtPlusPlus = string.match(sensorInformation[18] or "", "Problems") and 18 or 7 end
         local problems = getNumberOfProblems(sensorInformation[gtPlusPlus])
 
+        --Running or not: isMachineActive() when the component has it (GT machines), else hasWork() as before.
+        --One call either way, so the busy rate of the machine display needs no extra call.
+        --TODO: dump in game to confirm isMachineActive exists on gt_machine in GTNH 2.9.2.
+        local active
+        if multiblock.isMachineActive ~= nil then
+            active = multiblock.isMachineActive() and true or false
+        else
+            active = multiblock:hasWork() and true or false
+        end
         local state = {}
         if multiblock:isWorkAllowed() then
-            if multiblock:hasWork() then
+            if active then
                 state = states.ON
             else
                 state = states.IDLE
@@ -49,7 +59,10 @@ local function exec(address, name, location)
             problems = problems,
             probablyUses = multiblock.getWorkMaxProgress() and parser.getInteger(sensorInformation[3]) or 0,
             efficiencyPercentage = getEfficiencyPercentage(sensorInformation[5]),
-            location = location
+            location = location,
+            active = active,
+            --When this reading was taken (computer.uptime()); machines are read in turns, see server.update().
+            sampledAt = uptime()
         }
         return status
     else

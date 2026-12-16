@@ -9,6 +9,7 @@ local serialization = require("serialization")
 local event = require("event")
 local computer = require("computer")
 local hostname = require("lib.utils.hostname")
+local report = require("lib.utils.report")
 
 local getMultiblockStatus = require("server.usecases.get-multiblock-status")
 local getPowerStatus = require("server.usecases.get-lsc-status")
@@ -27,6 +28,9 @@ local namespace = {
     --Main server only: power readings by source name (this computer included), see server.usecases.get-power-sources.
     --Not saved, like sources.
     powerSources = {},
+    --Main server only: module reports by source name (this computer included), see server.usecases.get-module-reports.
+    --Not saved, like sources.
+    moduleReports = {},
     powerHistory = {}
 }
 for _, scale in ipairs(timeScales) do
@@ -70,6 +74,11 @@ local function load()
     file = io.open("/home/NIDAS/settings/machineData", "r")
     if file then
         namespace.statuses = serialization.unserialize(file:read("*a")) or {multiblocks = {}, power = {}}
+        namespace.statuses.multiblocks = namespace.statuses.multiblocks or {}
+        --Read times are computer.uptime() of the previous boot: drop them so old readings are not taken as new samples.
+        for _, status in pairs(namespace.statuses.multiblocks) do
+            if type(status) == "table" then status.sampledAt = nil end
+        end
         file:close()
     end
     file = io.open("/home/NIDAS/settings/known-machines", "r")
@@ -88,8 +97,13 @@ local function load()
 end
 load()
 
+namespace.moduleReportStore = require("server.usecases.get-module-reports")(namespace)
+
 --Sets up the event listeners for the server
 require("server.event-listen")(namespace)
+
+--Connection to the main server for non-main servers (direct or relayed), see server/uplink.lua.
+local uplink = require("server.uplink")(namespace)
 
 -- Sets up configuration menu for the server
 local configure = require("server.configure")(namespace)
@@ -123,18 +137,87 @@ local getPowerSources, getPowerTotal = require("server.usecases.get-power-source
 server.getPowerSources = getPowerSources
 server.getPowerTotal = getPowerTotal
 
+--Module reports per source on the main server: list sorted by name {name, modules, data, secondsAgo, stale, isLocal, via}.
+server.getModuleReports = namespace.moduleReportStore.getModuleReports
+--Uplink of this computer: {mode = "main"|"direct"|"relay"|"searching", parent, depth, path}.
+server.getUplinkStatus = uplink.status
+namespace.getUplinkStatus = uplink.status
+
 local savePowerHistory = require("server.usecases.save-power-history")(namespace)
 
 local savingInterval = 500
 local savingCounter = savingInterval
 local lastHeartbeat = -math.huge
 local lastPowerReport = -math.huge
+local lastModuleReport = -math.huge
+local lastFullModuleReport = -math.huge
 local localPowerName = nil
+local readQueue = {}
+
+local function sendHeartbeat()
+    uplink.send("source_heartbeat", serialization.serialize(report.getEnabledModules()))
+    lastHeartbeat = computer.uptime()
+end
+
+--After connecting to an uplink (or when the main server restarted), send everything again:
+--statuses are otherwise only sent when they change.
+uplink.onConnect(function()
+    local all = {}
+    for address, status in pairs(namespace.statuses.multiblocks) do
+        if status.source == nil then
+            all[address] = {state = status.state, problems = status.problems, name = status.name, location = status.location}
+        end
+    end
+    sendHeartbeat()
+    if next(all) ~= nil then
+        uplink.send("local_multiblock_statuses", serialization.serialize(all))
+    end
+    lastPowerReport = -math.huge
+    report.resend()
+    lastModuleReport = -math.huge
+end)
+
+--Machines are read in turns, constants.machineReadsPerUpdate per update, so many machines do not slow every update.
+local function nextMachinesToRead()
+    local batch = {}
+    for _ = 1, constants.machineReadsPerUpdate do
+        if #readQueue == 0 then
+            if #batch > 0 then break end
+            for address in pairs(namespace.knownMachines or {}) do
+                table.insert(readQueue, address)
+            end
+            if #readQueue == 0 then break end
+        end
+        local address = table.remove(readQueue)
+        if namespace.knownMachines[address] then table.insert(batch, address) end
+    end
+    return batch
+end
+
+local function sendModuleReports()
+    local now = computer.uptime()
+    if now - lastModuleReport < constants.moduleReportInterval then return end
+    lastModuleReport = now
+    if namespace.serverData.isMain then
+        namespace.moduleReportStore.setLocal(hostname.get(), report.getEnabledModules(), report.snapshot())
+        return
+    end
+    local status = uplink.status()
+    if status.mode ~= "direct" and status.mode ~= "relay" then return end
+    local full = now - lastFullModuleReport >= constants.moduleFullReportInterval
+    if full then lastFullModuleReport = now end
+    for _, text in ipairs(report.collect(full)) do
+        uplink.send("module_report", text)
+    end
+end
+
 function server.update()
     local shouldBroadcastStatuses = false
     local statusesToBroadcast = {}
 
-    for address, machine in pairs(namespace.knownMachines or {}) do
+    uplink.update()
+    for _, address in ipairs(nextMachinesToRead()) do
+        local machine = namespace.knownMachines[address]
         local multiblockStatus = getMultiblockStatus(address, machine.name, machine.location)
         namespace.statuses.multiblocks[address] = namespace.statuses.multiblocks[address] or {}
 
@@ -154,7 +237,7 @@ function server.update()
         if namespace.serverData.isMain then
             event.push("notification", serialization.serialize(statusesToBroadcast))
         else
-            modem.broadcast(portNumber, "local_multiblock_statuses", serialization.serialize(statusesToBroadcast), hostname.get())
+            uplink.send("local_multiblock_statuses", serialization.serialize(statusesToBroadcast))
         end
     end
 
@@ -164,7 +247,7 @@ function server.update()
     if powerAddress and powerAddress ~= "None" then
         localPower = getPowerStatus(powerAddress, "Lapotronic Supercapacitor")
         if not namespace.serverData.isMain and computer.uptime() - lastPowerReport >= constants.powerReportInterval then
-            modem.broadcast(portNumber, "local_power_status", serialization.serialize(localPower), hostname.get())
+            uplink.send("local_power_status", serialization.serialize(localPower))
             lastPowerReport = computer.uptime()
         end
         if localPower.storedEU then
@@ -196,8 +279,13 @@ function server.update()
     end
     --Statuses are only sent when they change, so also tell the main server regularly that this computer is alive.
     if not namespace.serverData.isMain and computer.uptime() - lastHeartbeat >= constants.sourceHeartbeatInterval then
-        modem.broadcast(portNumber, "source_heartbeat", hostname.get())
-        lastHeartbeat = computer.uptime()
+        sendHeartbeat()
+    end
+    sendModuleReports()
+    if namespace.serverData.isMain then
+        namespace.statuses.moduleReports = namespace.moduleReportStore.getModuleReports()
+    else
+        namespace.statuses.moduleReports = nil
     end
     if savingCounter == savingInterval then
         namespace.save()
