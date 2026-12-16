@@ -273,10 +273,6 @@ function renderer.getScreen() return clickScreen end
 local function checkClick(_, screen, X, Y)
     if not focused then
         clickScreen = screen
-        if flags.debug then
-            local _, y = graphics.context().gpu.getResolution()
-            graphics.text(45, y*2-3, "點擊位置："..X.." "..Y.."      ")
-        end
         clickX = X
         clickY = Y
         local function activate(o)
