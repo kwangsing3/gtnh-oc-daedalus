@@ -1,7 +1,7 @@
 -- 自動補貨的下單邏輯（從 modules/tools/autostocker.lua 拆出來；那邊只留畫面、設定與存檔）：
 -- 挑 CPU、查庫存、下單、追蹤完成／逾時取消、回報給 Main、多台主機協調（autostockerLease.lua）。
 -- local crafting = require("modules.tools.autostocker.crafting")(shared)
---   shared.config            設定表（enabled、timeoutMinutes、reservedCpus）
+--   shared.config            設定表（enabled、timeoutMinutes、reservedCpus、batchPercent）
 --   shared.stockingLevels()  目前的目標量表（讀檔時會換成新的表，所以用函式取）
 --   shared.meInterface()     ME 元件或 nil
 --   shared.resolvePattern(k) 樣板或 nil；shared.forgetPattern(k) 清掉快取
@@ -168,6 +168,7 @@ local function requestCraft(pattern, amount)
 end
 
 local hysteresis = 0.05
+local filling = {} --[物品鍵] = true：正在分批補到目標量
 local itemsPerCycle = 10
 local itemIterator = nil
 -- 只查有設定目標量的項目，每輪查 itemsPerCycle 項，不掃整個 ME
@@ -190,8 +191,15 @@ local function doCraftingTasks()
             lastStored[label] = stocked
             if stocked ~= nil then
                 local ordered = currentlyCrafting[label] or 0
-                if stocked + ordered < (math.ceil(stockingLevel*(1-hysteresis))) then
-                    requestCraft(label, stockingLevel - stocked - ordered)
+                --低於下限才開始補；開始後分批補到目標量為止（filling），每批最多目標量的 batchPercent %
+                --（最少 1 個、不超過缺的量），同一物品上一批還在做就不下新單。
+                if stocked < math.ceil(stockingLevel * (1 - hysteresis)) then filling[label] = true end
+                if stocked >= stockingLevel then filling[label] = nil end
+                if filling[label] and ordered <= 0 then
+                    local percent = tonumber(config.batchPercent) or 2
+                    if percent < 1 then percent = 1 elseif percent > 100 then percent = 100 end
+                    local batch = math.max(1, math.ceil(stockingLevel * percent / 100))
+                    requestCraft(label, math.min(batch, stockingLevel - stocked))
                 end
             end
         end

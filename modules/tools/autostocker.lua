@@ -21,8 +21,9 @@ local searchKey = {keyword = ""}
 local inView = false
 local initialized = false
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
--- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
-local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
+-- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用；
+-- batchPercent：每次最多下目標量的幾 %（使用者要求，預設 2），不夠的下一輪再補到滿
+local config = {enabled = true, timeoutMinutes = 50, reservedCpus = "", batchPercent = 2}
 local configName = "autostockerConfig"
 
 local function loadConfig()
@@ -701,6 +702,7 @@ function autostocker.configure(x, y, _, _, _, page)
         {name = "自動下單", attribute = "enabled", type = "boolean", defaultValue = true},
         {name = "卡住取消(分)", attribute = "timeoutMinutes", type = "number", defaultValue = 50},
         {name = "保留CPU", attribute = "reservedCpus", type = "string", defaultValue = ""},
+        {name = "每次下單(%)", attribute = "batchPercent", type = "number", defaultValue = 2, minValue = 1, maxValue = 100},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     local function refresh()
