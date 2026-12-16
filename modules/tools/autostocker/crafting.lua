@@ -24,6 +24,51 @@ local currentlyCrafting = {}
 local requestTrackers = {}
 local failures = {}
 
+-- 最近補貨紀錄（給 Main 的監控牆面板）：[序號] = {time, item, result, amount}，只留最近 historySize 筆。
+-- time：os.time()（遊戲世界時間，各主機一致）；item：物品名稱；amount：下單數量；
+-- result（存英文、畫面再翻）：done 補完、failed 下單失敗（多半缺料）、canceled 被取消、
+-- timeout 逾時已取消、timeoutKept 逾時但沒取消（沒指定 CPU 或找不到 CPU）、lost 追蹤失敗。
+-- 用序號當鍵，回報只送新增與刪掉的那幾筆。
+local historySize = 30
+local history = {}
+local historySeq = 0
+local function record(pattern, result, amount)
+    historySeq = historySeq + 1
+    history[historySeq] = {
+        time = math.floor(os.time()),
+        item = getName(pattern) or pattern,
+        result = result,
+        amount = math.floor(tonumber(amount) or 0)
+    }
+    history[historySeq - historySize] = nil
+end
+
+-- ME 控制器的電力（AE/t）：每 10 秒讀一次，方法不在或出錯時那一項為 nil。
+local powerMethods = {
+    injection = "getAvgPowerInjection",
+    usage = "getAvgPowerUsage",
+    idle = "getIdlePowerUsage",
+    stored = "getStoredPower",
+    maxStored = "getMaxStoredPower"
+}
+local power, powerReadAt = {}, -math.huge
+local function readPower()
+    local now = computer.uptime()
+    if now - powerReadAt < 10 then return end
+    powerReadAt = now
+    local me = meInterface()
+    local result = {}
+    if me ~= nil then
+        for key, method in pairs(powerMethods) do
+            if me[method] ~= nil then
+                local ok, value = pcall(me[method])
+                if ok and tonumber(value) then result[key] = math.floor(tonumber(value) + 0.5) end
+            end
+        end
+    end
+    power = result
+end
+
 -- 選一台空閒的 CPU，下單時指定它，之後才知道要取消哪一台。
 -- 保留 CPU（設定裡逗號分隔）一律不用。有設定保留 CPU 時只用有名字的 CPU：
 -- 不指定名稱會交給 AE 自己挑，可能挑到保留的那台。規則在 lib/utils/cpus.lua，注魔也用同一套。
@@ -100,10 +145,11 @@ local function requestCraft(pattern, amount)
                 if not failures[pattern] then
                     --printLog("Ordering "..tostring(math.floor(amount)).."x failed:", 0xFFFFFF)
                     printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern), colors.red)
+                    record(pattern, "failed", amount)
                 end
                 failures[pattern] = true
             else
-                table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName, startTime = computer.uptime()})
+                table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName, startTime = computer.uptime(), amount = amount})
                 currentlyCrafting[pattern] = amount
                 --printLog("Ordered "..tostring(math.floor(amount)).."x of:", 0xFFFFFF)
                 printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern), colors.green)
@@ -161,19 +207,23 @@ local function checkFinishedTasks()
             local timeoutSeconds = (tonumber(config.timeoutMinutes) or 50) * 60
             if not okCanceled or not okDone then
                 printLog("追蹤失敗，移除："..getName(tracker.pattern), colors.red)
+                record(tracker.pattern, "lost", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif canceled then
                 printLog("- "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.accentColor())
+                record(tracker.pattern, "canceled", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif done then
                 printLog("R "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.primaryColor())
+                record(tracker.pattern, "done", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif timeoutSeconds > 0 and elapsed > timeoutSeconds and not tracker.timedOut then
                 if cancelStuckJob(tracker) then
                     printLog("逾時取消 "..getName(tracker.pattern), colors.red)
+                    record(tracker.pattern, "timeout", tracker.amount)
                     currentlyCrafting[tracker.pattern] = 0
                     table.remove(requestTrackers, i)
                 else
@@ -183,6 +233,7 @@ local function checkFinishedTasks()
                     else
                         printLog("逾時但無法取消 "..getName(tracker.pattern), colors.red)
                     end
+                    record(tracker.pattern, "timeoutKept", tracker.amount)
                     tracker.timedOut = true
                 end
             end
@@ -206,7 +257,9 @@ local function publishReport()
         role = lease.role(),
         owner = lease.owner(),
         tracking = #requestTrackers,
-        failed = failed
+        failed = failed,
+        power = power,       -- ME 控制器電力（AE/t）：injection 產、usage 耗、idle 待機、stored、maxStored
+        history = history    -- 最近補貨紀錄，見上方 record()
     })
 end
 
@@ -234,6 +287,7 @@ end
 
 -- 每次 update：檢查完成與逾時，輪到時下單（同一個 ME 網路只有負責的那台下單）
 function crafting.update()
+    pcall(readPower)
     publishReport()
     if meInterface() ~= nil then
         -- 同一個 ME 網路只有一台負責下單；待命時仍追蹤自己先前下的單

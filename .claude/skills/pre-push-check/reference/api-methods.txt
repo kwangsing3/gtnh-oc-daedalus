@@ -213,6 +213,12 @@ getEssentiaInNetwork
 getFluidsInNetwork
 getItemInNetwork
 getItemsInNetwork
+# power (AE/t); source: AE2 OC network-control driver, not dumped in game yet
+getAvgPowerInjection
+getAvgPowerUsage
+getIdlePowerUsage
+getMaxStoredPower
+getStoredPower
 # Craftable / CraftingStatus / CPU entries
 finalOutput
 getItemStack

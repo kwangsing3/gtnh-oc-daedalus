@@ -47,6 +47,7 @@
 | 追蹤物件 `isDone()`、`isCanceled()` | 狀態。**OC 1.12.71-GTNH 沒有 `cancel`** | 遊戲內 |
 | `getCpus()` | CPU 清單；每筆有 `name`、`busy`、`cpu`（`cpu.cancel()`、`cpu.finalOutput()`） | 遊戲內 |
 | `getFluidsInNetwork()` | 流體清單 | 遊戲內 |
+| `getAvgPowerInjection()`、`getAvgPowerUsage()`、`getIdlePowerUsage()`、`getStoredPower()`、`getMaxStoredPower()` | ME 網路電力（AE/t，儲存量為 AE）。自動補貨每 10 秒讀一次回報；方法不在時略過 | 原始碼／文件（AE2 的 OC 網路控制驅動；未 dump） |
 | `getEssentiaInNetwork()` | 源質（Thaumic Energistics） | 未核對 |
 | `getInterfacePattern(slot)` | **只有 me_interface 有**。注魔的 `find-matching-pattern.lua` 目前用 `me_controller` 的位址呼叫，要在遊戲內確認 | 未核對 |
 
