@@ -63,10 +63,16 @@
   - server 每 `moduleReportInterval`（10 秒）用 `report.collect()` 做差異（巢狀比對，刪除的鍵放 `__del`），送 `module_report`；每 `moduleFullReportInterval`（300 秒）或上層連線改變、Main 重開時整包重送（`full = true`）。單則超過約 6000 位元組依頂層鍵切段（OC 封包上限 8192）。
   - Main 存 `namespace.moduleReports[名稱] = {modules, data, lastSeen, isLocal, via}`，心跳的模組清單沒有的模組資料會丟掉；Main 自己的模組存成本機來源。不存檔。對外 `server.getModuleReports()`。
 - 上層與多層轉送（`server/uplink.lua`）：
-  - 非主伺服器不再廣播回報，改由 `uplink.send()` 送：直連 Main 時 `modem.send` 原訊息，經其他子主機時包成 `relay_report`（id, hops, maxHops, 原訊息名稱, 序列化參數, 原始名稱），共 7 個封包參數，OC 上限 8 個，不要再加。
+  - 非主伺服器不再廣播回報，改由 `uplink.send()` 送：直連 Main 時送原訊息，經其他子主機時包成 `relay_report`（id, hops, maxHops, 原訊息名稱, 內容, 原始名稱），共 7 個封包參數，OC 上限 8 個，不要再加。原訊息只有一個字串參數時內容就是那個字串（不重複序列化）；否則序列化成表、訊息名稱加 `#t`。
+  - 封包上限 8 個參數、8192 位元組：一律經 `lib/utils/modems.lua` 送，送前檢查，超過就不送並回傳 false（不要讓 pcall 默默吞掉）。大的表先用 `report.chunkTable()` 分段（機器狀態已分段）。
+  - 網卡：`component.modem` 只是主要網卡，不一定是無線的。所有網卡都開 port、廣播時每張都送，回覆用收到訊息的那張（事件第 2 個參數），上層用聽到它回覆的那張。T1 無線網卡範圍只有 16 格。
   - 找上層：廣播 `uplink_probe`，Main 與已連上的子主機回 `uplink_offer`（depth、path、Main 開機編號）；設定頁「指定上層主機」（`enabledModules` 的 `uplinkParent`）有回應就用它，否則選 depth 最小的；path 含自己的不採用。
   - 每 15 秒 `uplink_ping`，上層回 `uplink_pong` 或 `uplink_lost`；連續 2 次沒回就重新找。中間主機不拆內容，記住 id（120 秒）防重複，hops 到上限（8）丟掉。
-- 機器讀取分批：`server.update()` 每次讀 `machineReadsPerUpdate`（8）台、輪流讀；狀態帶 `active`（`isMachineActive()`，沒有時 `hasWork()`）與 `sampledAt`（`computer.uptime()`，載入存檔時清掉）。
+- 機器讀取分批：`server.update()` 每次讀 `machineReadsPerUpdate`（8）台、輪流讀；狀態帶 `active`（`isMachineActive()`，沒有時 `hasWork()`）與 `sampledAt`（`computer.uptime()`，載入存檔時清掉）。讀取包 `pcall`，失敗沿用上一次狀態，只有「沒有介面」的接線提示照舊中斷程式。
+  - `isMachineActive()` 由 Computronics 提供；多方塊機器上 GT 在 MTEMultiBlockBase 設 `setActive(mMaxProgresstime > 0)`，等同 `hasWork()`。
+- `getSensorInformation()` 不是 direct 呼叫（每次 1 tick），一次讀取只呼叫一次。解析一律用 `lib/utils/sensor.lua` 依關鍵字找行，不用固定行號（2.9.2 格式已變、行數會隨狀態增減）：
+  - 問題數：含 `Problems`／`问题` 的行；耗電：`Currently uses`／`大概功率`（只在 > 0 時出現）；效率：編碼字串 `GT5U.multiblock.scanner.efficiency\\數字`（只在 > 0 時出現）；LSC 維修：`maintenance_status.bad`／`.ok`；電池箱儲存／上限在第 2 行、用 `\\` 分隔。找不到一律當 0。
+  - LSC 的儲存、容量、損耗、輸入、輸出、無線仍用行號（[2]、[5]、[7]、[8]、[9]、[23]），目前對得上；之後可改成關鍵字。
 - HUD 電力顯示每副眼鏡設定 `powerSource`（`All`、`Cycle` 或來源名稱，存在 `settings/hudConfig`），速率與平均值依來源各自計算。
 
 ## 自動補貨
@@ -81,6 +87,7 @@
 - 所有 ME 呼叫一律包在 `pcall` 裡。
 - 電量低於門檻時暫停大量補貨。
 - 只查有設定目標量的項目：用 `getItemInNetwork({name=內部名稱, damage=...})` 精確查數量，不用 `allItems()`／`getItemsInNetwork(filter)` 掃整個 ME（後者在 OC 端仍會轉換全部物品）。
+- 樣板物品：OC 1.12.24-GTNH 起 Craftable 的方法是 `getStack()`（舊名 `getItemStack()` 留作退路）。`request` 回傳 nil（含 `nil, 錯誤訊息`）時也清掉 `resolved` 快取，下次重查。
 - 卡住超時自動取消：預設 50 分鐘，存在 `/home/NIDAS/settings/autostockerConfig` 的 `timeoutMinutes`。OC 1.12.71-GTNH 的合成追蹤物件沒有 `cancel`，要透過 `getCpus()` 每筆的 `cpu.cancel()` 取消；下單時用 `request(數量, true, CPU名稱)` 指定 CPU，才知道要取消哪台，CPU 沒名字時退而比對 `cpu.finalOutput()`。
 
 ## 轉運器（輸入倉）
@@ -89,6 +96,7 @@
 - 只讀不搬：清空輸入倉／輸出倉不由自動補貨（或任何現有模組）負責，之後交給另外規劃的巡檢模組（機器人）。
 - 控制器旁轉接器的 `gt_machine` 讀不到輸入倉內容，OC（GTNH）也沒有一般輸入匯流排的驅動，所以讀輸入倉一定要靠貼在輸入倉旁的轉運器。
 - 機器顯示的「卡住」：允許運作但不運轉（IDLE）、輸入倉有東西，持續 `stuckSeconds`（預設 60 秒）以上；只在 IDLE 時才呼叫轉運器。沒接轉運器時 `stuck = nil`（無法判斷）。
+- 不算「有東西」：編程電路板 `gregtech:gt.integrated_circuit`（輸入匯流排最後一格）；設定頁標成「ME庫存」的轉運器不讀（ME 庫存型匯流排／輸入倉只顯示幽靈物品），視為無法判斷。
 - `getAllStacks`、`getFluidInTank` 的實際回傳格式尚未在遊戲內 dump，程式都有退路且包 `pcall`；dump 後要回來核對。
 
 ## 機器顯示忙碌率
