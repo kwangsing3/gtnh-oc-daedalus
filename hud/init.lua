@@ -1,5 +1,6 @@
 
 -- Import section
+local settings = require("core.settings")
 local ar = require("lib.graphics.ar")
 package.loaded.powerdisplay = nil
 local powerDisplay = require("hud.powerdisplay")
@@ -20,12 +21,8 @@ local fluidMaximums = {}
 local fluidData = {}
 local fluidConfiguration = {}
 local function load()
-    local file = io.open("/home/NIDAS/settings/hudConfig", "r")
-    if file ~= nil then
-        glassData = serialization.unserialize(file:read("*a"))
-        file:close()
-    end
-    if glassData == nil then glassData = {} end
+    glassData = settings.load("hudConfig", nil)
+    if type(glassData) ~= "table" then glassData = {} end
     for address, data in pairs(glassData) do
         local glasses = component.proxy(address)
         if glasses then
@@ -36,27 +33,18 @@ local function load()
             if data.notifications then table.insert(notificationsUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
         end
     end
-    file = io.open("/home/NIDAS/settings/fluidData", "r") --the local file opened above
-    if file ~= nil then
-        fluidMaximums = serialization.unserialize(file:read("*a"))
+    local maximums = settings.load("fluidData", nil)
+    if type(maximums) == "table" then
+        fluidMaximums = maximums
         for k, v in pairs(fluidMaximums) do
             fluidData[k] = {max=v.max, amount=0, name=v.name, id=k}
         end
-        file:close()
     end
-    file = io.open("/home/NIDAS/settings/userFluids", "r")
-    if file ~= nil then
-        fluidConfiguration = serialization.unserialize(file:read("*a"))
-        file:close()
-    end
+    fluidConfiguration = settings.load("userFluids", fluidConfiguration)
 end
 local function save()
-    local file = io.open("/home/NIDAS/settings/hudConfig", "w")
-    file:write(serialization.serialize(glassData))
-    file:close()
-    local file = io.open("/home/NIDAS/settings/fluidData", "w")
-    file:write(serialization.serialize(fluidMaximums))
-    file:close()
+    settings.save("hudConfig", glassData)
+    settings.save("fluidData", fluidMaximums)
     powerDisplayUsers = {}
     toolbarUsers = {}
     notificationsUsers = {}
@@ -190,9 +178,7 @@ local function getMax(fluidAmount)
 end
 
 local function saveFluidData()
-    local file = io.open("/home/NIDAS/settings/fluidData", "w")
-    file:write(serialization.serialize(fluidMaximums))
-    file:close()
+    settings.save("fluidData", fluidMaximums)
 end
 
 local function updateFluidData()
@@ -233,11 +219,7 @@ local function updateFluidData()
 end
 
 function hud.updateFluidSettings()
-    local file = io.open("/home/NIDAS/settings/userFluids", "r")
-    if file ~= nil then
-        fluidConfiguration = serialization.unserialize(file:read("*a"))
-        file:close()
-    end
+    fluidConfiguration = settings.load("userFluids", fluidConfiguration)
     for address, data in pairs(glassData) do
         fluidDisplay.remove(address)
         table.insert(fluidDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor})

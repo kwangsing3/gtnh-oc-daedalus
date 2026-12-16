@@ -20,7 +20,7 @@
   - `init.lua` 的 `package.path`
   - `.shrc`
   - `setup.lua` 的 `workDir`
-  - 各模組的 settings 讀寫（`/home/NIDAS/settings/...`）與 `nidas_boot.lua`
+  - `core/settings.lua` 的 `settings.dir`（`/home/NIDAS/settings`）與 `nidas_boot.lua`
 - 要改路徑就全部一起改，不可只改一部分。
 
 ## 發佈
@@ -44,6 +44,8 @@
 
 ## 架構
 
+- 存檔一律經 `core/settings.lua`：`settings.load(名稱, 預設值)`、`settings.save(名稱, 值)`（serialization 格式）、`settings.loadText`／`saveText`（純文字，例如 `installedTag`）、`settings.path(名稱)`。檔名與格式沿用舊版，舊存檔照樣讀得到；讀不到或壞掉時回傳預設值，寫入失敗回傳 false，都不會中斷程式。不要再寫 `/home/NIDAS/settings/...` 完整路徑或自己 `io.open` 存檔。
+- 共用狀態在 `core/state.lua`：擁有者 `state.set`，其他模組只讀不改。`knownMachines`（主伺服器載入或機器人新增後設定）用 `state.knownMachines()` 讀，本機沒跑主伺服器時退回讀存檔；`serverData` 是主伺服器上一次成功的資料（runtime 設定）。機器顯示與礦物處理不再自己開 `known-machines`。新介面模組用 `ctx.state` 讀、`ctx:publish(資料)` 回報（等於 `report.publish(模組路徑, 資料)`）。
 - 每台主機只跑一支主程式：用計時器輪流執行各模組、用事件接收訊息，不開多支程序。
 - 發電主機與各規劃區蘭波頓旁的 OC 主動回報（push）給 ME 主機的固定 port，使用同一種回報格式。
 - ME 主機記錄每個來源最後收到的時間，逾時就標成「過時」。

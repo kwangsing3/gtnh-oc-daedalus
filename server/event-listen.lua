@@ -1,5 +1,7 @@
 -- Import section
 
+local settings = require("core.settings")
+local state = require("core.state")
 local flags = require("core.flags")
 local event = require("event")
 local addRobotMachine = require("server.usecases.add-robot-machine")
@@ -29,11 +31,8 @@ local function listen(server)
             event.timer(
                 robotResponseTime + 0.5,
                 function()
-                    local file = io.open("/home/NIDAS/settings/known-machines", "r")
-                    if file then
-                        server.knownMachines = serialization.unserialize(file:read("*a")) or {}
-                        file:close()
-                    end
+                    server.knownMachines = settings.load("known-machines", server.knownMachines)
+                    state.set("knownMachines", server.knownMachines)
                 end
             )
         end

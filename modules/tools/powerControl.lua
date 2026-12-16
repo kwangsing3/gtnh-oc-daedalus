@@ -1,3 +1,4 @@
+local settings = require("core.settings")
 local component = require("component")
 local serialization = require("serialization")
 local states         = require("server.entities.states")
@@ -11,29 +12,24 @@ local disableLevel = 0
 
 
 local function save(data)
-    local file = io.open("/home/NIDAS/settings/powerControlData", "w")
     enableLevel = tonumber(powerControlData.enableLevel)
     disableLevel = tonumber(powerControlData.disableLevel)
     if enableLevel ~= nil and disableLevel ~= nil and powerControlData.address ~= nil then
-        file:write(serialization.serialize(powerControlData))
-        os.sleep()
-        file:close()
+        settings.save("powerControlData", powerControlData)
     end
 end
 
 local function load()
-    local file = io.open("/home/NIDAS/settings/powerControlData", "r")
-    if file then
-        powerControlData = serialization.unserialize(file:read("*a")) or {}
-        if powerControlData == nil then powerControlData = {} end
-        if powerControlData.address then 
+    local saved = settings.load("powerControlData", nil)
+    if type(saved) == "table" then
+        powerControlData = saved
+        if powerControlData.address then
             if powerControlData.address ~= "None" then redstone = component.proxy(component.get(powerControlData.address)) else
                 redstone = nil
             end
             enableLevel = tonumber(powerControlData.enableLevel)
             disableLevel = tonumber(powerControlData.disableLevel)
         end
-        file:close()
     end
 end
 

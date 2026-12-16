@@ -1,3 +1,4 @@
+local settings = require("core.settings")
 local flags = require("core.flags")
 local component = require("component")
 local serialization = require("serialization")
@@ -26,34 +27,25 @@ local inView = false
 local initialized = false
 
 local function save()
-    local file = io.open("/home/NIDAS/settings/userFluids", "w")
-    file:write(serialization.serialize(userFluids))
-    file:close()
-    file = io.open("/home/NIDAS/settings/detectedFluids", "w")
-    file:write(serialization.serialize(fluidsList))
-    file:close()
+    settings.save("userFluids", userFluids)
+    settings.save("detectedFluids", fluidsList)
     windowRefresh(searchKey.keyword)
     hud.updateFluidSettings()
 end
 
 local function load()
-    local file = io.open("/home/NIDAS/settings/userFluids", "r")
-    if file then
-        userFluids = serialization.unserialize(file:read("*a")) or {}
-        file:close()
+    local saved = settings.load("userFluids", nil)
+    if type(saved) == "table" then
+        userFluids = saved
         renderer.update()
     end
-    file = io.open("/home/NIDAS/settings/detectedFluids", "r")
-    if file then
-        fluidsList = serialization.unserialize(file:read("*a")) or {}
-        file:close()
+    saved = settings.load("detectedFluids", nil)
+    if type(saved) == "table" then
+        fluidsList = saved
         renderer.update()
     end
-    file = io.open("/home/NIDAS/settings/fluidDisplaySettings", "r")
-    if file then
-        configurationData = serialization.unserialize(file:read("*a")) or {}
-        file:close()
-    end
+    saved = settings.load("fluidDisplaySettings", nil)
+    if type(saved) == "table" then configurationData = saved end
 end
 
 local x = 18
@@ -339,11 +331,7 @@ function fluidDisplay.windowButton()
 end
 
 local function saveSettings()
-    local file = io.open("/home/NIDAS/settings/fluidDisplaySettings", "w")
-    if file then
-        file:write(serialization.serialize(configurationData))
-        file:close()
-    end
+    settings.save("fluidDisplaySettings", configurationData)
 end
 
 function fluidDisplay.configure(configX, configY, _, _, _, page)

@@ -1,3 +1,5 @@
+local state = require("core.state")
+local settings = require("core.settings")
 local flags = require("core.flags")
 local component = require("component")
 local computer = require("computer")
@@ -14,25 +16,17 @@ local reportName = "modules.displays.machineDisplay"
 -- pruneMinutes：多久沒讀到（拆掉、離線、找不到）就刪掉這台的統計；
 -- stuckSeconds：輸入倉有東西但機器不運轉持續多久才算「卡住」（避開換配方的空檔）。
 local config = {utilization = true, sampleSeconds = 5, pruneMinutes = 60, stuckSeconds = 60}
-local configPath = "/home/NIDAS/settings/machineDisplayConfig"
+local configName = "machineDisplayConfig"
 
 local function loadConfig()
-    local file = io.open(configPath, "r")
-    if file then
-        local saved = serialization.unserialize(file:read("*a"))
-        file:close()
-        if type(saved) == "table" then
-            for key, value in pairs(saved) do config[key] = value end
-        end
+    local saved = settings.load(configName, nil)
+    if type(saved) == "table" then
+        for key, value in pairs(saved) do config[key] = value end
     end
 end
 
 local function saveConfig()
-    local file = io.open(configPath, "w")
-    if file then
-        file:write(serialization.serialize(config))
-        file:close()
-    end
+    settings.save(configName, config)
     transposers.save()
 end
 
@@ -141,29 +135,25 @@ local renderer = require("lib.graphics.renderer")
 local machineList = {}
 
 local function save()
-    local file = io.open("/home/NIDAS/settings/machineDisplayData", "w")
     local temp = {}
     for i = 1, #machineList do
         temp[i] = machineList[i].update
         machineList[i].update = nil
     end
-    file:write(serialization.serialize(machineList))
-    file:close()
+    settings.save("machineDisplayData", machineList)
     for i = 1, #machineList do
         machineList[i].update = temp[i]
     end
 end
 local machineConstructor = nil
 local function load()
-    local file = io.open("/home/NIDAS/settings/machineDisplayData", "r")
-    if file then
-        local machinesToAdd = serialization.unserialize(file:read("*a")) or {}
+    local machinesToAdd = settings.load("machineDisplayData", nil)
+    if type(machinesToAdd) == "table" then
         for i = 1, #machinesToAdd do
             local data = machinesToAdd[i]
             local setAddress = machineConstructor(data.x, data.y, true)
             setAddress(data.address, true)
         end
-        file:close()
         renderer.update()
     end
 end
@@ -280,12 +270,7 @@ local function genericMachine(savedX, savedY, skipRendering)
         end
     end
     local function setMachine(savedAddress, skipSaving)
-        local file = io.open("/home/NIDAS/settings/known-machines", "r")
-        local knownMachines = {}
-        if file then
-            knownMachines = serialization.unserialize(file:read("*a")) or {}
-            file:close()
-        end
+        local knownMachines = state.knownMachines()
         local values = {}
         local duplicate
         for address, machine in pairs(knownMachines) do

@@ -1,3 +1,4 @@
+local settings = require("core.settings")
 local computer = require("computer")
 local colors = require("lib.graphics.colors")
 local ar = require("lib.graphics.ar")
@@ -27,22 +28,14 @@ local function getAverage(array)
 end
 
 local function updateMaxEU(value)
-    local file = io.open("/home/NIDAS/settings/maxWireless", "w")
-    if file then
-        file:write(serialization.serialize({maxCapacity = value}))
-        file:close()
-    end
+    settings.save("maxWireless", {maxCapacity = value})
 end
 
 local function getMaxEU()
-    local file = io.open("/home/NIDAS/settings/maxWireless", "r")
     local maxValue = 10e5
-    if file ~= nil then
-        local data = serialization.unserialize(file:read("*a"))
-        if data and tonumber(data.maxCapacity) then
-            maxValue = tonumber(data.maxCapacity)
-        end
-        file:close()
+    local data = settings.load("maxWireless", nil)
+    if type(data) == "table" and tonumber(data.maxCapacity) then
+        maxValue = tonumber(data.maxCapacity)
     end
     return maxValue
 end

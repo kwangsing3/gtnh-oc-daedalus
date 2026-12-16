@@ -1,5 +1,6 @@
 -- Import section
 
+local settings = require("core.settings")
 local event = require("event")
 local serialization = require("serialization")
 local term = require("term")
@@ -13,9 +14,7 @@ local portNumber = require("configuration.constants").machineAddPort
 local robotData = {}
 
 local function save()
-    local file = io.open("/home/NIDAS/settings/robotData", "w")
-    file:write(serialization.serialize(robotData))
-    file:close()
+    settings.save("robotData", robotData)
 end
 
 local function queryLocation()
@@ -31,10 +30,10 @@ local function queryLocation()
 end
 
 local function load()
-    local file = io.open("/home/NIDAS/settings/robotData", "r")
-    if file then
-        robotData = serialization.unserialize(file:read("*a"))
-        if robotData and robotData.robotLocation then
+    local saved = settings.load("robotData", nil)
+    if type(saved) == "table" then
+        robotData = saved
+        if robotData.robotLocation then
             local x, y, z = component.navigation.getPosition()
             if x == nil then
                 error("機器人超出地圖範圍。")
@@ -44,7 +43,6 @@ local function load()
                 queryLocation()
             end
         end
-        file:close()
     else
         local x, y, z = component.navigation.getPosition()
         if x == nil then

@@ -1,5 +1,7 @@
 -- Import section
 
+local settings = require("core.settings")
+local state = require("core.state")
 local flags = require("core.flags")
 local component = require("component")
 if not component.isAvailable("modem") then
@@ -43,57 +45,32 @@ local server = {}
 --
 
 function namespace.save()
-    local file = io.open("/home/NIDAS/settings/serverData", "w")
-    if file then
-        file:write(serialization.serialize(namespace.serverData))
-        file:close()
-    end
-    file = io.open("/home/NIDAS/settings/machineData", "w")
-    if file then
-        --powerSources/powerTotal are rebuilt every update from live reports, so they are not saved.
-        file:write(serialization.serialize({multiblocks = namespace.statuses.multiblocks, power = namespace.statuses.power}))
-        file:close()
-    end
-    file = io.open("/home/NIDAS/settings/known-machines", "w")
-    if file then
-        file:write(serialization.serialize(namespace.knownMachines))
-        file:close()
-    end
-    file = io.open("/home/NIDAS/settings/power-history", "w")
-    if file then
-        file:write(serialization.serialize(namespace.powerHistory))
-        file:close()
-    end
+    settings.save("serverData", namespace.serverData)
+    --powerSources/powerTotal are rebuilt every update from live reports, so they are not saved.
+    settings.save("machineData", {multiblocks = namespace.statuses.multiblocks, power = namespace.statuses.power})
+    settings.save("known-machines", namespace.knownMachines)
+    settings.save("power-history", namespace.powerHistory)
 end
 
 local function load()
-    local file = io.open("/home/NIDAS/settings/serverData", "r")
-    if file then
-        namespace.serverData = serialization.unserialize(file:read("*a")) or {}
-        file:close()
-    end
-    file = io.open("/home/NIDAS/settings/machineData", "r")
-    if file then
-        namespace.statuses = serialization.unserialize(file:read("*a")) or {multiblocks = {}, power = {}}
+    namespace.serverData = settings.load("serverData", namespace.serverData)
+    local statuses = settings.load("machineData", nil)
+    if type(statuses) == "table" then
+        namespace.statuses = statuses
         namespace.statuses.multiblocks = namespace.statuses.multiblocks or {}
         --Read times are computer.uptime() of the previous boot: drop them so old readings are not taken as new samples.
         for _, status in pairs(namespace.statuses.multiblocks) do
             if type(status) == "table" then status.sampledAt = nil end
         end
-        file:close()
     end
-    file = io.open("/home/NIDAS/settings/known-machines", "r")
-    if file then
-        namespace.knownMachines = serialization.unserialize(file:read("*a")) or {}
-        file:close()
-    end
-    file = io.open("/home/NIDAS/settings/power-history", "r")
-    if file then
-        namespace.powerHistory = serialization.unserialize(file:read("*a")) or {}
+    namespace.knownMachines = settings.load("known-machines", namespace.knownMachines)
+    state.set("knownMachines", namespace.knownMachines)
+    local history = settings.load("power-history", nil)
+    if type(history) == "table" then
+        namespace.powerHistory = history
         for _, scale in ipairs(timeScales) do
             namespace.powerHistory[scale] = namespace.powerHistory[scale] or {}
         end
-        file:close()
     end
 end
 load()

@@ -1,3 +1,4 @@
+local settings = require("core.settings")
 local filesystem = require("filesystem")
 
 local time = {}
@@ -12,8 +13,8 @@ local function split(string, separator)
 end
 
 function time.realtime()
-    local filename = "/home/NIDAS/settings/timefile"
-    local file = filesystem.open("/home/NIDAS/settings/timefile", "a") -- touch file
+    local filename = settings.path("timefile")
+    local file = filesystem.open(filename, "a") -- touch file
     if file then
         file:close()
         local timestamp = filesystem.lastModified(filename) / 1000

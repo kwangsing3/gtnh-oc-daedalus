@@ -1,3 +1,4 @@
+local settings = require("core.settings")
 local computer = require("computer")
 local colors = require("lib.graphics.colors")
 local fluidColors = require("lib.graphics.fluidColors")
@@ -15,12 +16,8 @@ local fluidData = {
 
 }
 
-local displaySettings = {}
-local file = io.open("/home/NIDAS/settings/fluidDisplaySettings", "r")
-if file then
-    displaySettings = serialization.unserialize(file:read("*a")) or {}
-    file:close()
-end
+local displaySettings = settings.load("fluidDisplaySettings", {})
+if type(displaySettings) ~= "table" then displaySettings = {} end
 
 local displayWidth = displaySettings.displayWidth or 50
 local heightOffset = displaySettings.heightOffset or 0

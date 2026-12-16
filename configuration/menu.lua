@@ -1,3 +1,4 @@
+local settings = require("core.settings")
 local gui = require("lib.graphics.gui")
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
@@ -89,9 +90,7 @@ local function save()
         local record = runtime.get(id)
         table.insert(configurationData.processes, {name = record.name, module = record.module, desc = record.desc})
     end
-    local file = io.open("/home/NIDAS/settings/enabledModules", "w")
-    file:write(serialization.serialize(configurationData))
-    file:close()
+    settings.save("enabledModules", configurationData)
 end
 
 --Status shown in the list and on the 說明 tab: text, color.
@@ -190,12 +189,8 @@ local availableTag = nil
 
 --Tag of this installation: written by setup.lua; older installs fall back to "v" .. nidas_version.
 local function installedTag()
-    local file = io.open("/home/NIDAS/settings/installedTag", "r")
-    if file then
-        local tag = file:read("*l")
-        file:close()
-        if tag and tag ~= "" then return tag end
-    end
+    local tag = (settings.loadText("installedTag") or ""):match("^[^\r\n]*")
+    if tag and tag ~= "" then return tag end
     return "v" .. tostring(require("nidas_version"))
 end
 
@@ -1078,10 +1073,11 @@ end
 
 --onStep (optional) is called after each module is loaded: the boot animation catches up there.
 local function load(onStep)
-    local file = io.open("/home/NIDAS/settings/enabledModules", "r")
+    local saved = settings.loadText("enabledModules")
     graphics.setContext({gpu = component.gpu, width = 125, height = 35})
-    if file ~= nil then
-        configurationData = serialization.unserialize(file:read("*a"))
+    if saved ~= nil then
+        local ok, data = pcall(serialization.unserialize, saved)
+        configurationData = ok and data or nil
         if configurationData ~= nil then
             --Set before the modules start, so the first report already carries the name.
             hostname.set(configurationData.hostname)
@@ -1116,7 +1112,6 @@ local function load(onStep)
         else
             configurationData = {}
         end
-        file:close()
     end
 end
 

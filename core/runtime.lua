@@ -12,6 +12,8 @@
 --    ctx:on(event, fn)      event.listen that is undone when the module stops; errors mark the module
 --    ctx:every(seconds, fn) event.timer that is cancelled when the module stops; errors mark the module
 --    ctx:data()             the main server's last good data (nil until it has run)
+--    ctx:publish(data)      report.publish under this module's path (sent to Main by the server)
+--    ctx.state              core.state: shared state other modules own (read only)
 --    ctx.flags              core.flags
 --
 --  Old interface (everything written before core/): module.update(serverData) returns anything; the main
@@ -25,6 +27,7 @@
 local computer = require("computer")
 local event = require("event")
 local flags = require("core.flags")
+local state = require("core.state")
 
 local runtime = {}
 
@@ -54,7 +57,7 @@ local function protect(record, fn, ...)
 end
 
 local function makeContext(record)
-    local ctx = {id = record.id, flags = flags}
+    local ctx = {id = record.id, flags = flags, state = state}
     function ctx:on(name, fn)
         local function handler(...)
             local ok, message = pcall(fn, ...)
@@ -75,6 +78,9 @@ local function makeContext(record)
     function ctx:data()
         return serverData
     end
+    function ctx:publish(data)
+        return require("lib.utils.report").publish(record.id, data)
+    end
     return ctx
 end
 
@@ -84,7 +90,10 @@ local function adapt(id, module)
     if id == serverId then
         function adapter.update()
             local data = module.update()
-            if data ~= nil then serverData = data end
+            if data ~= nil then
+                serverData = data
+                state.set("serverData", data)
+            end
             return data
         end
     else
@@ -176,7 +185,10 @@ function runtime.disable(id)
     if i == nil then return end
     local record = table.remove(records, i)
     release(record)
-    if id == serverId then serverData = nil end
+    if id == serverId then
+        serverData = nil
+        state.set("serverData", nil)
+    end
 end
 
 --Stops every module (program exit); they stay listed as enabled for saving.

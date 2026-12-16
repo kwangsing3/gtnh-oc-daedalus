@@ -1,5 +1,6 @@
 -- Import section
 
+local settings = require("core.settings")
 local component = require("component")
 local serialization = require("serialization")
 
@@ -12,25 +13,13 @@ local namespace = {
 local infusion = {}
 
 function namespace.save()
-    local file = io.open("/home/NIDAS/settings/infusion-data", "w")
-    file:write(serialization.serialize(namespace.infusionData))
-    file:close()
-    file = io.open("/home/NIDAS/settings/known-recipes", "w")
-    file:write(serialization.serialize(namespace.recipes))
-    file:close()
+    settings.save("infusion-data", namespace.infusionData)
+    settings.save("known-recipes", namespace.recipes)
 end
 
 local function load()
-    local file = io.open("/home/NIDAS/settings/infusion-data", "r")
-    if file then
-        namespace.infusionData = serialization.unserialize(file:read("*a")) or {}
-        file:close()
-    end
-    file = io.open("/home/NIDAS/settings/known-recipes", "r")
-    if file then
-        namespace.recipes = serialization.unserialize(file:read("*a")) or {}
-        file:close()
-    end
+    namespace.infusionData = settings.load("infusion-data", namespace.infusionData)
+    namespace.recipes = settings.load("known-recipes", namespace.recipes)
 end
 load()
 

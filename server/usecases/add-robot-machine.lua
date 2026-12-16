@@ -1,5 +1,6 @@
 -- Import section
 
+local settings = require("core.settings")
 local event = require("event")
 local serialization = require("serialization")
 
@@ -20,17 +21,11 @@ local portNumber = constants.machineAddPort
 modem.open(portNumber)
 
 local function save()
-    local file = io.open("/home/NIDAS/settings/known-machines", "w")
-    file:write(serialization.serialize(knownMachines))
-    file:close()
+    settings.save("known-machines", knownMachines)
 end
 
 local function load()
-    local file = io.open("/home/NIDAS/settings/known-machines", "r")
-    if file then
-        knownMachines = serialization.unserialize(file:read("*a")) or {}
-        file:close()
-    end
+    knownMachines = settings.load("known-machines", knownMachines)
 end
 load()
 

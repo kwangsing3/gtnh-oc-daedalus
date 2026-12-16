@@ -1,3 +1,4 @@
+local settings = require("core.settings")
 local component = require("component")
 local computer = require("computer")
 local serialization = require("serialization")
@@ -26,38 +27,27 @@ local initialized = false
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
 -- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
 local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
-local configPath = "/home/NIDAS/settings/autostockerConfig"
+local configName = "autostockerConfig"
 
 local function loadConfig()
-    local file = io.open(configPath, "r")
-    if file then
-        local saved = serialization.unserialize(file:read("*a"))
-        file:close()
-        if type(saved) == "table" then
-            for key, value in pairs(saved) do config[key] = value end
-        end
+    local saved = settings.load(configName, nil)
+    if type(saved) == "table" then
+        for key, value in pairs(saved) do config[key] = value end
     end
 end
 
 local function saveConfig()
-    local file = io.open(configPath, "w")
-    if file then
-        file:write(serialization.serialize(config))
-        file:close()
-    end
+    settings.save(configName, config)
 end
 local function save()
-    local file = io.open("/home/NIDAS/settings/stockingLevels", "w")
-    file:write(serialization.serialize(stockingLevels))
-    file:close()
+    settings.save("stockingLevels", stockingLevels)
     windowRefresh(searchKey.keyword)
 end
 
 local function load(quiet)
-    local file = io.open("/home/NIDAS/settings/stockingLevels", "r")
-    if file then
-        stockingLevels = serialization.unserialize(file:read("*a")) or {}
-        file:close()
+    local saved = settings.load("stockingLevels", nil)
+    if type(saved) == "table" then
+        stockingLevels = saved
         if not quiet then renderer.update() end
     end
 end
@@ -248,21 +238,14 @@ local function craftableStack(craftable)
 end
 
 -- craftablesList：補貨編輯畫面要列的樣板，"名稱|damage" -> true
-local patternCachePath = "/home/NIDAS/settings/autostockerPatterns"
+local patternCacheName = "autostockerPatterns"
 
 local function savePatternCache()
-    local file = io.open(patternCachePath, "w")
-    if file then
-        file:write(serialization.serialize(craftablesList))
-        file:close()
-    end
+    settings.save(patternCacheName, craftablesList)
 end
 
 local function loadPatternCache()
-    local file = io.open(patternCachePath, "r")
-    if file == nil then return false end
-    local saved = serialization.unserialize(file:read("*a"))
-    file:close()
+    local saved = settings.load(patternCacheName, nil)
     if type(saved) ~= "table" then return false end
     for key in pairs(saved) do craftablesList[key] = true end
     return next(craftablesList) ~= nil
@@ -294,7 +277,7 @@ end
 -- 讀 ME 裡全部樣板，只給編輯畫面列清單用，在背景分批進行，不卡主程式：
 -- 每次 update 做一步。先試上面的快速讀法；不行就改用 getCraftables() 後逐個 getStack
 -- （每個至少 1 tick），每次 update 只處理 slowBatch 個。
--- 讀完才更新清單並存到 patternCachePath；使用者還在畫面上就直接刷新。
+-- 讀完才更新清單並存到 settings/autostockerPatterns；使用者還在畫面上就直接刷新。
 -- 不等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
 local patternLoad = nil -- 讀取中的狀態；nil 表示沒有在讀
 local patternLoadFailed = false

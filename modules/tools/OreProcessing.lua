@@ -15,6 +15,8 @@
 
 local OreProcessing = {}
 
+local state = require("core.state")
+local settings = require("core.settings")
 local computer = require("computer")
 local serialization = require("serialization")
 local colors = require("lib.graphics.colors")
@@ -26,27 +28,19 @@ local meLib = require("lib.utils.me")
 local report = require("lib.utils.report")
 
 local reportName = "modules.tools.OreProcessing"
-local configPath = "/home/NIDAS/settings/oreConfig"
+local configName = "oreConfig"
 local config = {scanSeconds = 60, machines = {}}
 
 local function loadConfig()
-    local file = io.open(configPath, "r")
-    if file then
-        local saved = serialization.unserialize(file:read("*a"))
-        file:close()
-        if type(saved) == "table" then
-            for key, value in pairs(saved) do config[key] = value end
-        end
+    local saved = settings.load(configName, nil)
+    if type(saved) == "table" then
+        for key, value in pairs(saved) do config[key] = value end
     end
     if type(config.machines) ~= "table" then config.machines = {} end
 end
 
 local function saveConfig()
-    local file = io.open(configPath, "w")
-    if file then
-        file:write(serialization.serialize(config))
-        file:close()
-    end
+    settings.save(configName, config)
 end
 
 -- 礦物辭典前綴 -> 種類（存的鍵用英文，畫面用 kindLabels 顯示中文）
@@ -316,12 +310,7 @@ function OreProcessing.configure(x, y, _, _, _, page)
         {{name = "讀取間隔(秒)", attribute = "scanSeconds", type = "number", defaultValue = 60, minValue = 10, maxValue = 3600}},
         config)
     graphics.text(3, 2 * (y + 3) - 1, "礦物處理機器（主伺服器設定的機器）", gui.primaryColor())
-    local knownMachines = {}
-    local file = io.open("/home/NIDAS/settings/known-machines", "r")
-    if file then
-        knownMachines = serialization.unserialize(file:read("*a")) or {}
-        file:close()
-    end
+    local knownMachines = state.knownMachines()
     local list = {}
     for address, machine in pairs(knownMachines) do
         table.insert(list, {address = address, name = machine.name or address:sub(1, 8)})

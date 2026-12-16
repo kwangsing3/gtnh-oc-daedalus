@@ -13,12 +13,13 @@
 -- 一台機器可以有多台轉運器（多個輸入匯流排／輸入倉）。
 -- 以上 API 的實際回傳格式（getAllStacks、getFluidInTank）尚待遊戲內 dump 確認，所以讀法都有退路、全部包 pcall。
 
+local settings = require("core.settings")
 local component = require("component")
 local serialization = require("serialization")
 
 local transposers = {}
 
-local configPath = "/home/NIDAS/settings/transposers"
+local configName = "transposers"
 local config = {}
 transposers.config = config
 
@@ -27,22 +28,17 @@ local sideLabels = {[0] = "下", [1] = "上", [2] = "北", [3] = "南", [4] = "�
 transposers.sideLabels = sideLabels
 
 function transposers.load()
-    local file = io.open(configPath, "r")
-    if file then
-        local saved = serialization.unserialize(file:read("*a"))
-        file:close()
-        if type(saved) == "table" then
-            for k in pairs(config) do config[k] = nil end
-            for address, entry in pairs(saved) do
-                if type(entry) == "table" then config[address] = entry end
-            end
+    local saved = settings.load(configName, nil)
+    if type(saved) == "table" then
+        for k in pairs(config) do config[k] = nil end
+        for address, entry in pairs(saved) do
+            if type(entry) == "table" then config[address] = entry end
         end
     end
 end
 
 function transposers.save()
-    local file = io.open(configPath, "w")
-    if file then
+    do
         --沒填任何東西的轉運器不存
         local toSave = {}
         for address, entry in pairs(config) do
@@ -50,8 +46,7 @@ function transposers.save()
                 toSave[address] = entry
             end
         end
-        file:write(serialization.serialize(toSave))
-        file:close()
+        settings.save(configName, toSave)
     end
 end
 
