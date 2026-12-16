@@ -6,7 +6,10 @@
 -- 轉運器貼在輸入匯流排／輸入倉旁，就能用 getAllStacks／getStackInSlot 讀物品、getFluidInTank 讀流體。
 --
 -- 設定存在 /home/NIDAS/settings/transposers：
---   [轉運器位址] = {machine = 機器名稱（和「主伺服器」設定的機器名稱相同）, input = 輸入倉那一面}
+--   [轉運器位址] = {machine = 機器名稱（和「主伺服器」設定的機器名稱相同）, input = 輸入倉那一面,
+--                  meStocking = true 表示那一面是 ME 庫存型輸入匯流排／輸入倉}
+-- 不算「有東西」的：編程電路板（gregtech:gt.integrated_circuit，輸入匯流排最後一格的電路板格也讀得到）；
+-- ME 庫存型的會顯示設定的幽靈物品，讀了也不準，所以標成 ME 庫存型的轉運器不讀，當作無法判斷。
 -- 一台機器可以有多台轉運器（多個輸入匯流排／輸入倉）。
 -- 以上 API 的實際回傳格式（getAllStacks、getFluidInTank）尚待遊戲內 dump 確認，所以讀法都有退路、全部包 pcall。
 
@@ -142,14 +145,22 @@ function transposers.readSide(address, side)
     return {items = items, fluids = fluids}
 end
 
---這台機器的輸入倉有沒有東西：true／false；沒有設定轉運器或都讀不到時回傳 nil。
+--不是材料、不會被消耗的物品（電路板格）
+local ignoredItems = {["gregtech:gt.integrated_circuit"] = true}
+
+--這台機器的輸入倉有沒有東西：true／false；沒有設定轉運器、都讀不到或都是 ME 庫存型時回傳 nil。
 function transposers.machineHasInput(name)
     local any = nil
     for _, item in ipairs(transposers.forMachine(name)) do
-        local contents = transposers.readSide(item.address, item.entry.input)
-        if contents ~= nil then
-            if #contents.items > 0 or #contents.fluids > 0 then return true end
-            any = false
+        if not item.entry.meStocking then
+            local contents = transposers.readSide(item.address, item.entry.input)
+            if contents ~= nil then
+                if #contents.fluids > 0 then return true end
+                for _, stack in ipairs(contents.items) do
+                    if not ignoredItems[tostring(stack.name)] then return true end
+                end
+                any = false
+            end
         end
     end
     return any
@@ -168,7 +179,12 @@ function transposers.configureRows(x, top, page, pageTable, maxRows, refresh)
         graphics.text(3, 2 * (top + 1) - 1, "沒有接轉運器", gui.borderColor())
         return
     end
-    graphics.text(3, 2 * (top + 1) - 1, "位址      機器名稱          輸入倉那一面", gui.borderColor())
+    graphics.text(3, 2 * (top + 1) - 1, "位址      機器名稱          輸入   類型", gui.borderColor())
+    local function toggleStocking(address)
+        config[address].meStocking = not config[address].meStocking or nil
+        transposers.save()
+        refresh()
+    end
     local function setSide(address, key, side)
         config[address][key] = side
         transposers.save()
@@ -199,6 +215,9 @@ function transposers.configureRows(x, top, page, pageTable, maxRows, refresh)
             config, address, 16)
         local inLabel = entry.input and sideLabels[entry.input] or gui.displayValue("None")
         table.insert(pageTable, gui.smallButton(x + 30, row, inLabel, chooseSide, {address, "input", x + 30, row}))
+        --ME 庫存型的輸入倉只顯示設定的幽靈物品，不讀
+        local kindLabel = entry.meStocking and "ME庫存（不讀）" or "一般"
+        table.insert(pageTable, gui.smallButton(x + 37, row, kindLabel, toggleStocking, {address}))
     end
 end
 
