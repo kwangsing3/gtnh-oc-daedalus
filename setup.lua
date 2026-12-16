@@ -150,7 +150,7 @@ end
 
 -- 要安裝的 tag：沒給參數時依存檔的開發者模式（打開就同 dev），latest 查最新正式版，
 -- dev（或 staging）查含 dev- 的最新版，其他參數當成 tag。
--- 沒給參數也看開發者模式，是因為 v1.66（目前最新正式版）的主選單更新一律執行不帶參數的 setup：
+-- 沒給參數也看開發者模式，是因為 v1.66 的主選單更新一律執行不帶參數的 setup：
 -- 這樣從 master 重新下載的 setup.lua 不帶參數執行，也能裝到 dev- 版。
 if arg[1] == nil and savedDeveloperMode() then arg[1] = "dev" end
 local NIDAS
