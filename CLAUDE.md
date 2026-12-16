@@ -29,7 +29,8 @@
 - 發 release 時 `CI-master` 先跑 `lua` job（`.github/scripts/lua-check.sh`：`luac5.3 -p` 全部 `.lua` 加 `.claude/skills/pre-push-check/check.lua` 的 SDK 規則），沒過就不跑 `release` job（Actions 圖：lua → release）；手動檢查用 `Lua-check` workflow；推 `master` 不跑。推送前不在本機檢查或安裝 Lua，也不推 `check-*` 檢查分支（使用者決定）；流程見 `.claude/skills/pre-push-check/SKILL.md`。
 - 發佈前先在 `master` 上調高 `nidas_version.lua` 的版本號（主選單顯示用）並推上去，再推 tag。
 - 正式版 tag 用 `v1.67` 這種；開發版用 `dev-` 開頭（`dev-1.67`）。`CI-master` 把 `dev-` tag 發成預先發行版且 `make_latest: false`，其他 tag 發成正式版並標 latest。
-- 遊戲內更新檢查與安裝都用 `setup.lua` 的同一套查法（releases API，`setup query [dev]` 回傳 tag，主選單再執行 `setup <tag>`）：開發者模式（`enabledModules` 的 `debug`）關閉時只看非 `dev-`、非預先發行的 tag，打開時也看 `dev-` tag；略過草稿與 `auto-release-*`。版本依 tag 裡的數字逐段比，數字相同時一般 tag 較新。裝好的 tag 記在 `settings/installedTag`，沒有時用 `"v" .. nidas_version`。
+- 遊戲內更新檢查與安裝都用 `setup.lua` 的同一套查法（releases API，`setup query [dev]` 回傳 tag，主選單再執行 `setup <tag>`）：開發者模式（`enabledModules` 的 `debug`）關閉時只看非 `dev-`、非預先發行的 tag，打開時也看 `dev-` tag；略過草稿與 `auto-release-*`。版本依 tag 裡的數字逐段比，數字相同時一般 tag 較新。裝好的 tag 記在 `settings/installedTag`，沒有時用 `"v" .. nidas_version`。`setup` 不帶參數時讀存檔的開發者模式（`enabledModules` 的 `debug`），打開就等於 `setup dev`（`setup latest` 強制正式版）。
+- v1.66（目前最新正式版）的更新不看開發者模式：選單一律執行不帶參數的 `setup`（裝 latest），`setup dev` 指向不存在的 `v0`。裝 v1.66 的主機要手動下載 master 的 `setup.lua` 執行 `setup.lua dev` 一次（README「更新」），或發一個新正式版，才能拉 `dev-` 版。
 - 推 `master` 以外的分支，由 `CI-test` 產生 `auto-release-<分支名>` 預先發行版。
 - 刪除分支時 `CI-delete` 會用 runner 內建的 `gh release delete --cleanup-tag` 刪除對應的 Release 與 tag。
 - 建立 Release 用 `softprops/action-gh-release@v3`，checkout 用 `actions/checkout@v6`（兩者都以 Node 24 執行）；升級 action 時先確認 `action.yml` 的 `runs.using` 不是已淘汰的 Node 版本。

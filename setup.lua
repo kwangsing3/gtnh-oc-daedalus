@@ -4,6 +4,7 @@
 -- 用法：
 --   setup              安裝最新的正式版（最新的一般 tag，例如 v1.66）
 --   setup dev          安裝一般 tag 與 dev- tag 中最新的一版（開發者模式）
+--   （不帶參數時，存檔的開發者模式打開就等於 setup dev；要強制裝正式版用 setup latest）
 --   setup <tag>        安裝指定的 tag（例如 setup v1.66、setup dev-1.67）
 --   setup query [dev]  不安裝、不畫畫面，只回傳查到的 tag（主選單檢查更新用，和安裝用同一套查法）
 --
@@ -133,7 +134,25 @@ end
 gpu.setForeground(colorA)
 showLine(-2, "更新 Daedalus")
 
--- 要安裝的 tag：沒給參數（或 latest）查最新正式版，dev（或 staging）查含 dev- 的最新版，其他參數當成 tag
+-- 存檔裡的開發者模式（主選單全域設定，settings/enabledModules 的 debug；v1.66 起就有這個欄位）。
+-- 讀不到一律當關閉。
+local function savedDeveloperMode()
+    local ok, enabled = pcall(function()
+        local file = io.open("/home/NIDAS/settings/enabledModules", "r")
+        if file == nil then return false end
+        local text = file:read("*a")
+        file:close()
+        local data = require("serialization").unserialize(text)
+        return type(data) == "table" and data.debug == true
+    end)
+    return ok and enabled == true
+end
+
+-- 要安裝的 tag：沒給參數時依存檔的開發者模式（打開就同 dev），latest 查最新正式版，
+-- dev（或 staging）查含 dev- 的最新版，其他參數當成 tag。
+-- 沒給參數也看開發者模式，是因為 v1.66（目前最新正式版）的主選單更新一律執行不帶參數的 setup：
+-- 這樣從 master 重新下載的 setup.lua 不帶參數執行，也能裝到 dev- 版。
+if arg[1] == nil and savedDeveloperMode() then arg[1] = "dev" end
 local NIDAS
 local installTag = nil
 local lookupError = nil

@@ -90,6 +90,14 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 想試開發版：在全域設定打開「開發者模式」，就會連 `dev-` 開頭的預先發行版一起檢查。
 
+> **目前裝的是 v1.66 正式版時要手動做一次**：v1.66 的更新不看開發者模式，在選單裡怎麼更新都只會拿到 v1.66。先在全域設定打開「開發者模式」並儲存，按 Ctrl+Alt+C 回到 shell，再輸入：
+>
+> ```shell
+> wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup.lua /home/setup.lua && /home/setup.lua dev
+> ```
+>
+> 裝到 `dev-` 版之後，開發者模式就會照常在選單裡檢查並更新 `dev-` 版。
+
 > **從 v1.61 更新要手動做一次**（出現 `attempt to index a nil value (global 'unicode')` 時）：
 >
 > ```shell
