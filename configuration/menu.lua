@@ -40,7 +40,6 @@ local groups = {
     }},
     {name = "自動化", modules = {
         {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},
-        {name = "注魔", module = "modules.infusion", desc = descriptions.infusion},
         {name = "電力控制", module = "modules.tools.powerControl", desc = descriptions.powerControl}
     }},
     {name = "顯示", modules = {
@@ -48,7 +47,10 @@ local groups = {
         {name = "流體選擇", module = "modules.displays.fluidSelector", desc = descriptions.fluidDisplay}
     }},
     {name = "規劃中", modules = {
-        {name = "巡檢", module = "planned.inspection", desc = descriptions.inspection, planned = true}
+        {name = "巡檢", module = "planned.inspection", desc = descriptions.inspection, planned = true},
+        --注魔目前用 ME 直接接紅石鐘控制，不需要 OC：程式碼留在 modules/infusion/，列在這裡但不能啟用、不載入。
+        --舊存檔裡啟用過的注魔在載入時略過（activate 對 planned 直接返回），下次存檔就不再列入。
+        {name = "注魔", module = "modules.infusion", desc = descriptions.infusion, planned = true}
     }}
 }
 

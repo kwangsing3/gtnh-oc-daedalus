@@ -82,7 +82,7 @@
 ## 主選單（`configuration/menu.lua`）
 
 - 版面：第 1 列狀態列（右側唯一的實心按鈕「開始監控」）、第 2 列分隔線；左側 26 格寬的模組清單；右側詳情面板（說明／設定／Main 才有的回報來源）；倒數第 2 列分隔線（開發者模式的 GPU 記憶體印在這列）、最後一列操作按鈕與記憶體用量。
-- 模組目錄是 `menu.lua` 的 `groups`（核心、監控、自動化、顯示、規劃中）；`taskboard.lua`、`microcontrollers/` 不列入。存檔裡有、目錄裡沒有的模組放在「其他」組，才能停用。
+- 模組目錄是 `menu.lua` 的 `groups`（核心、監控、自動化、顯示、規劃中）；注魔放在「規劃中」（使用者用 ME 直接接紅石鐘控制注魔，不需要 OC），程式碼保留在 `modules/infusion/`，舊存檔裡啟用過的注魔載入時略過；`taskboard.lua`、`microcontrollers/` 不列入。存檔裡有、目錄裡沒有的模組放在「其他」組，才能停用。
 - 模組的設定頁（`configure(x, y, gui, graphics, renderer, page)`）是照「面板在第 1 列」寫的，混用緩衝區列與螢幕列。詳情面板因此讓設定頁的緩衝區列等於螢幕列，只顯示面板內那段（`renderer.setSourceOffset`），傳入的 `y` 是分頁列；設定頁的文字列一律寫成相對於 `y`，不要寫死列號。
   - 捲動（`buildSettingsContent`、`scrollSettings`）：捲 s 列時，用 `y - s` 重建整個設定頁、緩衝區多 s 列，所以按鈕、輸入框與點下去開的東西都在真正的螢幕列上，「儲存設定」（`y + 緩衝區高 - 4`）不動。建立時 `renderer.hold(true)` 不畫，建好後移除分頁列到「儲存設定」之間以外的物件（`renderer.objectsFrom`）。可捲多少只在未捲動（s = 0）時量：有些設定頁依緩衝區高決定清單列數，只有那時剛好放得下面板。滑鼠滾輪（`scroll` 事件）每次 3 列，右側邊框有 ▲▼ 與捲軸可點。換模組或分頁時歸零。
 - 模組的載入、啟用、排程與錯誤保護在 `core/runtime.lua`，主選單只負責畫面（`runtime.enable/disable/get/list/tick/loadError`）：
