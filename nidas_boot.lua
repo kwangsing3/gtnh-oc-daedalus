@@ -128,45 +128,11 @@ for _, file in ipairs(rom_invoke("list", "boot")) do
   end
 end
 
-local function screen_divideHex(hex, divisor)
-  local r = ((hex >> 16) & 0xFF)
-  local g = ((hex >> 8) & 0xFF)
-  local b = ((hex) & 0xFF)
-  return ((math.ceil(divisor * r)) << 16) + ((math.ceil(divisor * g)) << 8) + math.ceil(divisor * b)
-end
-
--- Daedalus logo (maze, DAEDALUS pixel letters, credit) from /home/NIDAS/lib/graphics/logo.lua, the same
--- file the main menu uses. It needs no libraries at load time. If it cannot be loaded, boot goes on without it.
-local okLogo, logoLib = pcall(dofile, "/home/NIDAS/lib/graphics/logo.lua")
-if not okLogo then logoLib = nil end
-local LOGO_WIDTH = logoLib and (logoLib.mazeWidth + 3 + logoLib.lettersWidth) or 0
-local LOGO_HEIGHT = logoLib and (logoLib.mazeHeight + 2) or 0
--- brightness (0..1) fades the logo in while the boot scripts run.
-local function gui_logo(x, y, version, brightness)
-  if not (gpu and logoLib) then return end
-  local function tint(color) return screen_divideHex(color, brightness) end
-  logoLib.drawMaze(gpu, x, y, tint)
-  logoLib.drawLetters(gpu, x + logoLib.mazeWidth + 3, y + 1, tint)
-  gpu.setBackground(0x000000)
-  gpu.setForeground(tint(logoLib.colors.credit))
-  gpu.set(x + LOGO_WIDTH - #logoLib.credit, y + logoLib.mazeHeight + 1, logoLib.credit)
-  gpu.set(x, y + logoLib.mazeHeight + 1, "v" .. tostring(version))
-end
-
-local x, y = 80, 20
-if gpu then x, y = gpu.getResolution() end
-
-local steps = (#scripts + 1)
+-- No logo here: the boot animation (maze and DAEDALUS) plays when Daedalus starts, see
+-- configuration/menu.lua and lib/graphics/logo.lua.
 table.sort(scripts)
-for i = 2, (#scripts + 1) do
-  gui_logo(
-    math.max(1, math.floor((x - LOGO_WIDTH) / 2) + 1),
-    math.max(1, math.floor((y - LOGO_HEIGHT) / 2) + 1),
-    dofile("/home/NIDAS/nidas_version.lua"),
-    (i / steps) ^ 2
-  )
-  if gpu then gpu.setForeground(0xFFFFFF) end
-  dofile(scripts[i - 1])
+for i = 1, #scripts do
+  dofile(scripts[i])
 end
 
 status("Initializing components...")
