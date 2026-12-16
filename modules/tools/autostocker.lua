@@ -459,6 +459,111 @@ function autostocker.windowButton()
     return {name = "自動補貨", func = displayView}
 end
 
+-- 其他主機的自動補貨（Main 的設定頁）：讀各主機回報的補貨清單，改目標量或開關時送回那台主機
+-- （server/downlink.lua 的 "autostocker_set"），由那台存檔並自己下單；Main 不替它補。
+local remoteHost = nil
+local remotePage = 1
+local remoteNotice = nil
+
+local function serverModule()
+    local okRuntime, runtime = pcall(require, "core.runtime")
+    local record = okRuntime and runtime.get("server")
+    return record and type(record.func) == "table" and record.func or nil
+end
+
+local function remoteHosts()
+    local server = serverModule()
+    if server == nil or server.getModuleReports == nil or not (server.isMain and server.isMain()) then return {} end
+    local ok, list = pcall(server.getModuleReports)
+    local hosts = {}
+    if ok and type(list) == "table" then
+        for _, entry in ipairs(list) do
+            local data = type(entry.data) == "table" and entry.data["modules.tools.autostocker"]
+            if not entry.isLocal and type(data) == "table" then
+                table.insert(hosts, {name = entry.name, data = data, stale = entry.stale})
+            end
+        end
+    end
+    return hosts
+end
+
+local function sendRemote(host, change)
+    local server = serverModule()
+    if server == nil or server.downlink == nil then return false, "區網連線沒有啟用" end
+    return server.downlink.send(host, "autostocker_set", change)
+end
+
+local function configureRemote(x, y, page, bottom, refresh)
+    local hosts = remoteHosts()
+    if #hosts == 0 then return end
+    local gpu = graphics.context().gpu
+    gpu.setActiveBuffer(page)
+    graphics.text(3, 2*y-1, "其他主機的自動補貨（改了會送回那台存檔、由它自己下單）", gui.primaryColor())
+    local selected = nil
+    local bx = x + 2
+    for _, host in ipairs(hosts) do
+        if remoteHost == nil then remoteHost = host.name end
+        if host.name == remoteHost then selected = host end
+        local label = tostring(host.name) .. (host.stale and "（過時）" or "")
+        table.insert(currentConfigWindow, gui.smallButton(bx, y+1, label, function()
+            remoteHost, remotePage, remoteNotice = host.name, 1, nil
+            refresh()
+        end, nil, nil, host.name == remoteHost and gui.accentColor() or gui.primaryColor()))
+        bx = bx + gui.textWidth(label) + 3
+    end
+    if selected == nil then return end
+    local data = selected.data
+    local role = data.role == "standby" and ("待命（負責：" .. tostring(data.owner or "?") .. "）") or (data.enabled and "負責下單" or "自動下單關閉")
+    gpu.setActiveBuffer(page)
+    graphics.text(3, 2*(y+2)-1, gui.truncate(role .. "　追蹤中 " .. tostring(data.tracking or 0) .. "　失敗 " .. tostring(data.failed or 0), 47), gui.borderColor())
+    table.insert(currentConfigWindow, gui.smallButton(x+52, y+2, data.enabled and "關閉自動下單" or "開啟自動下單", function()
+        local ok, reason = sendRemote(selected.name, {enabled = not data.enabled})
+        remoteNotice = ok and "已送出，下次回報（約 10 秒）會更新" or ("送出失敗：" .. tostring(reason))
+        refresh()
+    end))
+    local items = {}
+    for key, value in pairs(data) do
+        local label = type(key) == "string" and key:match("^item:(.+)$")
+        if label and type(value) == "table" then table.insert(items, {label = label, item = value}) end
+    end
+    table.sort(items, function(a, b) return tostring(a.item.n) < tostring(b.item.n) end)
+    local top = y + 4
+    local rows = math.max(1, bottom - top)
+    local pages = math.max(1, math.ceil(#items / rows))
+    if remotePage > pages then remotePage = pages end
+    gpu.setActiveBuffer(page)
+    if remoteNotice then graphics.text(3, 2*(y+3)-1, gui.truncate(remoteNotice, 60), gui.accentColor()) end
+    if #items == 0 then
+        graphics.text(3, 2*top-1, "這台沒有設定目標量", gui.borderColor())
+        return
+    end
+    for i = 1, rows do
+        local entry = items[(remotePage - 1) * rows + i]
+        if entry == nil then break end
+        local row = top + i - 1
+        local item = entry.item
+        local stored = item.s and tostring(math.floor(item.s)) or "?"
+        local low = item.s and item.t and item.s < item.t
+        gpu.setActiveBuffer(page)
+        graphics.text(3, 2*row-1, gui.truncate(tostring(item.n or entry.label), 30), item.c and gui.accentColor() or 0xFFFFFF)
+        graphics.text(34, 2*row-1, stored .. " / ", low and colors.red or gui.borderColor())
+        table.insert(currentConfigWindow, gui.smallButton(x + 34 + gui.textWidth(stored .. " / "), row, tostring(math.floor(item.t or 0)), function()
+            local value = gui.numberInput(x + 35 + gui.textWidth(stored .. " / "), row, 12, item.t or 0, true, "", 0)
+            if value ~= nil then
+                local ok, reason = sendRemote(selected.name, {label = entry.label, target = value})
+                remoteNotice = ok and ("已送出：" .. tostring(item.n) .. " 目標 " .. tostring(value) .. "（0 = 不補）") or ("送出失敗：" .. tostring(reason))
+            end
+            refresh()
+        end))
+    end
+    if pages > 1 then
+        gpu.setActiveBuffer(page)
+        graphics.text(3, 2*bottom-1, "第 " .. remotePage .. "/" .. pages .. " 頁", gui.borderColor())
+        table.insert(currentConfigWindow, gui.smallButton(x+16, bottom, "上一頁", function() remotePage = math.max(1, remotePage - 1) refresh() end))
+        table.insert(currentConfigWindow, gui.smallButton(x+26, bottom, "下一頁", function() remotePage = math.min(pages, remotePage + 1) refresh() end))
+    end
+end
+
 function autostocker.configure(x, y, _, _, _, page)
     graphics.context().gpu.setActiveBuffer(page)
     local _, ySize = graphics.context().gpu.getBufferSize(page)
@@ -469,8 +574,45 @@ function autostocker.configure(x, y, _, _, _, page)
         {name = "保留CPU", attribute = "reservedCpus", type = "string", defaultValue = ""},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
+    local function refresh()
+        renderer.removeObject(currentConfigWindow)
+        currentConfigWindow = {}
+        local gpu = graphics.context().gpu
+        gpu.setActiveBuffer(page)
+        gpu.fill(1, y + 1, 200, math.max(1, tonumber(ySize) - 5 - y), " ")
+        autostocker.configure(x, y, gui, graphics, renderer, page)
+    end
+    local ok, message = pcall(configureRemote, x, y + 8, page, y + tonumber(ySize) - 6, refresh)
+    if not ok then
+        graphics.context().gpu.setActiveBuffer(page)
+        graphics.text(3, 2*(y+8)-1, gui.truncate("其他主機的自動補貨讀取失敗：" .. tostring(message), 60), colors.red)
+    end
+    graphics.context().gpu.setActiveBuffer(0)
     renderer.update()
     return currentConfigWindow
+end
+
+-- 子主機：收 Main 送來的設定（{label, target} 或 {enabled}），存檔後照常由這台下單。
+local remoteHandlerSet = false
+local function registerRemoteHandler()
+    if remoteHandlerSet then return end
+    local server = serverModule()
+    if server == nil or server.downlink == nil then return end
+    remoteHandlerSet = true
+    server.downlink.on("autostocker_set", function(change)
+        if type(change) ~= "table" then return end
+        if type(change.label) == "string" and tonumber(change.target) then
+            local target = math.max(0, math.floor(tonumber(change.target)))
+            stockingLevels[change.label] = target > 0 and target or nil
+            settings.save("stockingLevels", stockingLevels)
+            printLog("Main 改了目標量：" .. getName(change.label) .. " → " .. target, gui.accentColor())
+        end
+        if change.enabled ~= nil then
+            config.enabled = change.enabled and true or false
+            saveConfig()
+            printLog("Main " .. (config.enabled and "開啟" or "關閉") .. "了自動下單", gui.accentColor())
+        end
+    end)
 end
 
 -- 下單邏輯在 modules/tools/autostocker/crafting.lua
@@ -497,6 +639,7 @@ function autostocker.update(data)
         displayPatterns(searchKey.keyword)
         lastKeyword = searchKey.keyword
     end
+    pcall(registerRemoteHandler)
     stepPatternLoad() -- 背景讀樣板，每次只做一步
     crafting.update()
     stockingEditor()

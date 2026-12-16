@@ -21,6 +21,7 @@ local resolvePattern = shared.resolvePattern
 local printLog = shared.printLog
 local getName = shared.getName
 local currentlyCrafting = {}
+local lastStored = {} -- [label] = 上次查到的庫存（回報給 Main，讓 Main 的自動補貨看得到這台的補貨清單）
 local requestTrackers = {}
 local failures = {}
 
@@ -186,6 +187,7 @@ local function doCraftingTasks()
         local stockingLevel = shared.stockingLevels()[label] or 0
         if stockingLevel > 0 and resolvePattern(label) ~= nil then
             local stocked = storedAmount(label)
+            lastStored[label] = stocked
             if stocked ~= nil then
                 local ordered = currentlyCrafting[label] or 0
                 if stocked + ordered < (math.ceil(stockingLevel*(1-hysteresis))) then
@@ -252,7 +254,7 @@ local function publishReport()
     for _, value in pairs(failures) do
         if value then failed = failed + 1 end
     end
-    report.publish("modules.tools.autostocker", {
+    local data = {
         enabled = config.enabled and true or false,
         role = lease.role(),
         owner = lease.owner(),
@@ -260,7 +262,16 @@ local function publishReport()
         failed = failed,
         power = power,       -- ME 控制器電力（AE/t）：injection 產、usage 耗、idle 待機、stored、maxStored
         history = history    -- 最近補貨紀錄，見上方 record()
-    })
+    }
+    -- 補貨清單：每項一個頂層鍵 "item:<物品鍵>" = {n 名稱, t 目標量, s 上次查到的庫存, c 製作中}，
+    -- 頂層分開才不會讓單則回報超過封包上限（report 依頂層鍵切段）。Main 的自動補貨設定頁讀這些顯示與修改。
+    for label, level in pairs(shared.stockingLevels()) do
+        if type(level) == "number" and level > 0 then
+            data["item:" .. label] = {n = getName(label), t = level, s = lastStored[label],
+                c = (currentlyCrafting[label] or 0) > 0 or nil}
+        end
+    end
+    report.publish("modules.tools.autostocker", data)
 end
 
 -- 這台所在 ME 網路的 CPU 指紋（每 10 秒重讀一次）；讀不到 CPU 清單時為 nil（這段時間不下單）

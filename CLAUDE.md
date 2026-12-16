@@ -119,6 +119,7 @@
 - 同一個 ME 網路只有一台主機下單（`modules/tools/autostockerLease.lua`）：負責的主機每 10 秒在 `constants.autostockerLeasePort`（0xA57）廣播 `autostocker_claim`（網路代號, 主機名稱）；新啟用的先聽 21 秒，聽到就待命，35 秒沒聽到就接手，同時負責時名稱小的留下。網路代號是 CPU 指紋（`getCpus()` 每台的名稱、容量、並行處理器數排序後串起來；使用者選定，不加手動名稱欄；`storage`、`coprocessors` 欄位名稱待遊戲內核對）。待命時 `autostocker.getStatus()` 回傳「待命」與負責主機，主選單顯示在清單與說明分頁（runtime 支援模組的 `getStatus()`、舊介面的 `stop()`）。
 - 逾時取消只取消下單時指定名稱的 CPU（`tracker.cpuName`）；沒指定的單只提示逾時，不用物品名稱猜（會取消到別台或玩家的單）。
 - 回報（`modules.tools.autostocker`）另帶 `power`（ME 控制器電力，AE/t：`injection` 產、`usage` 耗、`idle` 待機、`stored`、`maxStored`，每 10 秒讀、方法不在就略過，未 dump 核對）與 `history`（最近 30 筆補貨紀錄 `[序號] = {time = os.time(), item, result, amount}`，result 存英文：`done`、`failed`、`canceled`、`timeout`、`timeoutKept`、`lost`）。ME 容量與物品種類數 OC 讀不到，不做。
+- 跨主機設定：回報另帶補貨清單，每項一個頂層鍵 `item:<物品鍵>` = `{n 名稱, t 目標量, s 上次查到的庫存, c 製作中}`（頂層分開，report 才能依頂層鍵切段）。Main 的自動補貨設定頁下方列出其他主機（非本機來源、有回報自動補貨的），可看清單、改目標量（0 = 不補）、開關自動下單；改動經 `server.downlink.send(主機, "autostocker_set", {label, target} 或 {enabled})` 送回那台，由它存檔並照自己的租約下單，Main 不替它補。子主機在 `update()` 登記處理（需要區網連線）。
 - 下單失敗後進入冷卻。
 - 每輪限制下單數量（節流）。
 - 所有 ME 呼叫一律包在 `pcall` 裡。
