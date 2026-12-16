@@ -53,6 +53,7 @@ local powerMethods = {
     maxStored = "getMaxStoredPower"
 }
 local power, powerReadAt = {}, -math.huge
+local powerLog, powerLogSeq, powerLogAt = {}, 0, -math.huge
 local function readPower()
     local now = computer.uptime()
     if now - powerReadAt < 10 then return end
@@ -68,6 +69,13 @@ local function readPower()
         end
     end
     power = result
+    -- 近 1 小時的產／耗（監控面板的趨勢圖）：每 60 秒一點、留 60 點，序號當鍵（回報只送變動的幾筆）
+    if now - powerLogAt >= 60 and (result.injection or result.usage) then
+        powerLogAt = now
+        powerLogSeq = powerLogSeq + 1
+        powerLog[powerLogSeq] = {p = result.injection, u = result.usage}
+        powerLog[powerLogSeq - 60] = nil
+    end
 end
 
 -- 選一台空閒的 CPU，下單時指定它，之後才知道要取消哪一台。
@@ -270,14 +278,26 @@ local function publishReport()
         tracking = #requestTrackers,
         failed = failed,
         power = power,       -- ME 控制器電力（AE/t）：injection 產、usage 耗、idle 待機、stored、maxStored
-        history = history    -- 最近補貨紀錄，見上方 record()
+        powerLog = powerLog, -- 近 1 小時產／耗，[序號] = {p, u}，每 60 秒一點
+        history = history,   -- 最近補貨紀錄，見上方 record()
+        lowPercent = math.floor((1 - hysteresis) * 100 + 0.5), -- 低於目標量這個 % 才開始補
+        cpus = cpuSummary    -- {stock 補貨用, free 空閒, reserved 玩家保留, reservedBusy 保留中使用中, other 其他人用}
     }
+    -- 合成中的單：[i] = {i 物品名稱, cpu CPU 名稱, m 已經過分鐘}
+    local crafts = {}
+    for _, t in ipairs(requestTrackers) do
+        table.insert(crafts, {i = getName(t.pattern) or t.pattern, cpu = t.cpuName,
+            m = math.floor((now - (t.startTime or now)) / 60)})
+    end
+    data.crafts = crafts
     -- 補貨清單：每項一個頂層鍵 "item:<物品鍵>" = {n 名稱, t 目標量, s 上次查到的庫存, c 製作中}，
     -- 頂層分開才不會讓單則回報超過封包上限（report 依頂層鍵切段）。Main 的自動補貨設定頁讀這些顯示與修改。
     for label, level in pairs(shared.stockingLevels()) do
         if type(level) == "number" and level > 0 then
             data["item:" .. label] = {n = getName(label), t = level, s = lastStored[label],
-                c = (currentlyCrafting[label] or 0) > 0 or nil}
+                c = (currentlyCrafting[label] or 0) > 0 or nil,
+                f = failures[label] or nil,   -- 下單失敗（多半缺料），冷卻中
+                q = filling[label] or nil}    -- 低於下限、正在分批補（沒在合成就是排隊）
         end
     end
     lastReport = data
@@ -291,12 +311,38 @@ end
 
 -- 這台所在 ME 網路的 CPU 指紋（每 10 秒重讀一次）；讀不到 CPU 清單時為 nil（這段時間不下單）
 local networkId, networkReadAt = nil, -math.huge
+local cpuSummary = nil
 local function currentNetwork()
     local now = computer.uptime()
     if now - networkReadAt >= 10 then
         networkReadAt = now
         local list = cpuLib.list(meInterface())
         networkId = list and lease.networkFromCpus(list) or nil
+        -- CPU 概況（監控面板）：自動補貨用掉幾台、空閒、玩家保留幾台（其中使用中）
+        if list then
+            local reserved = cpuLib.reservedSet(config.reservedCpus)
+            local mine = {}
+            for _, t in ipairs(requestTrackers) do
+                if t.cpuName then mine[t.cpuName] = true end
+            end
+            local summary = {stock = 0, free = 0, reserved = 0, reservedBusy = 0, other = 0}
+            for i = 1, #list do
+                local entry = list[i]
+                if entry.name and reserved[entry.name] then
+                    summary.reserved = summary.reserved + 1
+                    if entry.busy then summary.reservedBusy = summary.reservedBusy + 1 end
+                elseif not entry.busy then
+                    summary.free = summary.free + 1
+                elseif entry.name and mine[entry.name] then
+                    summary.stock = summary.stock + 1
+                else
+                    summary.other = summary.other + 1
+                end
+            end
+            cpuSummary = summary
+        else
+            cpuSummary = nil
+        end
     end
     return networkId
 end
