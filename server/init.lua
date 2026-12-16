@@ -141,6 +141,10 @@ server.getPowerTotal = getPowerTotal
 server.getModuleReports = namespace.moduleReportStore.getModuleReports
 --Uplink of this computer: {mode = "main"|"direct"|"relay"|"searching", parent, depth, path}.
 server.getUplinkStatus = uplink.status
+--For the menu's status bar and 回報來源 tab.
+function server.isMain()
+    return namespace.serverData.isMain == true
+end
 namespace.getUplinkStatus = uplink.status
 
 local savePowerHistory = require("server.usecases.save-power-history")(namespace)

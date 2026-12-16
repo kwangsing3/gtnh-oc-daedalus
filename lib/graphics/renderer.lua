@@ -12,8 +12,16 @@ function renderer.setMulticasting(value)
     multicasting = value
 end
 
+function renderer.getMulticasting()
+    return multicasting
+end
+
 function renderer.setPrimaryScreen(address)
     primaryScreen = address
+end
+
+function renderer.getPrimaryScreen()
+    return primaryScreen
 end
 
 function renderer.clear()
@@ -23,6 +31,11 @@ function renderer.clear()
 end
 
 local activeWindow = "main"
+
+--Name of the window being shown ("main" is the menu).
+function renderer.activeWindow()
+    return activeWindow
+end
 
 function renderer.clearWindow(name)
     local gpu = graphics.context().gpu
@@ -103,9 +116,28 @@ function renderer.createObject(x, y, width, height, alwaysVisible)
         clickFunction = nil,
         args = nil,
         boundScreens = 0,
-        alwaysVisible = alwaysVisible
+        alwaysVisible = alwaysVisible,
+        sourceX = 1,
+        sourceY = 1
     })
     return page
+end
+
+--Shows the object's buffer from (sourceX, sourceY) instead of (1, 1). Used by the menu's detail panel:
+--module settings pages mix buffer rows and screen rows, so their buffer rows must equal screen rows
+--even though the panel does not start at the top of the screen.
+--width/height (optional) shrink the area shown on screen; the buffer keeps its size.
+function renderer.setSourceOffset(object, sourceX, sourceY, width, height)
+    for i = 1, #objects do
+        if objects[i].page == object then
+            objects[i].sourceX = sourceX or 1
+            objects[i].sourceY = sourceY or 1
+            if width then objects[i].width = width end
+            if height then objects[i].height = height end
+            return true
+        end
+    end
+    return false
 end
 
 function renderer.getScreenCoordinates(bufferX, bufferY)
@@ -180,20 +212,20 @@ function renderer.update(pages)
         if pages ~= nil then
             for p = 1, #pages do
                 if pages[p] == o.page then
-                    gpu.bitblt(0, o.x, o.y, o.width, o.height, o.page, 1, 1)
+                    gpu.bitblt(0, o.x, o.y, o.width, o.height, o.page, o.sourceX or 1, o.sourceY or 1)
                 end
             end
         else
             if o.alwaysVisible then
                 table.insert(renderOnTop, o)
             else
-                gpu.bitblt(0, o.x, o.y, o.width, o.height, o.page, 1, 1)
+                gpu.bitblt(0, o.x, o.y, o.width, o.height, o.page, o.sourceX or 1, o.sourceY or 1)
             end
         end
     end
     for i = 1, #renderOnTop do
         local o = renderOnTop[i]
-        gpu.bitblt(0, o.x, o.y, o.width, o.height, o.page, 1, 1)
+        gpu.bitblt(0, o.x, o.y, o.width, o.height, o.page, o.sourceX or 1, o.sourceY or 1)
     end
     renderer.multicast()
     if DEBUG then
@@ -210,21 +242,24 @@ function renderer.update(pages)
         end
         local _, y = gpu.getResolution()
         --graphics.text(1, y*2-5, str)
-        graphics.text(1, y*2-3, "可用記憶體："..gpu.freeMemory().."      ")
-        graphics.text(1, y*2-1, "緩衝區記憶體："..bufferSum.."    ")
+        --One line on the row above the menu's bottom bar (the bottom row holds its buttons).
+        graphics.text(1, y*2-3, "GPU 可用："..gpu.freeMemory().."  緩衝區："..bufferSum.."    ")
         renderer.multicast()
     end
 end
 
-local clickX, clickY
+local clickX, clickY, clickScreen
 function renderer.getX() return clickX end
 function renderer.getY() return clickY end
+--Address of the screen of the last click (the menu's 開始監控 turns that screen into the monitor).
+function renderer.getScreen() return clickScreen end
 
-local function checkClick(_, _, X, Y)
+local function checkClick(_, screen, X, Y)
     if not focused then
+        clickScreen = screen
         if DEBUG then
             local _, y = graphics.context().gpu.getResolution()
-            graphics.text(35, y*2-1, "點擊位置："..X.." "..Y.."      ")
+            graphics.text(45, y*2-3, "點擊位置："..X.." "..Y.."      ")
         end
         clickX = X
         clickY = Y
@@ -268,7 +303,7 @@ local function checkClick(_, _, X, Y)
                 end
             end
         end
-        if not clicked then activate(lowPriorityObject) end
+        if not clicked and lowPriorityObject ~= nil then activate(lowPriorityObject) end
     end
 end
 

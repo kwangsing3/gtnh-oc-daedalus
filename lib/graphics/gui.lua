@@ -255,16 +255,14 @@ local function wrapTokens(text)
     return tokens
 end
 
---Creates a bounded text box that wraps the text.
-function gui.wrappedTextBox(x, y, width, height, text, title)
-    local page = gui.listFrame(x, y, width, height, title)
-    local gpu = graphics.context().gpu
+--Wraps text into lines that each take less than width screen cells; every line starts with one space.
+function gui.wrapText(text, width)
     local tokens = wrapTokens(text or "")
     local lines = {}
     local line = " "
     for i = 1, #tokens do
         local token = tokens[i]
-        if textWidth(line) + textWidth(token) < width-2 then
+        if textWidth(line) + textWidth(token) < width then
             line = line .. token
         elseif token ~= " " then
             table.insert(lines, line)
@@ -274,6 +272,14 @@ function gui.wrappedTextBox(x, y, width, height, text, title)
     if textWidth(line) > 1 then
         table.insert(lines, line)
     end
+    return lines
+end
+
+--Creates a bounded text box that wraps the text.
+function gui.wrappedTextBox(x, y, width, height, text, title)
+    local page = gui.listFrame(x, y, width, height, title)
+    local gpu = graphics.context().gpu
+    local lines = gui.wrapText(text, width-2)
     gpu.setActiveBuffer(page)
     for i = 1, #lines do
         graphics.text(2, 5+i*2, lines[i])

@@ -8,23 +8,65 @@ local hostname = require("lib.utils.hostname")
 local report = require("lib.utils.report")
 
 local component = require("component")
+local computer = require("computer")
 
-local selectionBoxWidth = 20
-local listSpacing = 2 --Rows per entry in the 可用／啟用中 lists (2 = one empty row between entries)
-local location = {x = 2, y = 1}
+--Main menu layout (rows are screen rows, W x H is the configured resolution):
+--  row 1        status bar: DAEDALUS, host name, installed tag, uplink, running/paused; 開始監控 on the right
+--  row 2        divider
+--  rows 3..H-2  left: module list grouped by category (lamp = enable/disable, name = details)
+--               right: detail panel with tabs 說明／設定 (+ 回報來源 on the main server)
+--  row H-1      divider (developer mode prints GPU memory here)
+--  row H        bottom bar: small buttons, memory use on the right
+local listWidth = 26
+local statusRefreshSeconds = 1
+local sourcesRefreshSeconds = 5
+local errorShownSeconds = 30 --A module stays "錯誤" this long after its last failed update
+
 local configurationData = {}
 
-local modules = {
-    {name = "HUD", module = "hud", desc = descriptions.hud},
-    {name = "主伺服器", module = "server", desc = descriptions.server},
-    {name = "電力控制", module = "modules.tools.powerControl", desc = descriptions.powerControl},
-    {name = "機器顯示", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
-    {name = "注魔", module = "modules.infusion", desc = descriptions.infusion},
-    {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},
-    {name = "流體選擇", module = "modules.displays.fluidSelector", desc = descriptions.fluidSelector},
-    {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
+--Module catalog by category. taskboard and microcontrollers/ are not listed on purpose.
+local groups = {
+    {name = "核心", modules = {
+        {name = "主伺服器", module = "server", desc = descriptions.server}
+    }},
+    {name = "監控", modules = {
+        {name = "機器顯示", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
+        {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
+    }},
+    {name = "自動化", modules = {
+        {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},
+        {name = "注魔", module = "modules.infusion", desc = descriptions.infusion},
+        {name = "電力控制", module = "modules.tools.powerControl", desc = descriptions.powerControl}
+    }},
+    {name = "顯示", modules = {
+        {name = "HUD", module = "hud", desc = descriptions.hud},
+        {name = "流體選擇", module = "modules.displays.fluidSelector", desc = descriptions.fluidDisplay}
+    }},
+    {name = "規劃中", modules = {
+        {name = "巡檢", module = "planned.inspection", desc = descriptions.inspection, planned = true}
+    }}
 }
+
+local function catalogEntry(module)
+    for _, group in ipairs(groups) do
+        for _, entry in ipairs(group.modules) do
+            if entry.module == module then return entry end
+        end
+    end
+    return nil
+end
+
+--Enabled modules in run order; the server (or "local") is always #1.
+--{func, name, module, desc, error, errorAt}
 local processes = {}
+local activationErrors = {} --[module] = message when require() failed
+
+local function findProcess(module)
+    for i = 1, #processes do
+        if processes[i].module == module then return processes[i], i end
+    end
+    return nil
+end
 
 --Enabled modules, sent to the main server with every heartbeat (see lib/utils/report.lua).
 local function updateEnabledModules()
@@ -33,20 +75,21 @@ local function updateEnabledModules()
     report.setEnabledModules(list)
 end
 
-local activatorVar = nil
-local selector = nil
-local deselector = nil
+local running = false
+local monitoring = false
+local interrupted = false
 
 local function save()
     hostname.set(configurationData.hostname)
     report.setPreferredParent(configurationData.uplinkParent)
     configurationData.modules = {}
     configurationData.processes = {}
-    for i = 1, #modules do
-        table.insert(
-            configurationData.modules,
-            {name = modules[i].name, module = modules[i].module, desc = modules[i].desc}
-        )
+    for _, group in ipairs(groups) do
+        for _, entry in ipairs(group.modules) do
+            if not entry.planned and findProcess(entry.module) == nil then
+                table.insert(configurationData.modules, {name = entry.name, module = entry.module, desc = entry.desc})
+            end
+        end
     end
     for i = 1, #processes do
         table.insert(
@@ -59,230 +102,717 @@ local function save()
     file:close()
 end
 
-local deactivateVar = nil
+--Status shown in the list and on the 說明 tab: text, color.
+local function moduleStatus(entry)
+    if entry.planned then return "規劃中", gui.borderColor() end
+    local process = findProcess(entry.module)
+    if activationErrors[entry.module] then return "錯誤", colors.red end
+    if process == nil then return "停用", gui.borderColor() end
+    if process.errorAt and computer.uptime() - process.errorAt < errorShownSeconds then return "錯誤", colors.red end
+    if running then return "執行中", gui.primaryColor() end
+    return "暫停", gui.accentColor()
+end
 
-local windows = {}
-local windowOffset = 40
-local function activate(module, displayName, desc, skipRendering)
-    displayName = displayName or module
-    if module == "server" or module == "local" then --Server or primary process is always #1
-        table.insert(
-            processes,
-            1,
-            {func = require(module), returnValue = nil, name = displayName, module = module, desc = desc}
-        )
+--Drawing helpers: rows are 1-based rows of the buffer (graphics.text works in half rows).
+local function bufferText(x, row, text, color)
+    graphics.text(x, 2 * row - 1, text, color)
+end
+
+local function clearBuffer(page)
+    local gpu = graphics.context().gpu
+    gpu.setActiveBuffer(page)
+    local width, height = gpu.getBufferSize(page)
+    gpu.fill(1, 1, width, height, " ")
+end
+
+local function pad(text, width)
+    text = gui.truncate(text, width)
+    return text .. string.rep(" ", width - gui.textWidth(text))
+end
+
+--Pages of the whole menu, rebuilt by buildMenu().
+local rows = {}          --{entry, lamp, label, signature}
+local statusPage = nil
+local statusSignature = nil
+local runButton = nil
+local memoryPage = nil
+local memorySignature = nil
+
+local detail = {
+    entry = nil,         --catalog entry, or the settings pseudo entry
+    tab = "info",        --"info", "config" or "sources"
+    pages = {},          --frame, tabs, content and the pages a module's configure() returned
+    content = nil,
+    signature = nil,
+    notice = nil,        --one-off hint on the 說明 tab, e.g. why 開始監控 did nothing
+    sourcesDrawnAt = 0
+}
+
+local menu = {}
+local settingsEntry = {name = "Daedalus 設定", settings = true}
+
+local selectModule = nil --defined below (used by the list rows)
+local refreshMenu = nil
+
+--Shows text on entry's 說明 tab until another module is opened.
+local function showNotice(entry, text)
+    detail.notice = text
+    detail.noticeFor = entry
+    selectModule(entry, "info")
+end
+
+--------------------------------------------------------------------------------------------------
+--Enable / disable
+--------------------------------------------------------------------------------------------------
+
+local function activate(entry, skipRendering)
+    if entry.planned or findProcess(entry.module) ~= nil then return end
+    local ok, functions = pcall(require, entry.module)
+    if not ok then
+        activationErrors[entry.module] = tostring(functions)
     else
-        local moduleFunctions = require(module)
-        table.insert(
-            processes,
-            {func = moduleFunctions, returnValue = nil, name = displayName, module = module, desc = desc}
-        )
-        if moduleFunctions.windowButton then
-            table.insert(windows, moduleFunctions.windowButton())
+        activationErrors[entry.module] = nil
+        local process = {func = functions, name = entry.name, module = entry.module, desc = entry.desc}
+        if entry.module == "server" or entry.module == "local" then
+            table.insert(processes, 1, process)
+        else
+            table.insert(processes, process)
         end
+        updateEnabledModules()
     end
-    local found = 0
-    for i = 1, #modules do
-        if modules[i].module == module then
-            found = i
-        end
-    end
-    if found ~= 0 then
-        table.remove(modules, found)
-    end
+    if not skipRendering then refreshMenu(true) end
+end
+
+local function deactivate(entry)
+    local _, index = findProcess(entry.module)
+    if index ~= nil then table.remove(processes, index) end
+    activationErrors[entry.module] = nil
     updateEnabledModules()
-    selector =
-        activatorVar(
-        location.x,
-        location.y,
-        selectionBoxWidth,
-        graphics.context().height - 5,
-        "啟用",
-        activate,
-        modules,
-        "可用",
-        selector
-    )
-    deselector =
-        activatorVar(
-        location.x + selectionBoxWidth + 1,
-        location.y,
-        selectionBoxWidth,
-        graphics.context().height - 5,
-        "停用",
-        deactivateVar,
-        processes,
-        "啟用中",
-        deselector
-    )
-    if not skipRendering then
+    refreshMenu(true)
+end
+
+local function toggle(entry)
+    if entry.planned then
+        showNotice(entry, "「" .. entry.name .. "」還在規劃中，目前不能啟用。")
+    elseif findProcess(entry.module) ~= nil then
+        deactivate(entry)
+    else
+        activate(entry)
+    end
+end
+
+--------------------------------------------------------------------------------------------------
+--Status bar
+--------------------------------------------------------------------------------------------------
+
+local availableTag = nil
+
+--Tag of this installation: written by setup.lua; older installs fall back to "v" .. nidas_version.
+local function installedTag()
+    local file = io.open("/home/NIDAS/settings/installedTag", "r")
+    if file then
+        local tag = file:read("*l")
+        file:close()
+        if tag and tag ~= "" then return tag end
+    end
+    return "v" .. tostring(require("nidas_version"))
+end
+
+--Update check and install use the same lookup, in setup.lua ("setup query [dev]"), so the version found
+--is the version installed. Developer mode (configurationData.debug) also looks at "dev-" tags;
+--otherwise only the newest normal tag (the latest release) counts.
+local function updateAvailable()
+    availableTag = nil
+    local script = loadfile("/home/NIDAS/setup.lua") or loadfile("/home/setup.lua")
+    if script == nil then return false end
+    local ok, tag = pcall(script, "query", configurationData.debug and "dev" or nil)
+    if not ok or type(tag) ~= "string" then return false end
+    --Same comparison as setup.lua: by number parts; on equal numbers a normal tag is newer than a dev- tag.
+    local function parts(text)
+        local list = {}
+        for number in text:gmatch("%d+") do table.insert(list, tonumber(number)) end
+        return list
+    end
+    local current = installedTag()
+    if tag == current then return false end
+    local a, b = parts(tag), parts(current)
+    for i = 1, math.max(#a, #b) do
+        local x, y = a[i] or 0, b[i] or 0
+        if x ~= y then
+            if x > y then availableTag = tag end
+            return x > y
+        end
+    end
+    local newer = current:sub(1, 4) == "dev-" and tag:sub(1, 4) ~= "dev-"
+    if newer then availableTag = tag end
+    return newer
+end
+
+local function installUpdate()
+    require("shell").execute("cd /home")
+    if availableTag ~= nil then
+        require("shell").execute("setup " .. availableTag)
+    else
+        require("shell").execute("setup" .. (configurationData.debug and " dev" or ""))
+    end
+end
+
+--How this computer reaches the main server: text, color.
+local function uplinkText()
+    local server = findProcess("server")
+    if server == nil or type(server.func) ~= "table" then return "上層：未啟用主伺服器", gui.borderColor() end
+    if server.func.isMain and server.func.isMain() then return "本機是 Main", gui.primaryColor() end
+    if not server.func.getUplinkStatus then return "上層：未知", gui.borderColor() end
+    local status = server.func.getUplinkStatus()
+    if status.mode == "direct" then
+        return "直連 Main", gui.primaryColor()
+    elseif status.mode == "relay" then
+        return "經 " .. tostring(status.parent) .. "（" .. tostring(status.depth) .. " 跳）", gui.primaryColor()
+    end
+    return "斷線（尋找上層中）", colors.red
+end
+
+local function drawStatusBar(force)
+    if statusPage == nil then return false end
+    local uplink, uplinkColor = uplinkText()
+    local segments = {
+        {"DAEDALUS", gui.primaryColor()},
+        {hostname.get(), 0xFFFFFF},
+        {installedTag(), gui.accentColor()},
+        {uplink, uplinkColor},
+        running and {"● 執行中", gui.primaryColor()} or {"‖ 暫停", gui.accentColor()}
+    }
+    local signature = ""
+    for _, segment in ipairs(segments) do signature = signature .. segment[1] .. "|" .. segment[2] .. ";" end
+    if not force and signature == statusSignature then return false end
+    statusSignature = signature
+    clearBuffer(statusPage)
+    local width = graphics.context().gpu.getBufferSize(statusPage)
+    local x = 2
+    for i, segment in ipairs(segments) do
+        if i > 1 then
+            if x + 3 > width then break end
+            bufferText(x, 1, " │ ", gui.borderColor())
+            x = x + 3
+        end
+        local text = gui.truncate(segment[1], width - x)
+        bufferText(x, 1, text, segment[2])
+        x = x + gui.textWidth(text)
+        if x >= width then break end
+    end
+    graphics.context().gpu.setActiveBuffer(0)
+    return true
+end
+
+--The only solid button on the menu. Filled with the accent color, which needs a background color;
+--the rest of the graphics library draws on black only (see lib/graphics/graphics.lua).
+local function solidButton(x, y, label, onClick)
+    local gpu = graphics.context().gpu
+    local width = gui.textWidth(label) + 4
+    local page = renderer.createObject(x, y, width, 1, true)
+    gpu.setActiveBuffer(page)
+    local background = gpu.getBackground()
+    gpu.setBackground(gui.accentColor())
+    gpu.setForeground(0x000000)
+    gpu.fill(1, 1, width, 1, " ")
+    gpu.set(3, 1, label)
+    gpu.setBackground(background)
+    gpu.setActiveBuffer(0)
+    renderer.setClickable(page, onClick, nil, {x, y}, {x + width, y + 1})
+    return page, width
+end
+
+--------------------------------------------------------------------------------------------------
+--Monitor (開始監控)
+--------------------------------------------------------------------------------------------------
+
+--Until the monitor wall exists, the monitor is the machine display's screen in read-only mode.
+--The screen the button was pressed on shows it; the other screens keep the menu as it was
+--(multicasting is paused while monitoring).
+local monitorRestore = nil
+local buildRunButton = nil --defined with the bottom bar
+
+local function stopMonitor()
+    monitoring = false
+    if monitorRestore then
+        renderer.setPrimaryScreen(monitorRestore.primary)
+        renderer.setMulticasting(monitorRestore.multicasting)
+        monitorRestore = nil
+    end
+    refreshMenu(true)
+end
+
+local function startMonitor()
+    local display = findProcess("modules.displays.machineDisplay")
+    if display == nil or type(display.func) ~= "table" or display.func.monitorView == nil then
+        showNotice(catalogEntry("modules.displays.machineDisplay"),
+            "監控畫面目前沿用「機器顯示」：請先點左側燈號啟用機器顯示，再按「開始監控」。")
+        return
+    end
+    running = true
+    buildRunButton()
+    monitorRestore = {primary = renderer.getPrimaryScreen(), multicasting = renderer.getMulticasting()}
+    local screen = renderer.getScreen()
+    renderer.setMulticasting(false)
+    if screen and component.type(screen) == "screen" then renderer.setPrimaryScreen(screen) end
+    monitoring = true
+    local ok, message = pcall(display.func.monitorView, stopMonitor)
+    if not ok then
+        monitoring = false
+        renderer.switchWindow("main")
+        stopMonitor()
+        showNotice(catalogEntry("modules.displays.machineDisplay"), "無法進入監控畫面：" .. tostring(message))
+    end
+end
+
+--------------------------------------------------------------------------------------------------
+--Module list
+--------------------------------------------------------------------------------------------------
+
+local function drawRow(row, force)
+    local status, statusColor = moduleStatus(row.entry)
+    local enabled = findProcess(row.entry.module) ~= nil
+    local selected = detail.entry == row.entry
+    local signature = status .. tostring(enabled) .. tostring(selected)
+    if not force and signature == row.signature then return false end
+    row.signature = signature
+    local gpu = graphics.context().gpu
+    --Lamp
+    clearBuffer(row.lamp)
+    local lamp, lampColor = "○", gui.borderColor()
+    if row.entry.planned then
+        lamp, lampColor = "·", gui.borderColor()
+    elseif status == "錯誤" then
+        lamp, lampColor = "●", colors.red
+    elseif enabled then
+        lamp, lampColor = "●", gui.primaryColor()
+    end
+    bufferText(2, 1, lamp, lampColor)
+    --Name and status
+    clearBuffer(row.label)
+    local width = gpu.getBufferSize(row.label)
+    local statusWidth = gui.textWidth(status)
+    local nameColor = 0xFFFFFF
+    if row.entry.planned then nameColor = gui.borderColor() elseif selected then nameColor = gui.accentColor() end
+    bufferText(1, 1, selected and "▸" or " ", gui.accentColor())
+    bufferText(2, 1, gui.truncate(row.entry.name, width - statusWidth - 3), nameColor)
+    bufferText(width - statusWidth, 1, status, statusColor)
+    gpu.setActiveBuffer(0)
+    return true
+end
+
+local function buildList(context)
+    local listHeight = context.height - 4
+    local frame = gui.listFrame(1, 3, listWidth, listHeight, "模組")
+    local entries = {}
+    for _, group in ipairs(groups) do
+        if #group.modules > 0 then
+            table.insert(entries, {header = group.name})
+            for _, entry in ipairs(group.modules) do table.insert(entries, {entry = entry}) end
+            table.insert(entries, {blank = true})
+        end
+    end
+    local firstRow, lastRow = 5, context.height - 3
+    local useBlanks = #entries <= lastRow - firstRow + 1
+    local y = firstRow
+    rows = {}
+    for _, item in ipairs(entries) do
+        if y > lastRow then break end
+        if item.header then
+            context.gpu.setActiveBuffer(frame)
+            bufferText(3, y - 2, item.header, gui.borderColor())
+            y = y + 1
+        elseif item.entry then
+            local row = {entry = item.entry}
+            row.lamp = renderer.createObject(2, y, 3, 1)
+            row.label = renderer.createObject(5, y, listWidth - 6, 1)
+            renderer.setClickable(row.lamp, toggle, {item.entry}, {2, y}, {5, y + 1})
+            renderer.setClickable(row.label, function() selectModule(item.entry, "info") end, nil, {5, y}, {listWidth, y + 1})
+            drawRow(row, true)
+            table.insert(rows, row)
+            y = y + 1
+        elseif useBlanks then
+            y = y + 1
+        end
+    end
+    context.gpu.setActiveBuffer(0)
+end
+
+--------------------------------------------------------------------------------------------------
+--Detail panel
+--------------------------------------------------------------------------------------------------
+
+local function panelBox(context)
+    local x = listWidth + 2
+    return x, 3, context.width - x + 1, context.height - 4
+end
+
+local function clearDetail()
+    if #detail.pages > 0 then renderer.removeObject(detail.pages) end
+    detail.pages = {}
+    detail.content = nil
+    detail.signature = nil
+end
+
+local function moduleName(module)
+    local entry = catalogEntry(module)
+    return entry and entry.name or module
+end
+
+--Content of the 說明 tab, drawn into detail.content (buffer row 1 = screen row 5).
+local function drawInfo(force)
+    local entry = detail.entry
+    if detail.content == nil or entry == nil or entry.settings then return false end
+    local status, statusColor = moduleStatus(entry)
+    local process = findProcess(entry.module)
+    local errorText = activationErrors[entry.module] or (process and process.error)
+    local signature = status .. tostring(errorText) .. tostring(detail.notice)
+    if not force and signature == detail.signature then return false end
+    detail.signature = signature
+    clearBuffer(detail.content)
+    local width = graphics.context().gpu.getBufferSize(detail.content)
+    local row = 2
+    if detail.notice then
+        for _, line in ipairs(gui.wrapText(detail.notice, width - 2)) do
+            bufferText(2, row, line, gui.accentColor())
+            row = row + 1
+        end
+        row = row + 1
+    end
+    for _, line in ipairs(gui.wrapText(entry.desc or "", width - 2)) do
+        bufferText(2, row, line)
+        row = row + 1
+    end
+    row = row + 1
+    bufferText(3, row, "狀態：", gui.borderColor())
+    bufferText(9, row, status, statusColor)
+    row = row + 1
+    if errorText then
+        local label = activationErrors[entry.module] and "啟用失敗：" or "最後一次錯誤："
+        if process and process.errorAt then
+            label = label .. math.floor(computer.uptime() - process.errorAt) .. " 秒前"
+        end
+        bufferText(3, row, label, colors.red)
+        row = row + 1
+        for _, line in ipairs(gui.wrapText(errorText, width - 4)) do
+            bufferText(3, row, line, colors.red)
+            row = row + 1
+        end
+    end
+    row = row + 1
+    if entry.planned then
+        bufferText(3, row, "規劃中的模組不能啟用。", gui.borderColor())
+    else
+        bufferText(3, row, "點左側燈號啟用或停用；切換後按下方「儲存」才會記住。", gui.borderColor())
+    end
+    graphics.context().gpu.setActiveBuffer(0)
+    return true
+end
+
+--Content of the 回報來源 tab (main server only): each reporting host and its enabled modules.
+local function drawSources()
+    if detail.content == nil then return false end
+    detail.sourcesDrawnAt = computer.uptime()
+    clearBuffer(detail.content)
+    local width, height = graphics.context().gpu.getBufferSize(detail.content)
+    local server = findProcess("server")
+    if server == nil or not server.func.getModuleReports then
+        bufferText(2, 2, "主伺服器沒有啟用。", gui.borderColor())
+        graphics.context().gpu.setActiveBuffer(0)
+        return true
+    end
+    local hosts = server.func.getModuleReports()
+    --Computers that only send heartbeats or statuses (older versions) still show up, without modules.
+    local listed = {}
+    for _, host in ipairs(hosts) do listed[host.name] = true end
+    local addressNames = {}
+    for _, source in ipairs(server.func.getSources and server.func.getSources() or {}) do
+        addressNames[source.address] = source.name
+        if not listed[source.name] then
+            table.insert(hosts, {name = source.name, secondsAgo = source.secondsAgo, stale = source.stale})
+        end
+    end
+    table.sort(hosts, function(a, b)
+        if (a.isLocal or false) ~= (b.isLocal or false) then return a.isLocal == true end
+        return a.name < b.name
+    end)
+    bufferText(2, 2, pad("主機", 18) .. pad("連線", 18) .. "最後回報", gui.borderColor())
+    local row = 3
+    if #hosts == 0 then
+        bufferText(2, row, "尚未收到任何回報。", gui.borderColor())
+    end
+    for i, host in ipairs(hosts) do
+        if row > height - 1 then
+            bufferText(2, row, "……還有 " .. (#hosts - i + 1) .. " 台", gui.borderColor())
+            break
+        end
+        local link = "直連"
+        if host.isLocal then
+            link = "本機"
+        elseif host.via then
+            link = "經 " .. (addressNames[host.via] or "轉送")
+        end
+        local age = host.isLocal and "—" or (math.floor(host.secondsAgo or 0) .. " 秒前")
+        local color = 0xFFFFFF
+        if host.stale then age = age .. "  過時"; color = colors.red end
+        bufferText(2, row, pad(host.name, 18) .. pad(link, 18) .. age, color)
+        row = row + 1
+        local names = {}
+        for _, module in ipairs(host.modules or {}) do table.insert(names, moduleName(module)) end
+        local text = host.modules and ("模組：" .. (#names > 0 and table.concat(names, "、") or "無"))
+            or "模組：尚未收到心跳"
+        for _, line in ipairs(gui.wrapText(text, width - 6)) do
+            if row > height - 1 then break end
+            bufferText(3, row, line, gui.borderColor())
+            row = row + 1
+        end
+    end
+    graphics.context().gpu.setActiveBuffer(0)
+    return true
+end
+
+local function hasSourcesTab(entry)
+    if entry == nil or entry.module ~= "server" then return false end
+    local server = findProcess("server")
+    return server ~= nil and server.func.isMain ~= nil and server.func.isMain()
+end
+
+--Shows entry (catalog entry or settingsEntry) in the detail panel, on tab "info", "config" or "sources".
+selectModule = function(entry, tab)
+    local context = graphics.context()
+    --A notice belongs to the module it was shown on; it goes away when another module is opened.
+    if detail.notice and detail.noticeFor ~= entry then detail.notice = nil end
+    local previous = detail.entry
+    detail.entry = entry
+    detail.tab = tab or "info"
+    if entry.settings then detail.tab = "config" end
+    if detail.tab == "sources" and not hasSourcesTab(entry) then detail.tab = "info" end
+    clearDetail()
+    local x, y, width, height = panelBox(context)
+    --Frame with the title on its top border
+    local frame = gui.listFrame(x, y, width, height)
+    table.insert(detail.pages, frame)
+    context.gpu.setActiveBuffer(frame)
+    bufferText(3, 1, " " .. gui.truncate(entry.name, width - 8) .. " ", gui.accentColor())
+    context.gpu.setActiveBuffer(0)
+    --Tabs on the row below
+    local tabs = {}
+    if not entry.settings then table.insert(tabs, {"info", "說明"}) end
+    if not entry.planned then table.insert(tabs, {"config", "設定"}) end
+    if hasSourcesTab(entry) then table.insert(tabs, {"sources", "回報來源"}) end
+    local tabX = x + 2
+    for _, tabInfo in ipairs(tabs) do
+        local current = tabInfo[1] == detail.tab
+        local label = current and ("[" .. tabInfo[2] .. "]") or (" " .. tabInfo[2] .. " ")
+        local color = current and gui.accentColor() or gui.primaryColor()
+        table.insert(detail.pages, gui.smallButton(tabX, y + 1, label, selectModule, {entry, tabInfo[1]}, nil, color))
+        tabX = tabX + gui.textWidth(label) + 3
+    end
+    --Module screen (e.g. the autostocker editor), when the module is enabled and has one
+    local process = not entry.settings and findProcess(entry.module)
+    if process and type(process.func) == "table" and process.func.windowButton then
+        local window = process.func.windowButton()
+        local label = "開啟畫面"
+        table.insert(detail.pages, gui.smallButton(x + width - gui.textWidth(label) - 4, y + 1, label, window.func, {}, nil, gui.primaryColor()))
+    end
+    --Content below the tabs: screen rows y+2 .. y+height-2
+    local contentX = x + 1
+    local contentWidth = width - 2
+    if detail.tab == "config" then
+        local data = entry.settings and menu or nil
+        if not entry.settings then
+            local ok, functions = pcall(require, entry.module)
+            if ok and type(functions) == "table" then data = functions end
+        end
+        --Module settings pages mix buffer rows and screen rows (written for a panel at row 1), so the
+        --buffer's rows equal screen rows and only rows y+2.. are shown. They are given y+1 as their top:
+        --their first line lands at y+2 or below, and their 儲存設定 button just above the frame bottom.
+        local bufferHeight = y + height - 4
+        detail.content = renderer.createObject(contentX, y + 2, contentWidth, bufferHeight)
+        renderer.setSourceOffset(detail.content, 1, y + 2, contentWidth, bufferHeight - (y + 2) + 1)
+        table.insert(detail.pages, detail.content)
+        if data == nil or data.configure == nil then
+            context.gpu.setActiveBuffer(detail.content)
+            bufferText(2, y + 3, "這個模組沒有設定。", gui.borderColor())
+            context.gpu.setActiveBuffer(0)
+            renderer.update()
+        else
+            context.gpu.setActiveBuffer(detail.content)
+            local ok, result = pcall(data.configure, contentX, y + 1, gui, graphics, renderer, detail.content)
+            if ok and type(result) == "table" then
+                for _, page in ipairs(result) do table.insert(detail.pages, page) end
+            elseif not ok then
+                context.gpu.setActiveBuffer(detail.content)
+                bufferText(2, y + 3, "設定頁發生錯誤：", colors.red)
+                for i, line in ipairs(gui.wrapText(tostring(result), contentWidth - 4)) do
+                    bufferText(2, y + 3 + i, line, colors.red)
+                end
+            end
+            context.gpu.setActiveBuffer(0)
+            renderer.update()
+        end
+    else
+        detail.content = renderer.createObject(contentX, y + 2, contentWidth, height - 3)
+        table.insert(detail.pages, detail.content)
+        if detail.tab == "sources" then drawSources() else drawInfo(true) end
+        renderer.update()
+    end
+    if previous ~= entry then
+        for _, row in ipairs(rows) do drawRow(row) end
         renderer.update()
     end
 end
 
-local function deactivate(module)
-    local found = 0
-    for i = 1, #processes do
-        if processes[i].module == module then
-            table.insert(modules, {name = processes[i].name, module = processes[i].module, desc = processes[i].desc})
-            found = i
+--------------------------------------------------------------------------------------------------
+--Bottom bar
+--------------------------------------------------------------------------------------------------
+
+local function interrupt()
+    graphics.rectangle(1, 1, graphics.context().width, 2 * graphics.context().height, 0x000000)
+    interrupted = true
+end
+
+local function reboot()
+    graphics.context().gpu.fill(1, 1, 160, 50, " ")
+    renderer.multicast()
+    computer.shutdown(true)
+end
+
+local savedAt = nil
+local function drawMemory(force)
+    if memoryPage == nil then return false end
+    local total = computer.totalMemory()
+    local used = total - computer.freeMemory()
+    local text = "記憶體 " .. math.floor(used / 1024) .. "/" .. math.floor(total / 1024) .. " KB"
+    if savedAt and computer.uptime() - savedAt < 3 then text = "已儲存" end
+    if not force and text == memorySignature then return false end
+    memorySignature = text
+    clearBuffer(memoryPage)
+    local width = graphics.context().gpu.getBufferSize(memoryPage)
+    local color = used / total > 0.9 and colors.red or gui.borderColor()
+    if text == "已儲存" then color = gui.accentColor() end
+    bufferText(width - gui.textWidth(text) + 1, 1, text, color)
+    graphics.context().gpu.setActiveBuffer(0)
+    return true
+end
+
+local function switchRunStatus()
+    running = not running
+    buildRunButton()
+    refreshMenu(true)
+end
+
+buildRunButton = function()
+    local context = graphics.context()
+    if runButton ~= nil then renderer.removeObject(runButton) end
+    --Fixed width so the next buttons do not move when the label changes
+    runButton = gui.smallButton(2, context.height, running and "暫停" or "執行", switchRunStatus, nil, 6, gui.primaryColor())
+end
+
+local function buildBottomBar(context)
+    local divider = renderer.createObject(1, context.height - 1, context.width, 1)
+    context.gpu.setActiveBuffer(divider)
+    bufferText(1, 1, string.rep("▂", context.width), gui.borderColor())
+    context.gpu.setActiveBuffer(0)
+    runButton = nil
+    buildRunButton()
+    local x = 2 + 6 + 1
+    local function button(label, onClick, args)
+        gui.smallButton(x, context.height, label, onClick, args, nil, gui.primaryColor())
+        x = x + gui.textWidth(label) + 3
+    end
+    button("儲存", function()
+        save()
+        savedAt = computer.uptime()
+        if drawMemory() then renderer.update({memoryPage}) end
+    end)
+    button("重新開機", reboot)
+    button("命令列", interrupt)
+    button("全域設定", function() selectModule(settingsEntry, "config") end)
+    local memoryWidth = 24
+    memoryPage = renderer.createObject(context.width - memoryWidth, context.height, memoryWidth, 1)
+    memorySignature = nil
+    drawMemory(true)
+    local credit = gui.smallLogoCredit
+    local creditX = context.width - memoryWidth - gui.textWidth(credit) - 2
+    if creditX > x + 2 then
+        local page = renderer.createObject(creditX, context.height, gui.textWidth(credit), 1)
+        context.gpu.setActiveBuffer(page)
+        bufferText(1, 1, credit, gui.borderColor())
+        context.gpu.setActiveBuffer(0)
+    end
+end
+
+--------------------------------------------------------------------------------------------------
+--Whole menu
+--------------------------------------------------------------------------------------------------
+
+local function buildStatusBar(context)
+    local startX = context.width - (gui.textWidth("開始監控") + 4) + 1
+    solidButton(startX, 1, "開始監控", startMonitor)
+    local right = startX - 1
+    if updateAvailable() then
+        local label = "有可用更新！"
+        right = startX - (gui.textWidth(label) + 2) - 1
+        gui.smallButton(right, 1, label, installUpdate, nil, nil, gui.accentColor())
+    end
+    statusPage = renderer.createObject(1, 1, math.max(1, right - 1), 1)
+    statusSignature = nil
+    drawStatusBar(true)
+    local divider = renderer.createObject(1, 2, context.width, 1)
+    context.gpu.setActiveBuffer(divider)
+    bufferText(1, 1, string.rep("─", context.width), gui.borderColor())
+    context.gpu.setActiveBuffer(0)
+end
+
+local function buildMenu()
+    local context = graphics.context()
+    buildStatusBar(context)
+    buildList(context)
+    buildBottomBar(context)
+    detail.pages = {}
+    local entry = detail.entry or catalogEntry("server")
+    context.gpu.setActiveBuffer(0)
+    context.gpu.fill(1, 1, 160, 50, " ")
+    selectModule(entry, detail.tab)
+end
+
+--Redraws whatever changed (statuses, uplink, memory, the 說明／回報來源 tab). force redraws everything.
+refreshMenu = function(force)
+    if monitoring or renderer.activeWindow() ~= "main" then return end
+    local pages = {}
+    if drawStatusBar(force) then table.insert(pages, statusPage) end
+    if drawMemory(force) then table.insert(pages, memoryPage) end
+    for _, row in ipairs(rows) do
+        if drawRow(row, force) then
+            table.insert(pages, row.lamp)
+            table.insert(pages, row.label)
         end
     end
-    if found ~= 0 then
-        table.remove(processes, found)
+    if detail.content ~= nil then
+        if detail.tab == "info" and drawInfo(force) then
+            table.insert(pages, detail.content)
+        elseif detail.tab == "sources" and (force or computer.uptime() - detail.sourcesDrawnAt >= sourcesRefreshSeconds) then
+            drawSources()
+            table.insert(pages, detail.content)
+        end
     end
-    updateEnabledModules()
-    selector =
-        activatorVar(
-        location.x,
-        location.y,
-        selectionBoxWidth,
-        graphics.context().height - 5,
-        "啟用",
-        activate,
-        modules,
-        "可用",
-        selector
-    )
-    deselector =
-        activatorVar(
-        location.x + selectionBoxWidth + 1,
-        location.y,
-        selectionBoxWidth,
-        graphics.context().height - 5,
-        "停用",
-        deactivate,
-        processes,
-        "啟用中",
-        deselector
-    )
-    renderer.update()
-end
-deactivateVar = deactivate
-
-local function addWindowButtons()
-    for i = 1, #windows do
-        local data = windows[i]
-        gui.bigButton(windowOffset, graphics.context().height - 4, data.name, data.func, _, _, true)
-        windowOffset = windowOffset + gui.textWidth(data.name) + 2
-    end
-end
-
-local function load()
-    local file = io.open("/home/NIDAS/settings/enabledModules", "r")
-    graphics.setContext({gpu = component.gpu, width = 125, height = 35})
-    if file ~= nil then
-        configurationData = serialization.unserialize(file:read("*a"))
-        if configurationData ~= nil then
-            --Set before the modules start, so the first report already carries the name.
-            hostname.set(configurationData.hostname)
-            report.setPreferredParent(configurationData.uplinkParent)
-            for i = 1, #configurationData.processes do
-                local saved = configurationData.processes[i]
-                --Use the current (translated) name and description when the module is known;
-                --settings saved by older versions still hold the English ones.
-                local name, desc = saved.name, saved.desc
-                for j = 1, #modules do
-                    if modules[j].module == saved.module then
-                        name, desc = modules[j].name, modules[j].desc
-                    end
-                end
-                activate(saved.module, name, desc, true)
-            end
-            local primaryScreen = configurationData.primaryScreen or component.screen.address
-            gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)
-            graphics.setContext(
-                {gpu = component.gpu, width = configurationData.xRes or 125, height = configurationData.yRes or 35}
-            )
-            graphics.context().width = graphics.context().width
-            graphics.context().height = graphics.context().height
-            renderer.setPrimaryScreen(primaryScreen)
-            DEBUG = configurationData.debug or false
-            legacyScaling = configurationData.legacyScaling or false
-            renderer.setMulticasting(configurationData.multicasting and true)
+    if force then
+        --The open module page may need its 開啟畫面 button (enabled) or lose it (disabled).
+        if detail.entry and detail.tab == "info" then
+            selectModule(detail.entry, "info")
         else
-            configurationData = {}
+            renderer.update()
         end
-        file:close()
+    elseif #pages > 0 then
+        renderer.update(pages)
     end
 end
 
-local currentTab = nil
-local function flush()
-    if currentTab ~= nil then
-        renderer.removeObject(currentTab)
-    end
-    currentTab = nil
-end
+--------------------------------------------------------------------------------------------------
+--Daedalus settings (全域設定)
+--------------------------------------------------------------------------------------------------
 
-local function infoScreen(x, y, width, height, text, title)
-    flush()
-    currentTab = gui.wrappedTextBox(x, y, width, height, text, title)
-    renderer.update()
-end
-
-local function configScreen(x, y, width, height, title, data)
-    flush()
-    currentTab = gui.configMenu(x, y, width, height, title, data)
-    graphics.context().gpu.setActiveBuffer(currentTab)
-    local configurationTab = data.configure(x, y, gui, graphics, renderer, currentTab)
-    currentTab = {currentTab}
-    if configurationTab ~= nil then
-        for i = 1, #configurationTab do
-            table.insert(currentTab, configurationTab[i])
-        end
-    end
-end
-
-local function activator(x, y, width, height, functionName, mainFunction, dataSource, listName, storageVariable)
-    if storageVariable ~= nil then
-        renderer.removeObject(storageVariable)
-    end
-    local buttons = {}
-    for i = 1, #dataSource do
-        local onActivation = {
-            {
-                displayName = functionName,
-                value = mainFunction,
-                args = {dataSource[i].module, dataSource[i].name, dataSource[i].desc}
-            },
-            {
-                displayName = "說明",
-                value = infoScreen,
-                args = {
-                    location.x + 2 * selectionBoxWidth + 2,
-                    location.y,
-                    graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
-                    graphics.context().height - 5,
-                    dataSource[i].desc,
-                    dataSource[i].name
-                }
-            },
-            {
-                displayName = "設定",
-                value = configScreen,
-                args = {
-                    location.x + 2 * selectionBoxWidth + 2,
-                    location.y,
-                    graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
-                    graphics.context().height - 5,
-                    dataSource[i].name,
-                    require(dataSource[i].module)
-                }
-            }
-        }
-        table.insert(
-            buttons,
-            --The popup opens one row above the button; buttons sit listSpacing rows apart (see multiButtonList).
-            {name = dataSource[i].name, func = gui.selectionBox, args = {x + width / 2, y + 1 + (i - 1) * listSpacing, onActivation}}
-        )
-    end
-    return gui.multiButtonList(x, y, buttons, width, height, listName .. " " .. "(" .. math.floor(#buttons) .. ")", nil, nil, listSpacing)
-end
-activatorVar = activator
-
-local menuVariable = nil
-local menu = {}
 local function saveSettings()
     save()
     gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)
@@ -291,25 +821,14 @@ local function saveSettings()
     graphics.setContext(
         {gpu = component.gpu, width = configurationData.xRes or 125, height = configurationData.yRes or 35}
     )
-    graphics.context().width = graphics.context().width
-    graphics.context().height = graphics.context().height
     local primaryScreen = configurationData.primaryScreen or component.screen.address
     component.gpu.bind(primaryScreen, false)
     renderer.setPrimaryScreen(primaryScreen)
     DEBUG = configurationData.debug or false
     renderer.setMulticasting(configurationData.multicasting and true)
-    windowOffset = 40
-    menuVariable()
-    graphics.context().gpu.fill(1, 1, 160, 50, " ")
-    configScreen(
-        location.x + 2 * selectionBoxWidth + 2,
-        location.y,
-        graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
-        graphics.context().height - 5,
-        "Daedalus 設定",
-        menu
-    )
-    renderer.update()
+    detail.entry = settingsEntry
+    detail.tab = "config"
+    buildMenu()
 end
 
 function menu.configure(x, y, _, _, _, page)
@@ -347,156 +866,88 @@ function menu.configure(x, y, _, _, _, page)
         {name = "多螢幕同步", attribute = "multicasting", type = "boolean", defaultValue = true},
         {name = "開發者模式", attribute = "debug", type = "boolean", defaultValue = false}
     }
-    gui.multiAttributeList(x + 3, y + 3, page, currentConfigWindow, attributeChangeList, configurationData)
+    gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow, attributeChangeList, configurationData)
     table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", saveSettings))
     renderer.update()
     return currentConfigWindow
 end
 
-local running = false
-local serverData = nil
-local interrupted = false
-local function switchRunStatus()
-    running = not running
-end
+--------------------------------------------------------------------------------------------------
+--Load and main loop
+--------------------------------------------------------------------------------------------------
 
-local function interrupt()
-    graphics.rectangle(1, 1, graphics.context().width, 2 * (graphics.context().height - 5), 0x000000)
-    interrupted = true
-end
-
---Update check and install use the same lookup, in setup.lua ("setup query [dev]"), so the version found
---is the version installed. Developer mode (configurationData.debug) also looks at "dev-" tags;
---otherwise only the newest normal tag (the latest release) counts.
-local availableTag = nil
-
-local function update()
-    require("shell").execute("cd /home")
-    if availableTag ~= nil then
-        require("shell").execute("setup " .. availableTag)
-    else
-        require("shell").execute("setup" .. (configurationData.debug and " dev" or ""))
-    end
-end
-
---Tag of this installation: written by setup.lua; older installs fall back to "v" .. nidas_version.
-local function installedTag()
-    local file = io.open("/home/NIDAS/settings/installedTag", "r")
-    if file then
-        local tag = file:read("*l")
-        file:close()
-        if tag and tag ~= "" then return tag end
-    end
-    return "v" .. tostring(require("nidas_version"))
-end
-
-local function updateAvailable()
-    availableTag = nil
-    local script = loadfile("/home/NIDAS/setup.lua") or loadfile("/home/setup.lua")
-    if script == nil then return false end
-    local ok, tag = pcall(script, "query", configurationData.debug and "dev" or nil)
-    if not ok or type(tag) ~= "string" then return false end
-    --Same comparison as setup.lua: by number parts; on equal numbers a normal tag is newer than a dev- tag.
-    local function parts(text)
-        local list = {}
-        for number in text:gmatch("%d+") do table.insert(list, tonumber(number)) end
-        return list
-    end
-    local current = installedTag()
-    if tag == current then return false end
-    local a, b = parts(tag), parts(current)
-    for i = 1, math.max(#a, #b) do
-        local x, y = a[i] or 0, b[i] or 0
-        if x ~= y then
-            if x > y then availableTag = tag end
-            return x > y
+local function load()
+    local file = io.open("/home/NIDAS/settings/enabledModules", "r")
+    graphics.setContext({gpu = component.gpu, width = 125, height = 35})
+    if file ~= nil then
+        configurationData = serialization.unserialize(file:read("*a"))
+        if configurationData ~= nil then
+            --Set before the modules start, so the first report already carries the name.
+            hostname.set(configurationData.hostname)
+            report.setPreferredParent(configurationData.uplinkParent)
+            for i = 1, #(configurationData.processes or {}) do
+                local saved = configurationData.processes[i]
+                --Use the current (translated) name and description when the module is known;
+                --settings saved by older versions still hold the English ones.
+                local entry = catalogEntry(saved.module)
+                if entry == nil then
+                    --Enabled by an older version but not in the catalog: listed under 其他 so it can be disabled.
+                    local others = groups[#groups]
+                    if others.name ~= "其他" then
+                        others = {name = "其他", modules = {}}
+                        table.insert(groups, others)
+                    end
+                    entry = {name = saved.name or saved.module, module = saved.module, desc = saved.desc}
+                    table.insert(others.modules, entry)
+                end
+                activate(entry, true)
+            end
+            local primaryScreen = configurationData.primaryScreen or component.screen.address
+            gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)
+            graphics.setContext(
+                {gpu = component.gpu, width = configurationData.xRes or 125, height = configurationData.yRes or 35}
+            )
+            renderer.setPrimaryScreen(primaryScreen)
+            DEBUG = configurationData.debug or false
+            legacyScaling = configurationData.legacyScaling or false
+            renderer.setMulticasting(configurationData.multicasting and true)
+        else
+            configurationData = {}
         end
+        file:close()
     end
-    local newer = current:sub(1, 4) == "dev-" and tag:sub(1, 4) ~= "dev-"
-    if newer then availableTag = tag end
-    return newer
 end
 
-local function reboot()
-    graphics.context().gpu.fill(1, 1, 160, 50, " ")
-    renderer.multicast()
-    require("computer").shutdown(true)
-end
-local windowButtons = {}
-local function generateMenu()
-    selector =
-        activator(
-        location.x,
-        location.y,
-        selectionBoxWidth,
-        graphics.context().height - 5,
-        "啟用",
-        activate,
-        modules,
-        "可用",
-        selector
-    )
-    deselector =
-        activator(
-        location.x + selectionBoxWidth + 1,
-        location.y,
-        selectionBoxWidth,
-        graphics.context().height - 5,
-        "停用",
-        deactivate,
-        processes,
-        "啟用中",
-        deselector
-    )
-    --Bottom buttons are laid out one after another by display width, so translated labels do not overlap.
-    local buttonX = location.x
-    local function bottomButton(label, onClick, args)
-        gui.bigButton(buttonX, location.y + graphics.context().height - 5, label, onClick, args)
-        buttonX = buttonX + gui.textWidth(label) + 2
-    end
-    bottomButton("執行", switchRunStatus)
-    bottomButton("儲存", save)
-    bottomButton("重新開機", reboot)
-    bottomButton("命令列", interrupt)
-    bottomButton(
-        "設定",
-        configScreen,
-        {
-            location.x + 2 * selectionBoxWidth + 2,
-            location.y,
-            graphics.context().width - (location.x + 2 * selectionBoxWidth + 2),
-            graphics.context().height - 5,
-            "Daedalus 設定",
-            menu
-        }
-    )
-    local version = require("nidas_version")
-    local logoX = graphics.context().width - gui.smallLogoWidth(version)
-    if updateAvailable() then
-        --The logo now uses the bottom row too (credit line), so put the button left of the whole logo
-        local updateLabel = "有可用更新！"
-        gui.smallButton(logoX - 1 - (gui.textWidth(updateLabel) + 2), graphics.context().height, updateLabel, update)
-    end
-    gui.smallLogo(logoX, graphics.context().height - 4, version)
-    addWindowButtons()
-    component.gpu.fill(1, 1, 160, 50, " ")
-    renderer.update()
-end
-menuVariable = generateMenu
+local serverData = nil
+local lastRefresh = 0
 local function main()
     if #processes > 0 and running then
+        --processes[1] (the server) runs unprotected: its wiring errors ("偵測到沒有介面") stop the program.
         serverData = processes[1].func.update()
         for i = 2, #processes do
             local p = processes[i]
-            processes[i].returnValue = p.func.update(serverData, table.unpack(p.args or {}))
+            if p ~= nil then
+                local ok, result = pcall(p.func.update, serverData, table.unpack(p.args or {}))
+                if ok then
+                    p.returnValue = result
+                else
+                    if tostring(result):find("interrupted") then error(result, 0) end
+                    p.error = tostring(result)
+                    p.errorAt = computer.uptime()
+                end
+            end
         end
+    end
+    if computer.uptime() - lastRefresh >= statusRefreshSeconds then
+        lastRefresh = computer.uptime()
+        refreshMenu()
     end
     os.sleep()
 end
 
-local function update()
+local function start()
     load()
-    generateMenu()
+    buildMenu()
     if configurationData.autorun then
         switchRunStatus()
     end
@@ -505,4 +956,4 @@ local function update()
     end
 end
 
-return update
+return start

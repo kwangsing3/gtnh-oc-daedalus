@@ -66,7 +66,8 @@ end
 function powerControl.configure(x, y, gui, graphics, renderer, page)
     local renderingData = {x, y, gui, graphics, renderer, page}
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 5, "紅石 I/O：")
+    --Rows relative to y (the menu's detail panel is not at the top of the screen).
+    graphics.text(3, 2 * (y + 2) - 1, "紅石 I/O：")
     local onActivation = {}
     for address, componentType in component.list() do
         if componentType == "redstone" then

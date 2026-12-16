@@ -1,6 +1,7 @@
 local component = require("component")
 local computer = require("computer")
 local serialization = require("serialization")
+local event = require("event")
 local states         = require("server.entities.states")
 local report = require("lib.utils.report")
 local transposers = require("lib.utils.transposers")
@@ -167,6 +168,8 @@ local function load()
 end
 
 local inView = false
+--Set while the menu's 開始監控 shows this screen as the monitor: tiles are not clickable, no buttons are shown.
+local monitoring = false
 
 local function gridAlignedX()
     return 1 + 21 * math.floor((renderer.getX() - 1) / 21)
@@ -320,7 +323,9 @@ local function genericMachine(savedX, savedY, skipRendering)
         value = delete,
         args = {}}
     }
-    renderer.setClickable(page, gui.selectionBox, {xLoc, yLoc, onActivation}, {xLoc, yLoc}, {xLoc+20, yLoc+3})
+    if not monitoring then
+        renderer.setClickable(page, gui.selectionBox, {xLoc, yLoc, onActivation}, {xLoc, yLoc}, {xLoc+20, yLoc+3})
+    end
     gpu.setActiveBuffer(0)
     if not skipRendering then renderer.update() end
     return setMachine
@@ -353,6 +358,61 @@ local function displayView()
     }
     load()
     renderer.setClickable(divider, gui.selectionBox, {gridAlignedX, gridAlignedY, onActivation}, {1, 1}, {context.width, context.height-2}, true)
+end
+
+--Monitor mode for the menu's 開始監控 (until the monitor wall exists): the same tiles, read-only and without
+--buttons. A click anywhere shows 「返回選單」 for exitButtonSeconds; onExit is called after returning to the menu.
+local exitButtonSeconds = 10
+local monitorExit = nil
+local exitButton = nil
+local exitTimer = nil
+
+local function hideExitButton()
+    exitTimer = nil
+    if not monitoring or exitButton == nil then return end
+    renderer.removeObject(exitButton)
+    exitButton = nil
+    local context = graphics.context()
+    context.gpu.setActiveBuffer(0)
+    context.gpu.fill(1, context.height, context.width, 1, " ")
+    renderer.update()
+end
+
+local function leaveMonitor()
+    if exitTimer ~= nil then event.cancel(exitTimer) end
+    exitTimer = nil
+    exitButton = nil
+    monitoring = false
+    inView = false
+    renderer.switchWindow("main")
+    renderer.clearWindow("machineDisplay")
+    local onExit = monitorExit
+    monitorExit = nil
+    if onExit then onExit() else renderer.update() end
+end
+
+local function showExitButton()
+    if not monitoring then return end
+    if exitButton == nil then
+        exitButton = gui.smallButton(1, graphics.context().height, "< < < 返回選單", leaveMonitor, {}, nil, gui.primaryColor())
+        renderer.update()
+    end
+    if exitTimer ~= nil then event.cancel(exitTimer) end
+    exitTimer = event.timer(exitButtonSeconds, hideExitButton, 1)
+end
+
+function machineDisplay.monitorView(onExit)
+    monitoring = true
+    inView = true
+    monitorExit = onExit
+    machineList = {}
+    local context = graphics.context()
+    renderer.switchWindow("machineDisplay")
+    --1x1 object whose click area is the whole screen, low priority (see renderer.setClickable).
+    local clickArea = renderer.createObject(1, 1, 1, 1)
+    renderer.setClickable(clickArea, showExitButton, nil, {1, 1}, {context.width + 1, context.height + 1}, true)
+    load()
+    renderer.update()
 end
 
 function machineDisplay.windowButton()

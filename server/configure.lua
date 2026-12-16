@@ -12,7 +12,8 @@ local function setConfigure(server)
     local function configure(x, y, page)
         graphics.context().gpu.setActiveBuffer(page)
 
-        graphics.text(3, 11, "機器：")
+        --Rows relative to y (the menu's detail panel is not at the top of the screen).
+        graphics.text(3, 2 * (y + 5) - 1, "機器：")
         local function changeMachine(machineAddress)
             selectedMachineAddress = machineAddress
             renderer.removeObject(currentConfigWindow)

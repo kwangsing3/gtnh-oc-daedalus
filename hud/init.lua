@@ -108,7 +108,8 @@ end
 function hud.configure(x, y, gui, graphics, renderer, page)
     local renderingData = {x, y, gui, graphics, renderer, page}
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 5, "選擇的眼鏡：")
+    --Rows relative to y (the menu's detail panel is not at the top of the screen).
+    graphics.text(3, 2 * (y + 2) - 1, "選擇的眼鏡：")
     local onActivation = {}
     for address, componentType in component.list() do
         if componentType == "glasses" then
