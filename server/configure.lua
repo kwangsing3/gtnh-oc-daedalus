@@ -12,9 +12,11 @@ local function setConfigure(server)
     local currentConfigWindow = {}
     local function configure(x, y, page)
         graphics.context().gpu.setActiveBuffer(page)
+        --分頁按鈕（第 y 列）和下面的內容之間空一列：內容從 oy = y + 1 往下算（「宣告自己是 Main」在 oy + 1）。
+        local oy = y + 1
 
         --Rows relative to y (the menu's detail panel is not at the top of the screen).
-        graphics.text(3, 2 * (y + 5) - 1, "機器：")
+        graphics.text(3, 2 * (oy + 5) - 1, "機器：")
         local function changeMachine(machineAddress)
             selectedMachineAddress = machineAddress
             renderer.removeObject(currentConfigWindow)
@@ -28,11 +30,11 @@ local function setConfigure(server)
                     {displayName = machine.name or address, value = changeMachine, args = {address}}
                 )
             end
-            gui.selectionBox(x + 15, y + 5, onActivation)
+            gui.selectionBox(x + 15, oy + 5, onActivation)
         end
         table.insert(
             currentConfigWindow,
-            gui.smallButton(x + 10, y + 5, gui.displayValue(selectedMachineAddress), refreshAndOpenSelectionBox)
+            gui.smallButton(x + 10, oy + 5, gui.displayValue(selectedMachineAddress), refreshAndOpenSelectionBox)
         )
 
         local _, ySize = graphics.context().gpu.getBufferSize(page)
@@ -48,7 +50,7 @@ local function setConfigure(server)
                 nameTable = server.statuses.multiblocks
             },
         }
-        gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow, attributeChangeList, server.serverData)
+        gui.multiAttributeList(x + 3, oy + 1, page, currentConfigWindow, attributeChangeList, server.serverData)
 
         --「宣告自己是 Main」勾選框：按下立刻切換並存檔（serverData.isMain，和舊版的「主伺服器」開關是同一個值，
         --舊存檔照用）。勾起來這台就是 Main；取消就當子主機，下一輪 update() 開始找 Main。錯誤只顯示在旁邊。
@@ -61,17 +63,17 @@ local function setConfigure(server)
             currentConfigWindow = {}
             local gpu = graphics.context().gpu
             gpu.setActiveBuffer(page)
-            gpu.fill(1, y + 1, 200, 12, " ")
+            gpu.fill(1, oy + 1, 200, 12, " ")
             configure(x, y, page)
             if not ok then
                 gpu.setActiveBuffer(page)
-                graphics.text(3, 2 * (y + 1) - 1, gui.truncate("切換失敗：" .. tostring(err), 70), 0xFF0000)
+                graphics.text(3, 2 * (oy + 1) - 1, gui.truncate("切換失敗：" .. tostring(err), 70), 0xFF0000)
                 gpu.setActiveBuffer(0)
             end
             renderer.update()
         end
         local declared = server.serverData.isMain == true
-        table.insert(currentConfigWindow, gui.smallButton(x + 2, y + 1,
+        table.insert(currentConfigWindow, gui.smallButton(x + 2, oy + 1,
             (declared and "[✓]" or "[ ]") .. " 宣告自己是 Main", toggleMain, nil, nil,
             declared and gui.primaryColor() or 0xFFFFFF, true))
 
@@ -81,7 +83,7 @@ local function setConfigure(server)
             }
             gui.multiAttributeList(
                 x + 3,
-                y + 7,
+                oy + 7,
                 page,
                 currentConfigWindow,
                 attributeChangeList,
@@ -99,11 +101,11 @@ local function setConfigure(server)
             elseif status.mode == "relay" then
                 text, color = "上層：經由 " .. tostring(status.parent) .. "（到 Main " .. tostring(status.depth) .. " 跳）", nil
             end
-            graphics.text(3, 2 * (y + 10) - 1, gui.truncate(text, 70), color)
+            graphics.text(3, 2 * (oy + 10) - 1, gui.truncate(text, 70), color)
 
             --搜尋 Main：按下後廣播尋找，結果在 networkResponseTime 秒後畫在按鈕右邊（讀取都包 pcall）。
             --按鈕是螢幕座標（x + 2），文字畫在設定頁緩衝區（第 c 欄 = 螢幕 x + c - 1），所以結果在第 15 欄。
-            local row = y + 11
+            local row = oy + 11
             local function showResult(message, resultColor)
                 pcall(function()
                     local gpu = graphics.context().gpu
@@ -138,8 +140,8 @@ local function setConfigure(server)
                             end
                             local gpu = graphics.context().gpu
                             gpu.setActiveBuffer(page)
-                            gpu.fill(3, y + 10, 80, 1, " ")
-                            graphics.text(3, 2 * (y + 10) - 1, gui.truncate(line, 70), lineColor)
+                            gpu.fill(3, oy + 10, 80, 1, " ")
+                            graphics.text(3, 2 * (oy + 10) - 1, gui.truncate(line, 70), lineColor)
                             gpu.setActiveBuffer(0)
                             renderer.update()
                         end)
@@ -157,7 +159,7 @@ local function setConfigure(server)
 
         --Overview of the computers reporting to this main server, by source name.
         if server.serverData.isMain and server.getSources then
-            local top = y + 10
+            local top = oy + 10
             graphics.text(3, 2 * top - 1, "回報來源", gui.primaryColor())
             local function refresh()
                 renderer.removeObject(currentConfigWindow)
