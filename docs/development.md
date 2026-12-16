@@ -302,6 +302,7 @@ tag 從 GitHub 的 releases API 查（未登入每小時 60 次，以 IP 計）�
 
 ## 物品中文名稱（`data/item-names.txt`）
 
+- 發佈：不放進 `NIDAS.tar`（`tar-exclude.txt` 排除），`CI-master` 另外把它附在 Release（`item-names.txt`）；`setup.lua` 開始時先刪掉舊的、換上新版並刪掉舊版之後，硬碟剩 900 KB 以上才下載，失敗或不夠就略過（照舊顯示英文）。放在 tar 裡時安裝包 1.5 MB，安裝時舊版＋tar＋解開的新版同時佔空間，2 MB 硬碟會出現 `not enough space`（dev-1.78）。
 - 自動補貨的樣板清單、補貨編輯、其他主機的清單顯示中文名稱，搜尋中英文都可以；對不到的保留英文。執行時由 `lib/utils/itemNames.lua` 只查需要的名稱（檔案約 850 KB，整份讀進記憶體放不下），在模組 `update` 裡每次讀 300 行。
 - 檔案分三段：`@prefixes` GT 前綴樣式（`%s Ingot`）、`@materials` GT 材料、`@names` 逐項物品名稱。GT 材料物品用前綴＋材料組出來；材料的英文名稱和物品上的寫法不同時（例如 `Raw Silicon`）就對不到。
 - 重新產生（GTNH 更新後）：

@@ -176,6 +176,11 @@ else
     -- 查不到 tag（例如 API 次數用完）時，正式版退回 releases/latest（dev- 不會被標成 latest）
     NIDAS = latestDownload
 end
+-- 物品中文名稱對照（約 850 KB）不放進 NIDAS.tar，是 Release 的另一個附件：換上新版、刪掉舊版之後才下載，
+-- 硬碟不夠就略過（畫面照舊顯示英文）。安裝時舊版、NIDAS.tar、解開的新版同時佔空間，放在 tar 裡會裝不下。
+local itemNamesUrl = installTag ~= nil and (downloadBase .. installTag .. "/item-names.txt")
+    or ("https://github.com/" .. repo .. "/releases/latest/download/item-names.txt")
+local itemNamesBytes = 900 * 1024
 
 local workDir = "/home/NIDAS/"
 local newDir = "/home/NIDAS_new/" -- 新版先解在這裡，確認完整才換上
@@ -246,6 +251,8 @@ local successful, failReason =
             fail("下載 tar 程式失敗（/bin/tar.lua），請確認網路卡與網路連線")
         end
 
+        -- 舊的中文名稱對照先刪掉騰出空間（裝好後重新下載）
+        filesystem.remove(workDir .. "data/item-names.txt")
         -- 清掉上次失敗留下的暫存
         shell.setWorkingDirectory("/home")
         filesystem.remove(newDir)
@@ -333,6 +340,34 @@ local successful, failReason =
         end
 
         filesystem.remove(oldDir)
+
+        -- 物品中文名稱：空間夠才下載，失敗不影響更新
+        local namesNote = nil
+        local okNames, namesError = pcall(function()
+            local disk = filesystem.get(workDir)
+            local free = disk and (disk.spaceTotal() - disk.spaceUsed()) or 0
+            if free < itemNamesBytes + 64 * 1024 then
+                namesNote = "硬碟空間不夠，略過中文名稱（約 900 KB）"
+                return
+            end
+            filesystem.makeDirectory(workDir .. "data")
+            shell.setWorkingDirectory(workDir .. "data")
+            showLine(0, "下載中文名稱 . . .")
+            shell.execute("wget -fq " .. itemNamesUrl .. " item-names.txt")
+            if not nonEmptyFile(workDir .. "data/item-names.txt") then
+                filesystem.remove(workDir .. "data/item-names.txt")
+                namesNote = "下載中文名稱失敗，物品照舊顯示英文"
+            end
+        end)
+        if not okNames then
+            filesystem.remove(workDir .. "data/item-names.txt")
+            namesNote = "中文名稱：" .. tostring(namesError)
+        end
+        shell.setWorkingDirectory("/home")
+        if namesNote then
+            showDetail(4, namesNote)
+            os.sleep(3)
+        end
 
         showLine(0, "更新完成")
         gpu.setForeground(colorB)

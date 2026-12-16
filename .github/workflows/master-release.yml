@@ -45,5 +45,8 @@ jobs:
           # dev- 開頭的 tag 發成預先發行版、不標成 latest：正式版使用者（setup、releases/latest）不會裝到
           prerelease: ${{ startsWith(github.ref_name, 'dev-') }}
           make_latest: ${{ startsWith(github.ref_name, 'dev-') && 'false' || 'true' }}
-          files: NIDAS.tar
+          # 物品中文名稱對照另外附上（setup.lua 裝好後空間夠才下載），不放進 NIDAS.tar
+          files: |
+            NIDAS.tar
+            data/item-names.txt
           overwrite_files: true
