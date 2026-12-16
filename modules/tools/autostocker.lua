@@ -19,6 +19,10 @@ local windowRefresh = nil
 local currentConfigWindow = {}
 local failures = {}
 local searchKey = {keyword = ""}
+-- inView：是否正在顯示補貨編輯畫面；initialized：編輯畫面的樣板清單是否已讀好（自動補貨本身不需要它）。
+-- 兩者都是這個模組自己的 local，不和流體選擇共用。
+local inView = false
+local initialized = false
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
 -- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
 local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
@@ -138,7 +142,7 @@ local function changeActivePattern(patternName)
     activePattern = patternName
 end
 
-function filterByLabel(data, keyword)
+local function filterByLabel(data, keyword)
     local filtered = {}
     for key, value in pairs(data) do
         if string.find(string.lower(key), string.lower(keyword)) ~= nil then
@@ -244,8 +248,6 @@ local function craftableStack(craftable)
 end
 
 -- craftablesList：補貨編輯畫面要列的樣板，"名稱|damage" -> true
--- initialized：編輯畫面的樣板清單是否已讀好（自動補貨本身不需要它）
-initialized = false
 local patternCachePath = "/home/NIDAS/settings/autostockerPatterns"
 
 local function savePatternCache()
@@ -411,7 +413,6 @@ local function resolvePattern(key)
     return nil
 end
 
-inView = false
 local function returnToMenu()
     inView = false
     renderer.switchWindow("main")

@@ -19,6 +19,10 @@ local configurationData = {}
 local searchKey = {keyword = ""}
 local selectedGlasses = nil
 local updateFlag = false
+--inView: the fluid screen is shown; initialized: fluids were read from the ME network.
+--Both are local to this module (they used to be globals shared with the autostocker).
+local inView = false
+local initialized = false
 
 local function save()
     local file = io.open("/home/NIDAS/settings/userFluids", "w")
@@ -175,7 +179,7 @@ local function addFluidToGlasses(fluid)
     refresh()
 end
 
-function filterByLabel(data, keyword)
+local function filterByLabel(data, keyword)
     local filtered = {}
     for key, value in pairs(data) do
         if string.find(string.lower(key), string.lower(keyword)) ~= nil then
@@ -293,13 +297,13 @@ local function discoverFluids(amount)
         end
     end
     renderer.removeObject(frame)
+    initialized = true
     context.gpu.fill(1, 1, context.width, context.height-2, " ")
     displayPatterns()
 
     renderer.update()
 end
 
-inView = false
 local function returnToMenu()
     inView = false
     renderer.switchWindow("main")
