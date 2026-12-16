@@ -144,6 +144,8 @@ local detail = {
     entry = nil,         --catalog entry, or the settings pseudo entry
     tab = "info",        --"info", "config" or "sources"
     pages = {},          --frame, tabs, content and the pages a module's configure() returned
+    scroll = 0,          --settings tab: rows scrolled down
+    maxScroll = 0,       --settings tab: measured on the unscrolled page
     content = nil,
     signature = nil,
     notice = nil,        --one-off hint on the 說明 tab, e.g. why 開始監控 did nothing
@@ -154,6 +156,7 @@ local menu = {}
 local settingsEntry = {name = "Daedalus 設定", settings = true}
 
 local selectModule = nil --defined below (used by the list rows)
+local buildSettingsContent, scrollSettings = nil, nil --settings tab with scrolling, defined above selectModule
 local refreshMenu = nil
 
 --Shows text on entry's 說明 tab until another module is opened.
@@ -336,8 +339,9 @@ end
 --front only) starts it again. As a fallback the timer stops itself when the menu is not in front or the
 --main loop has not run for 3 seconds (program stopped by an error).
 local breathSeconds = 0.25
---Corner logo layout (see buildCornerLogo): text lines on the left, then the maze.
-local cornerTextWidth = 22 --width of the credit line
+--Corner layout (see buildCornerLogo): the project name in big pixel letters with the credit under it on
+--the left, then the maze.
+local cornerTextWidth = logo.lettersWidth
 local cornerWidth = cornerTextWidth + 2 + logo.mazeWidth
 local logoPage = nil          --corner logo object, nil when it does not fit
 local logoX, logoY = nil, nil --screen cell of the maze's top-left cell
@@ -502,9 +506,10 @@ local function buildList(context)
     context.gpu.setActiveBuffer(0)
 end
 
---Logo and project title in the bottom-right corner, small: the two text lines (DAEDALUS, credit),
---left-aligned, then the maze (13 x 6) on the right, on the 6 rows above the bottom bar; the right panel
---is 6 rows shorter for it. Too small a screen (e.g. 80x20) gets only the word DAEDALUS there.
+--Project name and logo in the bottom-right corner, on the 6 rows above the bottom bar (the right panel is
+--6 rows shorter for it). The name is the main thing: DAEDALUS in the logo's 4x7 pixel letters (39 x 4,
+--brass) with the credit in grey under it, bottom-aligned with the maze (13 x 6) on its right. Too small a
+--screen (e.g. 80x20) gets only the word DAEDALUS there, no maze.
 
 local function cornerLogoFits(context)
     return context.width >= listWidth + 1 + cornerWidth + 40 and context.height >= 30
@@ -519,10 +524,9 @@ local function buildCornerLogo(context)
         logoX, logoY = x + cornerTextWidth + 2, y
         gpu.setActiveBuffer(logoPage)
         logo.drawMaze(gpu, cornerTextWidth + 3, 1)
-        gpu.setForeground(logo.colors.brass)
-        gpu.set(1, 3, "DAEDALUS")
+        logo.drawLetters(gpu, 1, logo.mazeHeight - logo.lettersHeight)
         gpu.setForeground(logo.colors.credit)
-        gpu.set(1, 4, logo.credit)
+        gpu.set(1, logo.mazeHeight, logo.credit)
     else
         local word = "DAEDALUS"
         local page = renderer.createObject(context.width - #word, context.height - 1, #word, 1)
@@ -675,15 +679,139 @@ local function hasSourcesTab(entry)
 end
 
 --Shows entry (catalog entry or settingsEntry) in the detail panel, on tab "info", "config" or "sources".
+--------------------------------------------------------------------------------------------------
+--Settings tab with scrolling
+--------------------------------------------------------------------------------------------------
+
+--Module settings pages (configure(x, y, gui, graphics, renderer, page)) mix buffer rows and screen rows
+--(written for a panel at row 1), so the content buffer's rows equal screen rows and only the rows inside
+--the panel are shown (renderer.setSourceOffset). They get y+1 as their top: their first line lands at
+--y+2 or below, and their 儲存設定 button (placed at y + buffer height - 4) just above the frame bottom.
+--
+--Scrolling by s rows builds the page again with its top s rows higher and the buffer s rows taller: every
+--button, input box and the row a click opens land on their real screen rows, and 儲存設定 stays where it
+--is. Objects outside the visible rows (between the tabs and 儲存設定) are removed before anything is drawn.
+--How far a page can scroll is measured on the unscrolled page: some pages size their own lists from the
+--buffer height, and those lists fit the panel only there.
+local scrollStep = 3
+
+local function buildScrollBar(x, top, bottom)
+    local rows = bottom - top + 1
+    if detail.maxScroll <= 0 or rows < 3 then return end
+    local bar = renderer.createObject(x, top, 1, rows, true)
+    local gpu = graphics.context().gpu
+    gpu.setActiveBuffer(bar)
+    bufferText(1, 1, "▲", gui.primaryColor())
+    bufferText(1, rows, "▼", gui.primaryColor())
+    local track = rows - 2
+    if track > 0 then
+        local thumbSize = math.max(1, math.floor(track * rows / (rows + detail.maxScroll)))
+        local thumbTop = math.floor((track - thumbSize) * detail.scroll / detail.maxScroll + 0.5)
+        for i = 1, track do
+            local inThumb = i > thumbTop and i <= thumbTop + thumbSize
+            bufferText(1, i + 1, inThumb and "█" or "│", inThumb and gui.accentColor() or gui.borderColor())
+        end
+    end
+    gpu.setActiveBuffer(0)
+    local function onClick()
+        local row = renderer.getY() - top + 1
+        local target
+        if row <= 1 then
+            target = detail.scroll - scrollStep
+        elseif row >= rows then
+            target = detail.scroll + scrollStep
+        else
+            target = math.floor(detail.maxScroll * (row - 2) / math.max(1, track - 1) + 0.5)
+        end
+        scrollSettings(target - detail.scroll)
+    end
+    renderer.setClickable(bar, onClick, {}, {x, top}, {x + 1, bottom + 1})
+    table.insert(detail.pages, bar)
+end
+
+buildSettingsContent = function(data, contentX, y, contentWidth, height)
+    local gpu = graphics.context().gpu
+    local scroll = detail.scroll
+    local configureY = y + 1 - scroll
+    local baseHeight = y + height - 4
+    local bufferHeight = baseHeight + scroll
+    local visibleTop = y + 2
+    local saveTop = y + 1 + baseHeight - 4 --where the module puts its 儲存設定 button (3 rows)
+    local visibleBottom = saveTop - 1
+    detail.content = renderer.createObject(contentX, visibleTop, contentWidth, bufferHeight)
+    renderer.setSourceOffset(detail.content, 1, visibleTop, contentWidth, visibleBottom - visibleTop + 1)
+    table.insert(detail.pages, detail.content)
+    if data == nil or data.configure == nil then
+        gpu.setActiveBuffer(detail.content)
+        bufferText(2, y + 3, "這個模組沒有設定。", gui.borderColor())
+        gpu.setActiveBuffer(0)
+        renderer.update()
+        return
+    end
+    local before = renderer.objectCount()
+    renderer.hold(true)
+    gpu.setActiveBuffer(detail.content)
+    local ok, result = pcall(data.configure, contentX, configureY, gui, graphics, renderer, detail.content)
+    renderer.hold(false)
+    gpu.setActiveBuffer(0)
+    --Keep the objects inside the visible rows and the 儲存設定 button; measure the page when unscrolled.
+    local created = renderer.objectsFrom(before + 1)
+    local outside, lowest = {}, visibleBottom
+    for _, o in ipairs(created) do
+        local bottom = o.y + o.height - 1
+        local isSave = o.y == saveTop and o.height == 3
+        if not isSave then
+            if bottom > lowest then lowest = bottom end
+            if o.y < visibleTop or bottom > visibleBottom then table.insert(outside, o.page) end
+        end
+    end
+    if scroll == 0 then detail.maxScroll = lowest - visibleBottom end
+    if #outside > 0 then renderer.removeObject(outside) end
+    local removed = {}
+    for _, page in ipairs(outside) do removed[page] = true end
+    for _, o in ipairs(created) do
+        if not removed[o.page] then table.insert(detail.pages, o.page) end
+    end
+    if not ok then
+        gpu.setActiveBuffer(detail.content)
+        bufferText(2, y + 3, "設定頁發生錯誤：", colors.red)
+        for i, line in ipairs(gui.wrapText(tostring(result), contentWidth - 4)) do
+            bufferText(2, y + 3 + i, line, colors.red)
+        end
+        gpu.setActiveBuffer(0)
+    end
+    buildScrollBar(contentX + contentWidth, visibleTop, visibleBottom)
+    renderer.update()
+end
+
+--Scrolls the open settings tab by delta rows (clamped) and builds it again.
+scrollSettings = function(delta)
+    if detail.entry == nil or detail.tab ~= "config" then return end
+    local target = math.max(0, math.min(detail.maxScroll, detail.scroll + delta))
+    if target == detail.scroll then return end
+    detail.scroll = target
+    selectModule(detail.entry, detail.tab)
+end
+
+--Mouse wheel over the detail panel (direction > 0 is up)
+local function onScroll(_, _, x, y, direction)
+    if detail.tab ~= "config" or detail.maxScroll <= 0 then return end
+    if monitoring or renderer.focused() or renderer.activeWindow() ~= "main" then return end
+    local px, py, pw, ph = panelBox(graphics.context())
+    if x < px or x >= px + pw or y < py or y >= py + ph then return end
+    scrollSettings(-direction * scrollStep)
+end
+
 selectModule = function(entry, tab)
     local context = graphics.context()
     --A notice belongs to the module it was shown on; it goes away when another module is opened.
     if detail.notice and detail.noticeFor ~= entry then detail.notice = nil end
-    local previous = detail.entry
+    local previous, previousTab = detail.entry, detail.tab
     detail.entry = entry
     detail.tab = tab or "info"
     if entry.settings then detail.tab = "config" end
     if detail.tab == "sources" and not hasSourcesTab(entry) then detail.tab = "info" end
+    if previous ~= entry or previousTab ~= detail.tab then detail.scroll, detail.maxScroll = 0, 0 end
     clearDetail()
     local x, y, width, height = panelBox(context)
     --Frame with the title on its top border
@@ -735,33 +863,7 @@ selectModule = function(entry, tab)
             local ok, functions = pcall(require, entry.module)
             if ok and type(functions) == "table" then data = functions end
         end
-        --Module settings pages mix buffer rows and screen rows (written for a panel at row 1), so the
-        --buffer's rows equal screen rows and only rows y+2.. are shown. They are given y+1 as their top:
-        --their first line lands at y+2 or below, and their 儲存設定 button just above the frame bottom.
-        local bufferHeight = y + height - 4
-        detail.content = renderer.createObject(contentX, y + 2, contentWidth, bufferHeight)
-        renderer.setSourceOffset(detail.content, 1, y + 2, contentWidth, bufferHeight - (y + 2) + 1)
-        table.insert(detail.pages, detail.content)
-        if data == nil or data.configure == nil then
-            context.gpu.setActiveBuffer(detail.content)
-            bufferText(2, y + 3, "這個模組沒有設定。", gui.borderColor())
-            context.gpu.setActiveBuffer(0)
-            renderer.update()
-        else
-            context.gpu.setActiveBuffer(detail.content)
-            local ok, result = pcall(data.configure, contentX, y + 1, gui, graphics, renderer, detail.content)
-            if ok and type(result) == "table" then
-                for _, page in ipairs(result) do table.insert(detail.pages, page) end
-            elseif not ok then
-                context.gpu.setActiveBuffer(detail.content)
-                bufferText(2, y + 3, "設定頁發生錯誤：", colors.red)
-                for i, line in ipairs(gui.wrapText(tostring(result), contentWidth - 4)) do
-                    bufferText(2, y + 3 + i, line, colors.red)
-                end
-            end
-            context.gpu.setActiveBuffer(0)
-            renderer.update()
-        end
+        buildSettingsContent(data, contentX, y, contentWidth, height)
     else
         detail.content = renderer.createObject(contentX, y + 2, contentWidth, height - 3)
         table.insert(detail.pages, detail.content)
@@ -1098,9 +1200,15 @@ local function start()
         boot.step()
     end
     buildMenu()
+    event.listen("scroll", onScroll)
     while not interrupted do
-        main()
+        local ok, message = pcall(main)
+        if not ok then
+            event.ignore("scroll", onScroll)
+            error(message, 0)
+        end
     end
+    event.ignore("scroll", onScroll)
 end
 
 return start

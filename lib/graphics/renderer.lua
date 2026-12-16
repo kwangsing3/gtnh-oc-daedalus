@@ -140,6 +140,20 @@ function renderer.setSourceOffset(object, sourceX, sourceY, width, height)
     return false
 end
 
+--Objects created from now on: objectCount() before, objectsFrom(count + 1) after. The menu's scrolling
+--settings panel uses them to find every object a settings page made (position and size are read only).
+function renderer.objectCount() return #objects end
+function renderer.objectsFrom(index)
+    local list = {}
+    for i = index, #objects do table.insert(list, objects[i]) end
+    return list
+end
+
+--While held, update() draws nothing (the menu builds a scrolled settings page, then removes the parts
+--outside the panel before anything reaches the screen).
+local held = false
+function renderer.hold(value) held = value and true or false end
+
 function renderer.getScreenCoordinates(bufferX, bufferY)
     local currentObject = nil
     local currentPage = graphics.context().gpu.getActiveBuffer()
@@ -202,6 +216,7 @@ end
 --This will render all objects at their x and y locations. Rendering is first-in-first-rendered, so to overlay things on top of other objects, you need to create the underlying object first.
 --Passing a list of pages only updates those pages.
 function renderer.update(pages)
+    if held then return end
     local gpu = graphics.context().gpu
     gpu.bind(primaryScreen, false)
     gpu.setResolution(graphics.context().width, graphics.context().height)
