@@ -299,3 +299,12 @@ tag 從 GitHub 的 releases API 查（未登入每小時 60 次，以 IP 計）�
 5. **commit。** 使用 Conventional Commits（`feat:`、`fix:`、`docs:` 等），訊息用繁體中文。
 6. **push。** 推到 GitHub，不要 force push 已推送的歷史。
 7. **發佈。** 在 `master` 上調高 `nidas_version.lua` 並推上去，再推 tag 產生 Release（見「發佈的觸發方式」）。
+
+## 物品中文名稱（`data/item-names.txt`）
+
+- 自動補貨的樣板清單、補貨編輯、其他主機的清單顯示中文名稱，搜尋中英文都可以；對不到的保留英文。執行時由 `lib/utils/itemNames.lua` 只查需要的名稱（檔案約 850 KB，整份讀進記憶體放不下），在模組 `update` 裡每次讀 300 行。
+- 檔案分三段：`@prefixes` GT 前綴樣式（`%s Ingot`）、`@materials` GT 材料、`@names` 逐項物品名稱。GT 材料物品用前綴＋材料組出來；材料的英文名稱和物品上的寫法不同時（例如 `Raw Silicon`）就對不到。
+- 重新產生（GTNH 更新後）：
+  1. 從 GTNewHorizons/GTNH-Translations 下載 `zh_CN/` 與 `daily-history/` 底下的語言檔（`*.lang`，略過 `betterquesting` 任務書），各放一個新目錄，每個目錄寫 `map.tsv`（每行：本機檔名<TAB>原始路徑）。
+  2. `python -I docs/item-names.py <zh 目錄> <en 目錄> data/item-names.txt`
+- 簡轉繁用 `docs/item-names.py` 裡的字表（`PAIRS`）與詞表（`PHRASES`，一對多的字照詞改，例如「复合」→「複合」「恢复」→「恢復」），不用外部套件（使用者決定）；「硅」維持原字。看到轉錯的字就改這兩個表再重新產生。

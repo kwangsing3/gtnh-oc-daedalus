@@ -200,11 +200,24 @@ function gui.textInput(x, y, maxWidth, startValue)
     end
     local focusListener = event.listen("touch", checkExit)
     while value ~= 13 and value ~= -1 and value ~= 9 do
-        local _, _, key, _, _ = event.pull(0.05, "key_down")
+        --key_down 的字元碼可以是中文（Unicode）；貼上（clipboard，例如中文名稱）整段加進去。
+        local signal, _, key = event.pull(0.05)
+        if signal == "clipboard" and type(key) == "string" then
+            for _, char in ipairs((function()
+                local chars = {}
+                for i = 1, uc.len(key) do chars[#chars + 1] = uc.sub(key, i, i) end
+                return chars
+            end)()) do
+                if char:byte() >= 32 and textWidth(returnString .. char) <= maxWidth then returnString = returnString .. char end
+            end
+            key = 0
+        elseif signal ~= "key_down" then
+            key = nil
+        end
         if key ~= nil then
             value = key
             if textWidth(returnString) < maxWidth then
-                if key >= 32 and key <= 126 then
+                if key >= 32 and key ~= 127 and textWidth(returnString .. uc.char(key)) <= maxWidth then
                     returnString = returnString..uc.char(key)
                 end
             end

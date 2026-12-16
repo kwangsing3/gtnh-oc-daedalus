@@ -111,6 +111,33 @@ local function getName(pattern)
     return string.gmatch(pattern, "[^%|]+")()
 end
 
+--中文名稱（lib/utils/itemNames.lua，對不到時是英文）：樣板清單、補貨編輯、其他主機的清單顯示用。
+local itemNames = require("lib.utils.itemNames")
+local function displayName(pattern)
+    local label = getName(pattern)
+    return label and itemNames.display(label) or nil
+end
+local namesWantedCount = -1
+local namesCheckedAt = -math.huge
+local function wantNames()
+    if computer.uptime() - namesCheckedAt < 10 then return end
+    namesCheckedAt = computer.uptime()
+    local count = 0
+    for _ in pairs(craftablesList) do count = count + 1 end
+    if count == namesWantedCount then return end
+    namesWantedCount = count
+    local labels = {}
+    for key in pairs(craftablesList) do
+        local label = getName(key)
+        if label then labels[label] = true end
+    end
+    for key in pairs(stockingLevels) do
+        local label = getName(key)
+        if label then labels[label] = true end
+    end
+    itemNames.want(labels)
+end
+
 local editorPage = nil
 local saveButton = nil
 local numberInput = {}
@@ -126,7 +153,7 @@ local function stockingEditor()
         context.gpu.setActiveBuffer(editorPage)
         graphics.rectangle(2, 5, context.width - width - 4 - x, 6, colors.black) --Clear the background
         graphics.text(4, 5, "樣板：", gui.accentColor())
-        graphics.text(13, 5, getName(activePattern) or "錯誤", 0xFFFFFF)
+        graphics.text(13, 5, gui.truncate(displayName(activePattern) or "錯誤", context.width - width - 18 - x), 0xFFFFFF)
         graphics.text(4, 7, "補貨至：", gui.accentColor())
         context.gpu.setActiveBuffer(0)
         local buttonWidth = 13
@@ -147,7 +174,8 @@ end
 local function filterByLabel(data, keyword)
     local filtered = {}
     for key, value in pairs(data) do
-        if string.find(string.lower(key), string.lower(keyword)) ~= nil then
+        --英文（不分大小寫）或中文名稱含有關鍵字都算
+        if itemNames.matches(getName(key) or key, keyword) then
             filtered[key] = value
         end
     end
@@ -173,7 +201,7 @@ local function displayPatterns(filterString)
         local buttons = {}
         local i = 1
         for uniqueID, _ in pairs(patterns) do
-            local label = getName(uniqueID)
+            local label = displayName(uniqueID)
             local onActivation = {
                 {
                     displayName = "編輯補貨數量",
@@ -646,13 +674,13 @@ local function configureRemote(x, y, page, bottom, refresh)
         local stored = item.s and tostring(math.floor(item.s)) or "?"
         local low = item.s and item.t and item.s < item.t
         gpu.setActiveBuffer(page)
-        graphics.text(3, 2*row-1, gui.truncate(tostring(item.n or entry.label), 30), item.c and gui.accentColor() or 0xFFFFFF)
+        graphics.text(3, 2*row-1, gui.truncate(itemNames.display(tostring(item.n or entry.label)), 30), item.c and gui.accentColor() or 0xFFFFFF)
         graphics.text(34, 2*row-1, stored .. " / ", low and colors.red or gui.borderColor())
         table.insert(currentConfigWindow, gui.smallButton(x + 34 + gui.textWidth(stored .. " / "), row, tostring(math.floor(item.t or 0)), function()
             local value = gui.numberInput(x + 35 + gui.textWidth(stored .. " / "), row, 12, item.t or 0, true, "", 0)
             if value ~= nil and value ~= (item.t or 0) then
                 local ok, reason = sendRemote(selected.name, {label = entry.label, target = value})
-                remoteNotice = ok and ("已送出：" .. tostring(item.n) .. " 目標 " .. tostring(value) .. "（0 = 不補）") or ("送出失敗：" .. tostring(reason))
+                remoteNotice = ok and ("已送出：" .. itemNames.display(tostring(item.n)) .. " 目標 " .. tostring(value) .. "（0 = 不補）") or ("送出失敗：" .. tostring(reason))
             end
             refresh()
         end))
@@ -706,7 +734,7 @@ local function registerRemoteHandler()
             local target = math.max(0, math.floor(tonumber(change.target)))
             stockingLevels[change.label] = target > 0 and target or nil
             settings.save("stockingLevels", stockingLevels)
-            printLog("Main 改了目標量：" .. getName(change.label) .. " → " .. target, gui.accentColor())
+            printLog("Main 改了目標量：" .. tostring(displayName(change.label)) .. " → " .. target, gui.accentColor())
         end
         if change.enabled ~= nil then
             config.enabled = change.enabled and true or false
@@ -732,6 +760,7 @@ autostocker.getStatus = crafting.getStatus
 autostocker.stop = crafting.stop
 
 local lastKeyword = searchKey.keyword
+local namesReading = false
 function autostocker.update(data)
     if inView and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
@@ -746,6 +775,16 @@ function autostocker.update(data)
     crafting.update()
     stockingEditor()
     autoSave()
+    --中文名稱：樣板清單有變就登記要查的名稱，背景每次讀幾百行；讀完一輪、畫面開著時刷新一次
+    pcall(wantNames)
+    local okNames, reading = pcall(itemNames.step)
+    if okNames then
+        if reading then namesReading = true
+        elseif namesReading then
+            namesReading = false
+            if inView and initialized and windowRefresh then pcall(windowRefresh, searchKey.keyword) end
+        end
+    end
 end
 
 loadConfig()
