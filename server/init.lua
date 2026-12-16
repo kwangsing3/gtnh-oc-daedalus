@@ -94,6 +94,26 @@ function server.configure(x, y, _, _, _, page)
     return configure(x, y, page)
 end
 
+--電力緩衝（LSC、電池箱）：設定只有一份（serverData.powerAddress），區網連線與電力控制的設定頁都改這裡。
+function server.getPowerAddress() return namespace.serverData.powerAddress end
+function server.setPowerAddress(address)
+    namespace.serverData.powerAddress = (address ~= nil and address ~= "None") and address or nil
+    namespace.save()
+end
+--適配器上的 GT 元件（gt_machine、gt_batterybuffer）：{address, name}，name 是主伺服器設定的機器名稱（沒有時 nil）。
+function server.powerCandidates()
+    local list = {}
+    for address, kind in component.list() do
+        if kind == "gt_machine" or kind == "gt_batterybuffer" then
+            local machine = namespace.statuses.multiblocks[address] or namespace.knownMachines[address]
+            table.insert(list, {address = address, name = machine and machine.name or nil})
+        end
+    end
+    table.sort(list, function(a, b) return (a.name or a.address) < (b.name or b.address) end)
+    return list
+end
+function server.powerReading() return namespace.statuses.power end
+
 server.getPowerHistory = require("server.usecases.get-power-history")(namespace)
 
 --Reporting computers seen by the main server, for the overview (and tablets later).

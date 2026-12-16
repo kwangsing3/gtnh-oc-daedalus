@@ -81,6 +81,59 @@ function powerControl.configure(x, y, gui, graphics, renderer, page)
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, powerControlData, nil, nil)
 
+    --電力緩衝（藍波頓／電池箱）：和區網連線設定頁是同一個設定（server.setPowerAddress），選了立刻存檔。
+    local ok, message = pcall(function()
+        local row = y + 7
+        graphics.context().gpu.setActiveBuffer(page)
+        graphics.text(3, 2 * row - 1, "電力緩衝：")
+        local okRuntime, runtime = pcall(require, "core.runtime")
+        local record = okRuntime and runtime.get("server")
+        local server = record and type(record.func) == "table" and record.func or nil
+        if server == nil or server.setPowerAddress == nil then
+            graphics.text(15, 2 * row - 1, "要先啟用區網連線（電量由它讀）", 0xFF3333)
+            return
+        end
+        local current = server.getPowerAddress()
+        local currentName = "無"
+        local choices = {}
+        for _, candidate in ipairs(server.powerCandidates()) do
+            local label = candidate.name and (candidate.name .. "（" .. candidate.address:sub(1, 8) .. "）") or candidate.address
+            if candidate.address == current then currentName = label end
+            table.insert(choices, {displayName = label, value = function(address)
+                pcall(server.setPowerAddress, address)
+                renderer.removeObject(currentConfigWindow)
+                currentConfigWindow = {}
+                graphics.context().gpu.setActiveBuffer(page)
+                graphics.context().gpu.fill(1, y + 1, 200, 12, " ")
+                refresh(x, y, gui, graphics, renderer, page)
+            end, args = {candidate.address}})
+        end
+        table.insert(choices, {displayName = gui.displayValue("None"), value = function()
+            pcall(server.setPowerAddress, nil)
+            renderer.removeObject(currentConfigWindow)
+            currentConfigWindow = {}
+            graphics.context().gpu.setActiveBuffer(page)
+            graphics.context().gpu.fill(1, y + 1, 200, 12, " ")
+            refresh(x, y, gui, graphics, renderer, page)
+        end, args = {}})
+        if current ~= nil and currentName == "無" then currentName = current end
+        table.insert(currentConfigWindow, gui.smallButton(x+15, row, gui.truncate(currentName, 40), gui.selectionBox, {x+16, row, choices}))
+        local hint = "適配器貼在藍波頓控制器方塊上，用 OC 纜線接到這台；和區網連線設定頁是同一個設定"
+        if #choices == 1 then hint = "找不到 GT 機器：確認適配器貼在藍波頓控制器方塊上，並用 OC 纜線接到這台" end
+        graphics.context().gpu.setActiveBuffer(page)
+        graphics.text(3, 2 * (row + 1) - 1, gui.truncate(hint, 76), gui.borderColor())
+        local reading = server.powerReading()
+        if type(reading) == "table" and tonumber(reading.storedEU) and tonumber(reading.EUCapacity) and tonumber(reading.EUCapacity) > 0 then
+            graphics.text(3, 2 * (row + 2) - 1, string.format("目前電量：%.1f%%", tonumber(reading.storedEU) / tonumber(reading.EUCapacity) * 100), gui.primaryColor())
+        elseif current ~= nil then
+            graphics.text(3, 2 * (row + 2) - 1, "還沒讀到電量（區網連線每輪讀一次）", gui.borderColor())
+        end
+    end)
+    if not ok then
+        graphics.context().gpu.setActiveBuffer(page)
+        graphics.text(3, 2 * (y + 7) - 1, gui.truncate("電力緩衝設定讀取失敗：" .. tostring(message), 70), 0xFF3333)
+    end
+
     renderer.update()
     return currentConfigWindow
 end

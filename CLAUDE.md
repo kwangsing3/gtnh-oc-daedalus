@@ -82,6 +82,7 @@
 - `getSensorInformation()` 不是 direct 呼叫（每次 1 tick），一次讀取只呼叫一次。解析一律用 `lib/utils/sensor.lua` 依關鍵字找行，不用固定行號（2.9.2 格式已變、行數會隨狀態增減）：
   - 問題數：含 `Problems`／`问题` 的行；耗電：`Currently uses`／`大概功率`（只在 > 0 時出現）；效率：編碼字串 `GT5U.multiblock.scanner.efficiency\\數字`（只在 > 0 時出現）；LSC 維修：`maintenance_status.bad`／`.ok`；電池箱儲存／上限在第 2 行、用 `\\` 分隔。找不到一律當 0。
   - LSC 的儲存、容量、損耗、輸入、輸出、無線仍用行號（[2]、[5]、[7]、[8]、[9]、[23]），目前對得上；之後可改成關鍵字。
+- 電力緩衝（藍波頓／電池箱）的設定只有一份：`serverData.powerAddress`。區網連線設定頁和電力控制設定頁都能選，電力控制透過 `server.getPowerAddress`／`setPowerAddress`（立刻存檔）／`powerCandidates`（適配器上的 `gt_machine`、`gt_batterybuffer`）／`powerReading` 改同一個值；沒啟用區網連線時，電力控制只顯示提示。
 - HUD 電力顯示每副眼鏡設定 `powerSource`（`All`、`Cycle` 或來源名稱，存在 `settings/hudConfig`），速率與平均值依來源各自計算。
 
 ## 主選單（`configuration/menu.lua`）
