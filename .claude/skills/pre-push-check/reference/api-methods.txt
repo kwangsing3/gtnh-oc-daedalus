@@ -1,0 +1,249 @@
+# Method allowlist for check.lua: one name per line, "#" starts a comment.
+# A new x.method( / x:method( call must be listed here or be defined in the repo.
+# Add a name only with its source (in-game dump, OC/GT/Computronics source) noted in oc-gtnh-2.9.2.md.
+
+# ---- Lua 5.3 standard library ----
+# string
+byte
+char
+find
+format
+gmatch
+gsub
+len
+lower
+match
+rep
+reverse
+sub
+upper
+# table
+concat
+insert
+pack
+remove
+sort
+unpack
+# math
+abs
+atan
+atan2
+ceil
+exp
+floor
+fmod
+huge
+log
+max
+min
+random
+sqrt
+tointeger
+type
+# os / io / files
+clock
+date
+difftime
+exit
+getenv
+time
+close
+flush
+lines
+open
+popen
+read
+seek
+write
+# misc
+tostring
+tonumber
+searchpath
+yield
+resume
+create
+status
+wrap
+
+# ---- OpenOS 1.7.5 libraries ----
+# computer
+address
+beep
+energy
+freeMemory
+getBootAddress
+getDeviceInfo
+maxEnergy
+pullSignal
+pushSignal
+shutdown
+totalMemory
+uptime
+# component
+get
+invoke
+isAvailable
+list
+methods
+proxy
+# event
+cancel
+ignore
+listen
+onError
+pull
+pullFiltered
+push
+timer
+# os (OpenOS)
+setenv
+sleep
+# filesystem
+exists
+isDirectory
+lastModified
+makeDirectory
+mount
+rename
+resolve
+# shell
+execute
+setAlias
+setWorkingDirectory
+# serialization
+serialize
+unserialize
+# unicode
+wlen
+# internet
+request
+finishConnect
+
+# ---- OC gpu (tier 2/3; video RAM buffers since OC 1.7.5) ----
+allocateBuffer
+bind
+bitblt
+fill
+freeAllBuffers
+freeBuffer
+getActiveBuffer
+getBackground
+getBufferSize
+getDepth
+getForeground
+getResolution
+getScreen
+maxDepth
+maxResolution
+set
+setActiveBuffer
+setBackground
+setDepth
+setForeground
+setPaletteColor
+setResolution
+getPaletteColor
+
+# ---- OC modem ----
+broadcast
+isOpen
+isWireless
+maxPacketSize
+send
+setStrength
+setWakeMessage
+
+# ---- OC redstone ----
+getInput
+getOutput
+setOutput
+setWakeThreshold
+
+# ---- OC transposer ----
+getAllStacks
+getFluidInTank
+getInventoryName
+getInventorySize
+getSlotMaxStackSize
+getSlotStackSize
+getStackInSlot
+getTankCapacity
+getTankCount
+getTankLevel
+transferFluid
+transferItem
+
+# ---- OC navigation ----
+findWaypoints
+getFacing
+getPosition
+getRange
+
+# ---- GT5U gt_machine / gt_batterybuffer (OC driver in GT5U 5.09.54.277) ----
+getAverageElectricInput
+getAverageElectricOutput
+getBatteryCharge
+getCoordinates
+getEUCapacity
+getEUInputAverage
+getEUMaxStored
+getEUOutputAverage
+getEUStored
+getInputVoltage
+getMaxBatteryCharge
+getName
+getOutputAmperage
+getOutputVoltage
+getOwnerName
+getSensorInformation
+getStoredEU
+getWorkMaxProgress
+getWorkProgress
+hasWork
+isWorkAllowed
+setWorkAllowed
+# Computronics 1.9.13-GTNH
+isMachineActive
+
+# ---- AE2 me_controller (network methods; me_interface / fluid_interface have none) ----
+allItems
+getCpus
+getCraftables
+getEssentiaInNetwork
+getFluidsInNetwork
+getItemInNetwork
+getItemsInNetwork
+# Craftable / CraftingStatus / CPU entries
+finalOutput
+getItemStack
+getStack
+isCanceled
+isDone
+# me_interface only
+getInterfacePattern
+
+# ---- OpenGlasses (glasses component and widgets) ----
+addFloatingText
+addQuad
+addTextLabel
+addTriangle
+getBindPlayers
+getID
+getScale
+removeAll
+set3DPos
+setAlpha
+setColor
+setPosition
+setScale
+setText
+setVertex
+
+# ---- Robot / tablet ----
+getLabel
+
+# ---- Holograms and tape drive (music/, not checked in game) ----
+getSize
+getState
+play
+setTranslation
