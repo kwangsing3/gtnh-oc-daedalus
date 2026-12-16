@@ -186,6 +186,9 @@ function server.isMain()
     return namespace.serverData.isMain == true
 end
 namespace.getUplinkStatus = uplink.status
+--主伺服器設定頁的「搜尋 Main」按鈕
+namespace.searchMain = uplink.search
+namespace.searchMainStatus = uplink.searchStatus
 
 local savingInterval = 500
 local savingCounter = savingInterval

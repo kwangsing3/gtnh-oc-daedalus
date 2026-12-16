@@ -52,6 +52,9 @@ local function setUplink(server)
     local seen = {} -- relay id -> computer.uptime()
     local lastSeenCleanup = 0
     local connectListeners = {}
+    --手動「搜尋 Main」（主伺服器設定頁的按鈕）：{until} 進行中；結果 {text, ok, at}
+    local manual = nil
+    local manualResult = nil
 
     local function isMain()
         return server.serverData.isMain == true
@@ -163,6 +166,32 @@ local function setUplink(server)
         return false
     end
 
+    --手動搜尋 Main：廣播 uplink_probe，networkResponseTime 秒後在 uplink.update() 決定結果。
+    --回傳 true，或 false, 原因（本機是 Main、搜尋中）。
+    function uplink.search()
+        if isMain() then return false, "本機就是 Main" end
+        if manual ~= nil then return false, "搜尋中" end
+        local now = computer.uptime()
+        manual = {["until"] = now + constants.networkResponseTime}
+        manualResult = nil
+        offers = {}
+        probeUntil = manual["until"]
+        local ok, err = pcall(modems.broadcast, portNumber, "uplink_probe", hostname.get())
+        if not ok then
+            manual, offers = nil, nil
+            manualResult = {text = "廣播失敗：" .. tostring(err), ok = false, at = now}
+            return false, manualResult.text
+        end
+        return true
+    end
+
+    --手動搜尋的狀態：{searching = true} 或上次的結果 {text, ok, secondsAgo}，沒搜尋過為 nil。
+    function uplink.searchStatus()
+        if manual ~= nil then return {searching = true} end
+        if manualResult == nil then return nil end
+        return {text = manualResult.text, ok = manualResult.ok, secondsAgo = computer.uptime() - manualResult.at}
+    end
+
     function uplink.onConnect(listener)
         table.insert(connectListeners, listener)
     end
@@ -190,6 +219,35 @@ local function setUplink(server)
             lastSeenCleanup = now
         end
         if isMain() then return end
+        --手動搜尋結束：選回覆裡最好的（指定的上層，否則跳數最少）。還沒連上就接上它；已連上時只換到
+        --指定的上層或跳數更少的，否則維持原上層。
+        if manual ~= nil and now >= manual["until"] then
+            manual = nil
+            local list = offers or {}
+            offers = nil
+            local preferred = report.getPreferredParent()
+            local best = nil
+            for _, offer in ipairs(list) do
+                if preferred ~= nil and offer.name == preferred then best = offer break end
+                if best == nil or offer.depth < best.depth then best = offer end
+            end
+            if best == nil then
+                if state.mode == "searching" then
+                    nextProbe = now + constants.uplinkRetryInterval
+                    manualResult = {text = "找不到 Main（" .. #list .. " 個回應）", ok = false, at = now}
+                else
+                    manualResult = {text = "沒有收到回應，維持目前的上層 " .. tostring(state.parent and state.parent.name), ok = true, at = now}
+                end
+            elseif state.mode == "searching" or best.name == preferred
+                or (state.depth ~= nil and best.depth + 1 < state.depth) then
+                adopt(best)
+                manualResult = {text = "已加入：" .. (best.depth == 0 and "直接連上 Main " or "經由 ") .. tostring(best.name), ok = true, at = now}
+            else
+                manualResult = {text = "目前的上層 " .. tostring(state.parent and state.parent.name) .. " 已是最近的，維持不變", ok = true, at = now}
+            end
+            return
+        end
+        if manual ~= nil then return end
         if state.mode ~= "searching" and offers ~= nil and now >= probeUntil then
             offers = nil -- 等手動指定上層的這一輪結束了，沒有回覆就維持原上層
         end
@@ -235,7 +293,7 @@ local function setUplink(server)
         info.address = sender
         info.via = localAddress
         info.name = name
-        if state.mode == "searching" then
+        if state.mode == "searching" or manual ~= nil then
             table.insert(offers, info)
         elseif name == report.getPreferredParent() then
             offers = nil

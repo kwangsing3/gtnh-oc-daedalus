@@ -3,6 +3,7 @@
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
+local event = require("event")
 
 --
 
@@ -74,6 +75,59 @@ local function setConfigure(server)
                 text, color = "上層：經由 " .. tostring(status.parent) .. "（到主伺服器 " .. tostring(status.depth) .. " 跳）", nil
             end
             graphics.text(3, 2 * (y + 10) - 1, gui.truncate(text, 70), color)
+
+            --搜尋 Main：按下後廣播尋找，結果在 networkResponseTime 秒後畫在按鈕右邊（讀取都包 pcall）。
+            --按鈕是螢幕座標（x + 2），文字畫在設定頁緩衝區（第 c 欄 = 螢幕 x + c - 1），所以結果在第 15 欄。
+            local row = y + 11
+            local function showResult(message, resultColor)
+                pcall(function()
+                    local gpu = graphics.context().gpu
+                    gpu.setActiveBuffer(page)
+                    gpu.fill(15, row, 70, 1, " ")
+                    graphics.text(15, 2 * row - 1, gui.truncate(message, 66), resultColor)
+                    gpu.setActiveBuffer(0)
+                    renderer.update()
+                end)
+            end
+            local function search()
+                local ok, started, reason = pcall(server.searchMain)
+                if not ok or not started then
+                    showResult("無法搜尋：" .. tostring(ok and reason or started), 0xFF0000)
+                    return
+                end
+                showResult("搜尋中……", gui.accentColor())
+                event.timer(4, function()
+                    local okStatus, status = pcall(server.searchMainStatus)
+                    if not okStatus or type(status) ~= "table" or status.searching then
+                        showResult("搜尋逾時，稍後再試", 0xFF0000)
+                    else
+                        showResult(status.text, status.ok and gui.primaryColor() or 0xFF0000)
+                        --上層那一列也跟著更新
+                        pcall(function()
+                            local now = server.getUplinkStatus()
+                            local line, lineColor = "上層：尋找中", 0xFF0000
+                            if now.mode == "direct" then
+                                line, lineColor = "上層：直接連上主伺服器", nil
+                            elseif now.mode == "relay" then
+                                line, lineColor = "上層：經由 " .. tostring(now.parent) .. "（到主伺服器 " .. tostring(now.depth) .. " 跳）", nil
+                            end
+                            local gpu = graphics.context().gpu
+                            gpu.setActiveBuffer(page)
+                            gpu.fill(3, y + 10, 80, 1, " ")
+                            graphics.text(3, 2 * (y + 10) - 1, gui.truncate(line, 70), lineColor)
+                            gpu.setActiveBuffer(0)
+                            renderer.update()
+                        end)
+                    end
+                end, 1)
+            end
+            if server.searchMain then
+                table.insert(currentConfigWindow, gui.smallButton(x + 2, row, "搜尋 Main", search, nil, nil, gui.primaryColor()))
+                local okLast, last = pcall(server.searchMainStatus)
+                if okLast and type(last) == "table" and last.text then
+                    graphics.text(15, 2 * row - 1, gui.truncate(last.text, 66), last.ok and gui.borderColor() or 0xFF0000)
+                end
+            end
         end
 
         --Overview of the computers reporting to this main server, by source name.

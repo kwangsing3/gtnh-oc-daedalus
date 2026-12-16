@@ -73,6 +73,7 @@
   - 封包上限 8 個參數、8192 位元組：一律經 `lib/utils/modems.lua` 送，送前檢查，超過就不送並回傳 false（不要讓 pcall 默默吞掉）。大的表先用 `report.chunkTable()` 分段（機器狀態已分段）。
   - 網卡：`component.modem` 只是主要網卡，不一定是無線的。所有網卡都開 port、廣播時每張都送，回覆用收到訊息的那張（事件第 2 個參數），上層用聽到它回覆的那張。T1 無線網卡範圍只有 16 格。
   - 找上層：廣播 `uplink_probe`，Main 與已連上的子主機回 `uplink_offer`（depth、path、Main 開機編號）；設定頁「指定上層主機」（`enabledModules` 的 `uplinkParent`）有回應就用它，否則選 depth 最小的；path 含自己的不採用。
+  - 手動「搜尋 Main」（主伺服器設定頁的按鈕，只有非 Main 才有）：`uplink.search()` 廣播 `uplink_probe`，3 秒後在 `uplink.update()` 決定：還沒連上就接上最好的回覆（指定的上層，否則跳數最少）；已連上時只換到指定的上層或跳數更少的，否則維持；`uplink.searchStatus()` 給畫面顯示結果。主伺服器要在執行中（`update()` 有跑）才會完成。
   - 每 15 秒 `uplink_ping`，上層回 `uplink_pong` 或 `uplink_lost`；連續 2 次沒回就重新找。中間主機不拆內容，記住 id（120 秒）防重複，hops 到上限（8）丟掉。
 - 機器讀取分批：`server.update()` 每次讀 `machineReadsPerUpdate`（8）台、輪流讀；狀態帶 `active`（`isMachineActive()`，沒有時 `hasWork()`）與 `sampledAt`（`computer.uptime()`，載入存檔時清掉）。讀取包 `pcall`，失敗沿用上一次狀態，只有「沒有介面」的接線提示照舊中斷程式。
   - `isMachineActive()` 由 Computronics 提供；多方塊機器上 GT 在 MTEMultiBlockBase 設 `setActive(mMaxProgresstime > 0)`，等同 `hasWork()`。
