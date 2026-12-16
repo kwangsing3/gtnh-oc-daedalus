@@ -211,13 +211,28 @@ function logo.bootAnimation(gpu)
     local animation = {}
     local start = nil
     local nextFrame = 1
+    --Each step draws the frames that are due, but never catches up on a long gap: loading the modules
+    --blocks for seconds between steps, and drawing everything that fell due then would show the whole
+    --logo at once (no animation). After a gap the clock is moved so only the next frame is due.
+    --Draws always go to the screen (buffer 0): a module may have left another GPU buffer active.
+    local maxLag = 0.1
     function animation.step()
-        start = start or uptime()
-        local elapsed = uptime() - start
+        local now = uptime()
+        start = start or now
+        if nextFrame <= #frames and now - start - frames[nextFrame].t > maxLag then
+            start = now - frames[nextFrame].t
+        end
+        local elapsed = now - start
+        local previous = nil
+        if gpu.getActiveBuffer then
+            local ok, active = pcall(gpu.getActiveBuffer)
+            if ok and active ~= 0 then previous = active pcall(gpu.setActiveBuffer, 0) end
+        end
         while nextFrame <= #frames and frames[nextFrame].t <= elapsed do
             frames[nextFrame].draw()
             nextFrame = nextFrame + 1
         end
+        if previous then pcall(gpu.setActiveBuffer, previous) end
     end
     function animation.done()
         return nextFrame > #frames

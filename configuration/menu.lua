@@ -204,10 +204,28 @@ end
 local availableTag = nil
 
 --Tag of this installation: written by setup.lua; older installs fall back to "v" .. nidas_version.
+--The record can be stale: v1.66's setup.lua does not write it, so updating from v1.66 keeps an older
+--record (for example "v1.66" written by a newer setup.lua earlier). nidas_version.lua comes with every
+--package, so when it is newer than the record, it wins. dev- packages keep the last release's
+--nidas_version (lower than their tag), so a dev- record stays.
 local function installedTag()
+    local fromVersion = "v" .. tostring(require("nidas_version"))
     local tag = (settings.loadText("installedTag") or ""):match("^[^\r\n]*")
-    if tag and tag ~= "" then return tag end
-    return "v" .. tostring(require("nidas_version"))
+    if tag == nil or tag == "" then return fromVersion end
+    local function parts(text)
+        local list = {}
+        for number in text:gmatch("%d+") do table.insert(list, tonumber(number)) end
+        return list
+    end
+    local a, b = parts(fromVersion), parts(tag)
+    for i = 1, math.max(#a, #b) do
+        local x, y = a[i] or 0, b[i] or 0
+        if x ~= y then
+            if x > y then return fromVersion end
+            return tag
+        end
+    end
+    return tag
 end
 
 --Update check and install use the same lookup, in setup.lua ("setup query [dev]"), so the version found
@@ -456,16 +474,42 @@ end
 local function buildList(context)
     local listHeight = context.height - 4
     local frame = gui.listFrame(1, 3, listWidth, listHeight, "模組")
+    local firstRow, lastRow = 5, context.height - 3
+    --Spacing: the roomiest layout that fits the list's height.
+    --  headerGap  blank line under each group name
+    --  rowGap     blank line after each module (the last one also separates the groups)
+    --  groupGap   blank line after each group (only when rowGap is off)
+    local layouts = {
+        {headerGap = true, rowGap = true},
+        {rowGap = true},
+        {groupGap = true},
+        {}
+    }
+    local layout = layouts[#layouts]
+    for _, candidate in ipairs(layouts) do
+        local lines = 0
+        for _, group in ipairs(groups) do
+            local n = #group.modules
+            if n > 0 then
+                lines = lines + 1 + (candidate.headerGap and 1 or 0) + n * (candidate.rowGap and 2 or 1)
+                    + (candidate.groupGap and 1 or 0)
+            end
+        end
+        if lines <= lastRow - firstRow + 1 then layout = candidate break end
+    end
     local entries = {}
     for _, group in ipairs(groups) do
         if #group.modules > 0 then
             table.insert(entries, {header = group.name})
-            for _, entry in ipairs(group.modules) do table.insert(entries, {entry = entry}) end
-            table.insert(entries, {blank = true})
+            if layout.headerGap then table.insert(entries, {blank = true}) end
+            for _, entry in ipairs(group.modules) do
+                table.insert(entries, {entry = entry})
+                if layout.rowGap then table.insert(entries, {blank = true}) end
+            end
+            if layout.groupGap then table.insert(entries, {blank = true}) end
         end
     end
-    local firstRow, lastRow = 5, context.height - 3
-    local useBlanks = #entries <= lastRow - firstRow + 1
+    local useBlanks = true
     local y = firstRow
     rows = {}
     for _, item in ipairs(entries) do

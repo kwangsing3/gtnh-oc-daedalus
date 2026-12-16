@@ -29,7 +29,7 @@
 - 發 release 時 `CI-master` 先跑 `lua` job（`.github/scripts/lua-check.sh`：`luac5.3 -p` 全部 `.lua` 加 `.claude/skills/pre-push-check/check.lua` 的 SDK 規則），沒過就不跑 `release` job（Actions 圖：lua → release）；手動檢查用 `Lua-check` workflow；推 `master` 不跑。推送前不在本機檢查或安裝 Lua，也不推 `check-*` 檢查分支（使用者決定）；流程見 `.claude/skills/pre-push-check/SKILL.md`。
 - 發佈前先在 `master` 上調高 `nidas_version.lua` 的版本號（主選單顯示用）並推上去，再推 tag。
 - 正式版 tag 用 `v1.67` 這種；開發版用 `dev-` 開頭（`dev-1.67`）。`CI-master` 把 `dev-` tag 發成預先發行版且 `make_latest: false`，其他 tag 發成正式版並標 latest。
-- 遊戲內更新檢查與安裝都用 `setup.lua` 的同一套查法（releases API，`setup query [dev]` 回傳 tag，主選單再執行 `setup <tag>`）：開發者模式（`enabledModules` 的 `debug`）關閉時只看非 `dev-`、非預先發行的 tag，打開時也看 `dev-` tag；略過草稿與 `auto-release-*`。版本依 tag 裡的數字逐段比，數字相同時一般 tag 較新。裝好的 tag 記在 `settings/installedTag`，沒有時用 `"v" .. nidas_version`。`setup` 不帶參數時讀存檔的開發者模式（`enabledModules` 的 `debug`），打開就等於 `setup dev`（`setup latest` 強制正式版）。
+- 遊戲內更新檢查與安裝都用 `setup.lua` 的同一套查法（releases API，`setup query [dev]` 回傳 tag，主選單再執行 `setup <tag>`）：開發者模式（`enabledModules` 的 `debug`）關閉時只看非 `dev-`、非預先發行的 tag，打開時也看 `dev-` tag；略過草稿與 `auto-release-*`。版本依 tag 裡的數字逐段比，數字相同時一般 tag 較新。裝好的 tag 記在 `settings/installedTag`，沒有時用 `"v" .. nidas_version`；`nidas_version` 比紀錄新時以 `nidas_version` 為準（v1.66 的 setup 不寫紀錄，從 v1.66 更新會留下舊紀錄，曾讓 v1.71 顯示成 v1.66 並一直提示更新）。`setup` 不帶參數時讀存檔的開發者模式（`enabledModules` 的 `debug`），打開就等於 `setup dev`（`setup latest` 強制正式版）。
 - v1.66 的更新不看開發者模式（v1.71 是第一個含開發者模式的正式版）：選單一律執行不帶參數的 `setup`（裝 latest），`setup dev` 指向不存在的 `v0`。裝 v1.66 的主機要手動下載 master 的 `setup.lua` 執行 `setup.lua dev` 一次（README「更新」），或先更新到 v1.71 以後的正式版，才能拉 `dev-` 版。
 - 推 `master` 以外的分支，由 `CI-test` 產生 `auto-release-<分支名>` 預先發行版。
 - 刪除分支時 `CI-delete` 會用 runner 內建的 `gh release delete --cleanup-tag` 刪除對應的 Release 與 tag。
@@ -83,6 +83,7 @@
 
 ## 主選單（`configuration/menu.lua`）
 
+- 左側模組清單的行距依高度選最寬鬆、放得下的一種：分組名下空一行＋每個模組後空一行 → 每個模組後空一行 → 每組後空一行 → 不空行。
 - 版面：第 1 列狀態列（右側唯一的實心按鈕「開始監控」）、第 2 列分隔線；左側 26 格寬的模組清單；右側詳情面板（說明／設定／Main 才有的回報來源）；倒數第 2 列分隔線（開發者模式的 GPU 記憶體印在這列）、最後一列操作按鈕與記憶體用量。
 - 模組目錄是 `menu.lua` 的 `groups`（核心、監控、自動化、顯示、規劃中）；注魔放在「規劃中」（使用者用 ME 直接接紅石鐘控制注魔，不需要 OC），程式碼保留在 `modules/infusion/`，舊存檔裡啟用過的注魔載入時略過；`taskboard.lua`、`microcontrollers/` 不列入。存檔裡有、目錄裡沒有的模組放在「其他」組，才能停用。
 - 模組的設定頁（`configure(x, y, gui, graphics, renderer, page)`）是照「面板在第 1 列」寫的，混用緩衝區列與螢幕列。詳情面板因此讓設定頁的緩衝區列等於螢幕列，只顯示面板內那段（`renderer.setSourceOffset`），傳入的 `y` 是分頁列；設定頁的文字列一律寫成相對於 `y`，不要寫死列號。
@@ -97,7 +98,7 @@
 - LOGO（`lib/graphics/logo.lua`，使用者核准的版本）：11×11 方形迷宮，牆依離外框的圈數上色（最外圈青、第 2-3 圈藍、內圈紫），右下出口外 3 格品紅翅膀；用半格字元，一格 = 上下兩個像素，兩色時用前景＋背景，迷宮加翅膀 13 欄 × 6 列。DAEDALUS 是 4×7 像素字、字距 1（39 欄 × 4 列）、黃銅色。README 的 GIF 由 `docs/boot-animation.py`（Pillow）讀 `logo.lua` 的資料與時序產生，改 LOGO 或動畫後重跑。
   - 主選單：右下角（右側面板下方、底部操作列上方 6 列），主角是專案名稱：左邊 DAEDALUS 像素大字（第 2-5 列）、下面灰色 credit（第 6 列），右邊迷宮，底部對齊；右側面板因此短 6 列；狀態列不再有 DAEDALUS。螢幕小於 `cornerLogoFits`（寬 < 121 或高 < 30）時只在倒數第 2 列右邊放 DAEDALUS 一行字。
   - 呼吸燈：`event.timer` 每 0.25 秒只重畫翅膀 3 格的前景色（右下角那 3 格，同時寫進 LOGO 自己的緩衝區），8 位元色深 6 步來回，以下亮暗各半。進入監控、開啟模組畫面、命令列、重新開機、儲存設定時 `stopBreathing()`；`refreshMenu()` 在主選單在前景時重新啟動。計時器發現主選單不在前景、或主迴圈超過 3 秒沒跑時自己停掉。彈出選單開著（`renderer.focused()`）時跳過。不做多螢幕同步。
-  - 開機動畫：`logo.bootAnimation(gpu)` 依時間排好每一格，`step()` 畫出到期的；`start()` 在載入每個模組後、更新檢查前後呼叫，載完後主迴圈照常跑模組、邊跑邊 `step()`，播完才 `buildMenu()`。`nidas_boot.lua`（OS 開機階段）不畫 LOGO（使用者要求拿掉舊的開機 LOGO）。
+  - 開機動畫：`logo.bootAnimation(gpu)` 依時間排好每一格，`step()` 畫出到期的，但不追趕：落後超過 0.1 秒（載入模組會卡住好幾秒）就把時鐘往後挪，只畫下一格，否則會一次畫完、看不到動畫（v1.71 在遊戲內就是這樣）；每次都畫在螢幕（緩衝區 0），畫完還原模組留下的作用中緩衝區；`start()` 在載入每個模組後、更新檢查前後呼叫，載完後主迴圈照常跑模組、邊跑邊 `step()`，播完才 `buildMenu()`。`nidas_boot.lua`（OS 開機階段）不畫 LOGO（使用者要求拿掉舊的開機 LOGO）。
 - 大模組的檔案分工：模組檔（啟用清單裡的路徑，不能改）留畫面、設定與存檔，邏輯放同名資料夾：`modules/tools/autostocker/crafting.lua`（下單、追蹤、逾時、回報、多主機協調）、`modules/displays/machineDisplay/utilization.lua`（忙碌率與卡住）、`modules/displays/transposerSettings.lua`（轉運器設定清單）。拆出去的檔案是 `require(路徑)(共用參數)` 的工廠函式，共用的表從參數傳入，不用全域變數。
 - 模組的畫面狀態（`inView`、`initialized` 等）一律用模組內的 `local`，不要用全域變數（自動補貨與流體選擇曾共用而互相干擾）。
 
