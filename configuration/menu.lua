@@ -34,7 +34,7 @@ local configurationData = {}
 --Module catalog by category. taskboard and microcontrollers/ are not listed on purpose.
 local groups = {
     {name = "核心", modules = {
-        {name = "主伺服器", module = "server", desc = descriptions.server}
+        {name = "區網連線", module = "server", desc = descriptions.server} --模組代號仍是 server，舊存檔照用
     }},
     {name = "監控", modules = {
         {name = "機器顯示", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
@@ -271,7 +271,7 @@ end
 --How this computer reaches the main server: text, color.
 local function uplinkText()
     local server = findProcess("server")
-    if server == nil or type(server.func) ~= "table" then return "上層：未啟用主伺服器", gui.borderColor() end
+    if server == nil or type(server.func) ~= "table" then return "上層：未啟用區網連線", gui.borderColor() end
     if server.func.isMain and server.func.isMain() then return "本機是 Main", gui.primaryColor() end
     if not server.func.getUplinkStatus then return "上層：未知", gui.borderColor() end
     local status = server.func.getUplinkStatus()
@@ -422,7 +422,7 @@ local function startMonitor()
     end
     if display == nil or type(display.func) ~= "table" or display.func.monitorView == nil then
         showNotice(catalogEntry("server"),
-            "監控畫面要先啟用「主伺服器」（主機狀態）或「機器顯示」，再按「開始監控」。")
+            "監控畫面要先啟用「區網連線」（主機狀態）或「機器顯示」，再按「開始監控」。")
         return
     end
     stopBreathing()
@@ -670,7 +670,7 @@ local function drawSources()
     local width, height = graphics.context().gpu.getBufferSize(detail.content)
     local server = findProcess("server")
     if server == nil or not server.func.getModuleReports then
-        bufferText(2, 2, "主伺服器沒有啟用。", gui.borderColor())
+        bufferText(2, 2, "區網連線沒有啟用。", gui.borderColor())
         graphics.context().gpu.setActiveBuffer(0)
         return true
     end

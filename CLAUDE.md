@@ -48,6 +48,7 @@
 - 存檔一律經 `core/settings.lua`：`settings.load(名稱, 預設值)`、`settings.save(名稱, 值)`（serialization 格式）、`settings.loadText`／`saveText`（純文字，例如 `installedTag`）、`settings.path(名稱)`。檔名與格式沿用舊版，舊存檔照樣讀得到；讀不到或壞掉時回傳預設值，寫入失敗回傳 false，都不會中斷程式。不要再寫 `/home/NIDAS/settings/...` 完整路徑或自己 `io.open` 存檔。
 - 共用狀態在 `core/state.lua`：擁有者 `state.set`，其他模組只讀不改。`knownMachines`（主伺服器載入或機器人新增後設定）用 `state.knownMachines()` 讀，本機沒跑主伺服器時退回讀存檔；`serverData` 是主伺服器上一次成功的資料（runtime 設定）。機器顯示與礦物處理不再自己開 `known-machines`。新介面模組用 `ctx.state` 讀、`ctx:publish(資料)` 回報（等於 `report.publish(模組路徑, 資料)`）。
 - 元件 proxy 用 `core/components.lua` 的 `components.proxy(位址[, mock 模組路徑])`（新介面為 `ctx:component`），找不到回傳 nil、不丟錯；`server.usecases.get-machine` 只給主伺服器讀機器用，模組不要再引用。
+- 主伺服器模組（模組代號 `server`，畫面上叫「區網連線」；只改顯示名稱，啟用清單與存檔照用 `server`）。設定頁第 1 列是「宣告自己是 Main」勾選框（`serverData.isMain`，和舊版「主伺服器」開關同一個值），按下立刻切換並存檔，勾了就是 Main、取消就當子主機找 Main。
 - 主伺服器模組（`server/init.lua`）的 `update()` 分成三部分：`core/net.lua`（上層連線、心跳、機器狀態與模組回報的傳送）、`server/machines.lua`（分批讀機器）、`server/power.lua`（電力緩衝、回報、歷史、各來源清單與加總）。啟用清單仍只有一個 `server`，存檔與訊息名稱、參數都沒變；回傳的狀態格式也不變，舊模組照樣用 `update(serverData)` 拿。
 - 每台主機只跑一支主程式：用計時器輪流執行各模組、用事件接收訊息，不開多支程序。
 - 發電主機與各規劃區蘭波頓旁的 OC 主動回報（push）給 ME 主機的固定 port，使用同一種回報格式。

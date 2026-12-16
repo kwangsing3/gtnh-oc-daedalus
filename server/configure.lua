@@ -38,7 +38,7 @@ local function setConfigure(server)
         local _, ySize = graphics.context().gpu.getBufferSize(page)
         table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", server.save))
         local attributeChangeList = {
-            {name = "主伺服器", attribute = "isMain", type = "boolean", defaultValue = false},
+            {name = "", type = "header"}, --第 1 列是「宣告自己是 Main」勾選框（下面另外畫）
             {
                 name = "電力緩衝",
                 attribute = "powerAddress",
@@ -49,6 +49,31 @@ local function setConfigure(server)
             },
         }
         gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow, attributeChangeList, server.serverData)
+
+        --「宣告自己是 Main」勾選框：按下立刻切換並存檔（serverData.isMain，和舊版的「主伺服器」開關是同一個值，
+        --舊存檔照用）。勾起來這台就是 Main；取消就當子主機，下一輪 update() 開始找 Main。錯誤只顯示在旁邊。
+        local function toggleMain()
+            local ok, err = pcall(function()
+                server.serverData.isMain = not (server.serverData.isMain == true)
+                server.save()
+            end)
+            renderer.removeObject(currentConfigWindow)
+            currentConfigWindow = {}
+            local gpu = graphics.context().gpu
+            gpu.setActiveBuffer(page)
+            gpu.fill(1, y + 1, 200, 12, " ")
+            configure(x, y, page)
+            if not ok then
+                gpu.setActiveBuffer(page)
+                graphics.text(3, 2 * (y + 1) - 1, gui.truncate("切換失敗：" .. tostring(err), 70), 0xFF0000)
+                gpu.setActiveBuffer(0)
+            end
+            renderer.update()
+        end
+        local declared = server.serverData.isMain == true
+        table.insert(currentConfigWindow, gui.smallButton(x + 2, y + 1,
+            (declared and "[✓]" or "[ ]") .. " 宣告自己是 Main", toggleMain, nil, nil,
+            declared and gui.primaryColor() or 0xFFFFFF, true))
 
         if selectedMachineAddress ~= "None" then
             attributeChangeList = {
@@ -70,9 +95,9 @@ local function setConfigure(server)
             local status = server.getUplinkStatus()
             local text, color = "上層：尋找中", 0xFF0000
             if status.mode == "direct" then
-                text, color = "上層：直接連上主伺服器", nil
+                text, color = "上層：直接連上 Main", nil
             elseif status.mode == "relay" then
-                text, color = "上層：經由 " .. tostring(status.parent) .. "（到主伺服器 " .. tostring(status.depth) .. " 跳）", nil
+                text, color = "上層：經由 " .. tostring(status.parent) .. "（到 Main " .. tostring(status.depth) .. " 跳）", nil
             end
             graphics.text(3, 2 * (y + 10) - 1, gui.truncate(text, 70), color)
 
@@ -107,9 +132,9 @@ local function setConfigure(server)
                             local now = server.getUplinkStatus()
                             local line, lineColor = "上層：尋找中", 0xFF0000
                             if now.mode == "direct" then
-                                line, lineColor = "上層：直接連上主伺服器", nil
+                                line, lineColor = "上層：直接連上 Main", nil
                             elseif now.mode == "relay" then
-                                line, lineColor = "上層：經由 " .. tostring(now.parent) .. "（到主伺服器 " .. tostring(now.depth) .. " 跳）", nil
+                                line, lineColor = "上層：經由 " .. tostring(now.parent) .. "（到 Main " .. tostring(now.depth) .. " 跳）", nil
                             end
                             local gpu = graphics.context().gpu
                             gpu.setActiveBuffer(page)

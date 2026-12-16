@@ -291,7 +291,7 @@ function OreProcessing.configure(x, y, _, _, _, page)
     gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow,
         {{name = "讀取間隔(秒)", attribute = "scanSeconds", type = "number", defaultValue = 60, minValue = 10, maxValue = 3600}},
         config)
-    graphics.text(3, 2 * (y + 3) - 1, "礦物處理機器（主伺服器設定的機器）", gui.primaryColor())
+    graphics.text(3, 2 * (y + 3) - 1, "礦物處理機器（區網連線設定的機器）", gui.primaryColor())
     local knownMachines = state.knownMachines()
     local list = {}
     for address, machine in pairs(knownMachines) do
@@ -309,7 +309,7 @@ function OreProcessing.configure(x, y, _, _, _, page)
         table.insert(attributes, {name = gui.truncate(machine.name, 24), attribute = machine.address, type = "boolean", defaultValue = false})
     end
     if #list == 0 then
-        graphics.text(3, 2 * (y + 4) - 1, "主伺服器還沒有已知機器", gui.borderColor())
+        graphics.text(3, 2 * (y + 4) - 1, "區網連線還沒有已知機器", gui.borderColor())
     end
     gui.multiAttributeList(x + 3, y + 3, page, currentConfigWindow, attributes, config.machines)
     table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", saveConfig))

@@ -27,7 +27,7 @@ local green, yellow, red, gray = 0x33DB40, 0xFFDB00, 0xFF3333, 0x808080
 local barEmpty = 0x333333
 
 local moduleNames = {
-    server = "主伺服器",
+    server = "區網連線",
     hud = "HUD",
     ["modules.displays.machineDisplay"] = "機器顯示",
     ["modules.tools.OreProcessing"] = "礦物處理",
