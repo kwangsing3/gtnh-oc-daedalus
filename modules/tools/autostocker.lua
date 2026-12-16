@@ -3,7 +3,7 @@ local computer = require("computer")
 local serialization = require("serialization")
 local transforms = require("transforms")
 local states         = require("server.entities.states")
-local colors         = require("graphics.colors")
+local colors         = require("lib.graphics.colors")
 local autostocker = {}
 
 local gui = require("lib.graphics.gui")
@@ -162,7 +162,7 @@ local function displayPatterns(filterString)
     filterString = filterString or ""
     local context = graphics.context()
     local height = context.height-5
-    maxEntries = height-3
+    local maxEntries = height-3
     context.gpu.fill(x+1, y+1, width-2, height-2, " ")
     local function formCurrentView(patterns)
         if idPages ~= nil then
@@ -171,7 +171,7 @@ local function displayPatterns(filterString)
         local buttons = {}
         local i = 1
         for uniqueID, _ in pairs(patterns) do
-            label = getName(uniqueID)
+            local label = getName(uniqueID)
             local onActivation = {
                 {
                     displayName = "編輯補貨數量",

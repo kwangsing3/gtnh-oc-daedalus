@@ -18,7 +18,7 @@ local toolbarUsers = {}
 local notificationsUsers = {}
 local fluidMaximums = {}
 local fluidData = {}
-fluidConfiguration = {}
+local fluidConfiguration = {}
 local function load()
     local file = io.open("/home/NIDAS/settings/hudConfig", "r")
     if file ~= nil then
@@ -36,7 +36,7 @@ local function load()
             if data.notifications then table.insert(notificationsUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
         end
     end
-    file = io.open("/home/NIDAS/settings/fluidData", "r")
+    file = io.open("/home/NIDAS/settings/fluidData", "r") --the local file opened above
     if file ~= nil then
         fluidMaximums = serialization.unserialize(file:read("*a"))
         for k, v in pairs(fluidMaximums) do
@@ -208,14 +208,14 @@ local function updateFluidData()
                 local data = fluidMaximums[id]
                 local maximum = 0
                 if not data then
-                    maxium = getMax(amount)
-                    fluidMaximums[id] = {max=maxium, name=name}
+                    maximum = getMax(amount)
+                    fluidMaximums[id] = {max=maximum, name=name}
                     doSave = true
                 else
                     maximum = data.max
                     if data.max < amount then
-                        maxium = getMax(amount)
-                        fluidMaximums[id] = {max=maxium, name=name}
+                        maximum = getMax(amount)
+                        fluidMaximums[id] = {max=maximum, name=name}
                         doSave = true
                     end
                 end
@@ -233,7 +233,7 @@ local function updateFluidData()
 end
 
 function hud.updateFluidSettings()
-    file = io.open("/home/NIDAS/settings/userFluids", "r")
+    local file = io.open("/home/NIDAS/settings/userFluids", "r")
     if file ~= nil then
         fluidConfiguration = serialization.unserialize(file:read("*a"))
         file:close()

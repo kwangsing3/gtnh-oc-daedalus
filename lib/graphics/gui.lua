@@ -528,7 +528,6 @@ end
 local function setTextAttribute(x, y, tableToModify, tableValue, attribute, maxLength)
     maxLength = maxLength or 50
     local startValue = ""
-    test = tableToModify
     if tableValue ~= nil then
         startValue = tableToModify[tableValue][attribute] or "None"
     else
@@ -540,7 +539,6 @@ local function setTextAttribute(x, y, tableToModify, tableValue, attribute, maxL
             tableToModify[tableValue][attribute] = value
         else
             tableToModify[attribute] = value
-            debugtable = tableToModify
         end
     end
 end

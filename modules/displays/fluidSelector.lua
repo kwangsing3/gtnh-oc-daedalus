@@ -2,14 +2,14 @@ local component = require("component")
 local serialization = require("serialization")
 local transforms = require("transforms")
 local states         = require("server.entities.states")
-local colors         = require("graphics.colors")
+local colors         = require("lib.graphics.colors")
 local fluidColors = require("graphics.fluidColors")
 local fluidDisplay = {}
 
 local gui = require("lib.graphics.gui")
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
-local hud = require("hud.init")
+local hud = require("hud") --same module name as the menu uses, so there is one HUD instance
 
 local fluidsList = {}
 local userFluids = {}
@@ -71,9 +71,7 @@ local function changeGlasses(glassAddress)
 end
 
 local editorPages = {}
-calls = 0
 local function swapTableElements(glasses, a, b)
-    calls = calls + 1
     if a ~= b and a > 0 and b > 0 and a <= #userFluids[selectedGlasses] and b <= #userFluids[selectedGlasses] then
         local copy = {}
         local e1 = nil
@@ -195,7 +193,7 @@ local function displayPatterns(filterString)
     filterString = filterString or ""
     local context = graphics.context()
     local height = context.height-5
-    maxEntries = height-3
+    local maxEntries = height-3
     context.gpu.fill(x+1, y+1, width-2, height-2, " ")
     local function formCurrentView(fluids)
         if idPages ~= nil then
@@ -225,14 +223,12 @@ local function displayPatterns(filterString)
         end
         context.gpu.setActiveBuffer(levelPage)
         graphics.rectangle(2, 5, x-3, 2*(height)-6, colors.black)
-        j = 1
+        local j = 1
         for fluidID, _ in pairs(fluids) do
             graphics.text(3, 3+j*2, "┅┅┅┅┅┅┅┅┅┅┅┅┅", fluidColors[fluidID] or gui.borderColor())
             j = j + 1
             if j > maxEntries then break end
         end
-        local row = 5
-        i = 1
         context.gpu.setActiveBuffer(0)
     end
     local function contains(fluidName)

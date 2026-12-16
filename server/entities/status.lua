@@ -1,6 +1,6 @@
 -- Import section
 
-Colors = require("lib.graphics.colors")
+local colors = require("lib.graphics.colors") --not used yet; was the global Colors
 
 --
 
