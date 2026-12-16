@@ -101,7 +101,7 @@ local function drawPanel(s, force)
         return
     end
     local okSig, signature = pcall(serialization.serialize, data)
-    signature = width .. "x" .. height .. s.panel .. (okSig and signature or tostring(computer.uptime()))
+    signature = width .. "x" .. height .. s.panel .. panels.signatureExtra(s.panel) .. (okSig and signature or tostring(computer.uptime()))
     if not force and signature == s.signature then return end
     s.signature, s.error = signature, nil
     local ok, message = pcall(panels.draw, s.gpu, width, height, s.panel, data)

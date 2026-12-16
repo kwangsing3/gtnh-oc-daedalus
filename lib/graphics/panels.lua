@@ -73,31 +73,9 @@ function drawers.hosts(gpu, width, height, data)
     topology.render(gpu, width, height + 1, data.hosts or {})
 end
 
-local stateLabels = {ON = "運轉", IDLE = "閒置", OFF = "停機", BROKEN = "故障", ["NOT FOUND"] = "找不到"}
+--機器：定案的機器監控面板（lib/graphics/machinePanel.lua），問題機器排前、大螢幕自動換頁
 function drawers.machines(gpu, width, height, data)
-    local list = data.machines or {}
-    local running, problems = 0, 0
-    for _, m in ipairs(list) do
-        if m.active then running = running + 1 end
-        if (m.problems or 0) > 0 or m.state == "BROKEN" then problems = problems + 1 end
-    end
-    title(gpu, width, "機器狀態", "共 " .. #list .. " 台　運轉 " .. running .. "　需要維修 " .. problems)
-    local items = {}
-    for _, m in ipairs(list) do
-        local color, label = gray, stateLabels[m.state] or tostring(m.state or "?")
-        if (m.problems or 0) > 0 or m.state == "BROKEN" then
-            color, label = red, "維修 " .. tostring(m.problems or "")
-        elseif m.stuck then
-            color, label = yellow, "卡住"
-        elseif m.active then
-            color = green
-        end
-        local util = m.m10 and string.format(" %3d%%", math.floor(m.m10 * 100 + 0.5)) or ""
-        local where = m.source and (" @" .. m.source) or ""
-        table.insert(items, {label .. util .. "  " .. m.name .. where, color})
-    end
-    if #items == 0 then items = {{"沒有機器資料", gray}} end
-    columns(gpu, width, height, 3, items, 40)
+    require("lib.graphics.machinePanel").draw(gpu, width, height, data.machines)
 end
 
 --電力：定案的電力監控面板（lib/graphics/powerPanel.lua），和電力控制的「電力監控」畫面同一個。
@@ -105,31 +83,9 @@ function drawers.power(gpu, width, height, data)
     require("lib.graphics.powerPanel").draw(gpu, width, height, data.power)
 end
 
-local kindOrder = {"ore", "rawOre", "crushed", "crushedPurified", "crushedCentrifuged", "dustImpure", "dustPure"}
-local kindLabels = {ore = "礦石", rawOre = "粗礦", crushed = "粉碎礦石", crushedPurified = "洗淨礦石",
-    crushedCentrifuged = "離心礦石", dustImpure = "含雜粉", dustPure = "洗淨粉"}
+--礦物處理：定案的礦物處理監控面板（lib/graphics/orePanel.lua）
 local function drawOre(gpu, width, height, data, host)
-    data = data or {}
-    title(gpu, width, "礦物處理（" .. host .. "）", "共 " .. number(data.total) .. " 個")
-    local row = 3
-    for _, kind in ipairs(kindOrder) do
-        local count = data.kinds and tonumber(data.kinds[kind])
-        if count and count > 0 then
-            put(gpu, 2, row, gui.truncate(kindLabels[kind] .. "　" .. number(count), 30))
-            row = row + 1
-        end
-    end
-    row = row + 1
-    put(gpu, 2, row, "礦物機器　耗電 " .. number(data.euPerTick) .. " EU/t　需要維修 " .. tostring(data.needMaintenance or 0), gui.primaryColor())
-    local items = {}
-    for _, m in pairs(data.machines or {}) do
-        if type(m) == "table" then
-            local bad = (tonumber(m.problems) or 0) > 0
-            table.insert(items, {(bad and "維修 " or "　　 ") .. tostring(m.name), bad and red or white})
-        end
-    end
-    table.sort(items, function(a, b) return a[1] < b[1] end)
-    columns(gpu, width, height, row + 1, items, 32)
+    require("lib.graphics.orePanel").draw(gpu, width, height, data, host)
 end
 
 --Any other module report: its top-level numbers and strings.
@@ -179,6 +135,12 @@ function panels.name(id)
     local host, module = tostring(id):match("^report|(.-)|(.+)$")
     if host then return panels.moduleName(module) .. "（" .. host .. "）" end
     return tostring(id)
+end
+
+--畫面簽章另外要加的東西（screens.lua 與監控畫面用）：機器面板自動換頁，頁碼時鐘變了才重畫
+function panels.signatureExtra(id)
+    if id == "machines" then return tostring(require("lib.graphics.machinePanel").page()) end
+    return ""
 end
 
 function panels.draw(gpu, width, height, id, data)

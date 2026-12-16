@@ -67,7 +67,8 @@ return function(namespace, deps)
                     state = stateName and tostring(stateName) or nil,
                     problems = tonumber(status.problems),
                     active = status.active,
-                    m10 = tonumber(util.m10),
+                    m10 = tonumber(util.m10), -- 忙碌率 0～100（machinePanel 也收 0～1）
+                    h1 = tonumber(util.h1),
                     stuck = util.stuck
                 })
             end

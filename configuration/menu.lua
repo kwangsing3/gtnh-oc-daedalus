@@ -413,19 +413,133 @@ local function stopMonitor()
     refreshMenu(true)
 end
 
-local function startMonitor()
-    --主機狀態畫面（主伺服器）優先；沒啟用主伺服器時沿用機器顯示的監控畫面。
-    local display = findProcess("server")
-    local owner = "server"
-    if display == nil or type(display.func) ~= "table" or display.func.monitorView == nil then
-        display = findProcess("modules.displays.machineDisplay")
-        owner = "modules.displays.machineDisplay"
+--「開始監控」：依啟用的模組列出可選的監控面板（lib/graphics/panels.lua），選了就整頁畫在這塊螢幕
+--（lib/graphics/panelMonitor.lua）；點畫面出現「返回選單」與「切換面板」。各模組自己的「開啟畫面」不變。
+--有區網連線時資料用 server.feed（Main 另外列出其他主機的自動補貨與礦物處理）；沒有時只列本機的
+--自動補貨／礦物處理（用本機回報），以及機器顯示、電力控制自己的監控畫面。選擇與每個面板都包 pcall。
+local panelMonitor = require("lib.graphics.panelMonitor")
+local panels = require("lib.graphics.panels")
+local reportPanels = {["modules.tools.autostocker"] = true, ["modules.tools.OreProcessing"] = true}
+
+local function serverModule()
+    local record = findProcess("server")
+    if record and type(record.func) == "table" and record.func.feed then return record.func end
+    return nil
+end
+
+--面板資料：有區網連線用它的 feed，否則本機回報（只有 report|本機|模組 拿得到）
+local function monitorFeed(keys)
+    local server = serverModule()
+    if server then return server.feed(keys) end
+    local result, own, snapshot = {}, hostname.get(), report.snapshot() or {}
+    for _, key in ipairs(keys) do
+        local host, module = tostring(key):match("^report|(.-)|(.+)$")
+        if host == own and snapshot[module] ~= nil then result[key] = snapshot[module] end
     end
-    if display == nil or type(display.func) ~= "table" or display.func.monitorView == nil then
-        showNotice(catalogEntry("server"),
-            "監控畫面要先啟用「區網連線」（主機狀態）或「機器顯示」，再按「開始監控」。")
+    return result
+end
+
+--可選的面板：{displayName, value = {id 或 legacy 模組}}
+local function monitorChoices()
+    local choices, seen = {}, {}
+    local function add(name, value)
+        local key = value.id or value.legacy
+        if seen[key] then return end
+        seen[key] = true
+        table.insert(choices, {displayName = name, value = value})
+    end
+    local server = serverModule()
+    local own = hostname.get()
+    if server then
+        add("主機狀態", {id = "hosts"})
+        add("機器", {id = "machines"})
+        add("電力", {id = "power"})
+    else
+        local machine = findProcess("modules.displays.machineDisplay")
+        if machine and type(machine.func) == "table" and machine.func.monitorView then
+            add("機器", {legacy = "modules.displays.machineDisplay"})
+        end
+        local power = findProcess("modules.tools.powerControl")
+        if power and type(power.func) == "table" and power.func.monitorView then
+            add("電力", {legacy = "modules.tools.powerControl"})
+        end
+    end
+    for module in pairs(reportPanels) do
+        if findProcess(module) then
+            add(panels.moduleName(module), {id = "report|" .. own .. "|" .. module})
+        end
+    end
+    if server then
+        --Main：其他主機有回報的自動補貨與礦物處理
+        local okIndex, data = pcall(server.feed, {"index"})
+        for _, entry in ipairs(okIndex and type(data) == "table" and data.index or {}) do
+            if entry.host ~= own then
+                for _, module in ipairs(entry.modules or {}) do
+                    if reportPanels[module] then
+                        add(panels.moduleName(module) .. "（" .. tostring(entry.host) .. "）",
+                            {id = "report|" .. tostring(entry.host) .. "|" .. module})
+                    end
+                end
+            end
+        end
+    end
+    return choices
+end
+
+local enterMonitor --defined below: open a chosen panel
+
+--Asks which panel; nil = canceled. With one choice there is nothing to ask.
+local function pickPanel(choices, x, y)
+    if #choices == 1 then return choices[1].value end
+    local ok, value = pcall(gui.selectionBox, x, y, choices)
+    if not ok then
+        if tostring(value):find("interrupted") then error(value, 0) end
+        return nil
+    end
+    return value
+end
+
+local function switchPanel()
+    local choices = monitorChoices()
+    local value = (#choices > 0) and pickPanel(choices, graphics.context().width - 30, 2) or nil
+    if value == nil then
+        stopMonitor()
         return
     end
+    enterMonitor(value)
+end
+
+enterMonitor = function(value)
+    if value.legacy then
+        local record = findProcess(value.legacy)
+        local ok, message = pcall(record.func.monitorView, stopMonitor)
+        if not ok then
+            monitoring = false
+            renderer.switchWindow("main")
+            stopMonitor()
+            showNotice(catalogEntry(value.legacy), "無法進入監控畫面：" .. tostring(message))
+        end
+        return
+    end
+    local ok, message = pcall(panelMonitor.open, value.id, monitorFeed, stopMonitor, switchPanel)
+    if not ok then
+        if tostring(message):find("interrupted") then error(message, 0) end
+        monitoring = false
+        renderer.switchWindow("main")
+        stopMonitor()
+        showNotice(catalogEntry("server"), "無法進入監控畫面：" .. tostring(message))
+    end
+end
+
+local function startMonitor()
+    local choices = monitorChoices()
+    if #choices == 0 then
+        showNotice(catalogEntry("server"),
+            "沒有可顯示的監控面板：先啟用「區網連線」、「機器顯示」、「電力控制」、「自動補貨」或「礦物處理」，再按「開始監控」。")
+        return
+    end
+    local value = pickPanel(choices, graphics.context().width - 30, 2)
+    if value == nil then return end
     stopBreathing()
     running = true
     buildRunButton()
@@ -434,13 +548,7 @@ local function startMonitor()
     renderer.setMulticasting(false)
     if screen and component.type(screen) == "screen" then renderer.setPrimaryScreen(screen) end
     monitoring = true
-    local ok, message = pcall(display.func.monitorView, stopMonitor)
-    if not ok then
-        monitoring = false
-        renderer.switchWindow("main")
-        stopMonitor()
-        showNotice(catalogEntry(owner), "無法進入監控畫面：" .. tostring(message))
-    end
+    enterMonitor(value)
 end
 
 --------------------------------------------------------------------------------------------------
@@ -1226,6 +1334,10 @@ local screens = require("lib.graphics.screens")
 local function main()
     lastLoopAt = computer.uptime()
     pcall(screens.tick)
+    if monitoring then
+        local okMonitor, message = pcall(panelMonitor.tick)
+        if not okMonitor and tostring(message):find("interrupted") then error(message, 0) end
+    end
     --Modules run in core/runtime.lua, each in pcall: an error only marks that module as 錯誤.
     if running then
         runtime.tick()
