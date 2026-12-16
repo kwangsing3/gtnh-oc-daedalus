@@ -1,3 +1,4 @@
+local cpuLib = require("lib.utils.cpus")
 local settings = require("core.settings")
 local component = require("component")
 local computer = require("computer")
@@ -477,45 +478,19 @@ function autostocker.configure(x, y, _, _, _, page)
     return currentConfigWindow
 end
 
--- 保留給玩家的 CPU 名稱（設定裡逗號分隔，前後空白忽略）
-local function reservedCpuSet()
-    local set, count = {}, 0
-    for name in string.gmatch(tostring(config.reservedCpus or ""), "[^,，]+") do
-        name = string.match(name, "^%s*(.-)%s*$")
-        if name ~= "" then
-            set[name] = true
-            count = count + 1
-        end
-    end
-    return set, count
-end
-
 -- 選一台空閒的 CPU，下單時指定它，之後才知道要取消哪一台。
--- 保留 CPU 一律不用。有設定保留 CPU 時只用有名字的 CPU：
--- 不指定名稱會交給 AE 自己挑，可能挑到保留的那台。
+-- 保留 CPU（設定裡逗號分隔）一律不用。有設定保留 CPU 時只用有名字的 CPU：
+-- 不指定名稱會交給 AE 自己挑，可能挑到保留的那台。規則在 lib/utils/cpus.lua，注魔也用同一套。
 local function pickFreeCpu()
     local me = meInterface()
     if me == nil then return false, nil end
-    local ok, cpus = pcall(me.getCpus)
-    if not ok or type(cpus) ~= "table" then
-        printLog("讀取 CPU 失敗："..tostring(cpus), colors.red)
+    local list, reason = cpuLib.list(me)
+    if list == nil then
+        printLog("讀取 CPU 失敗："..tostring(reason), colors.red)
         return false, nil
     end
-    local reserved, reservedCount = reservedCpuSet()
-    local unnamedFree, named = 0, nil
-    for i = 1, #cpus do
-        local name = cpus[i].name
-        if not cpus[i].busy then
-            if name ~= nil and name ~= "" then
-                if named == nil and not reserved[name] then named = name end
-            else
-                unnamedFree = unnamedFree + 1
-            end
-        end
-    end
-    if named ~= nil then return true, named end
-    if reservedCount == 0 and unnamedFree > 0 then return true, nil end
-    return false, nil
+    local found, name = cpuLib.pickFree(list, (cpuLib.reservedSet(config.reservedCpus)))
+    return found, name
 end
 
 -- 依名稱＋damage 向 ME 查目前庫存，查不到當 0

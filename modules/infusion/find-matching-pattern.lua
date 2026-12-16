@@ -1,14 +1,14 @@
 -- Import section
 
-local getInterface = require("server.usecases.get-machine")
+local components = require("core.components")
 
 --
 
 local maxInterfaceSlots = 36
 
 local function exec(itemsInChest, address)
-    local meInterface = getInterface(address)
-    if not meInterface.address then
+    local meInterface = components.proxy(address)
+    if meInterface == nil or meInterface.getInterfacePattern == nil then
         return
     end
 

@@ -46,6 +46,7 @@
 
 - 存檔一律經 `core/settings.lua`：`settings.load(名稱, 預設值)`、`settings.save(名稱, 值)`（serialization 格式）、`settings.loadText`／`saveText`（純文字，例如 `installedTag`）、`settings.path(名稱)`。檔名與格式沿用舊版，舊存檔照樣讀得到；讀不到或壞掉時回傳預設值，寫入失敗回傳 false，都不會中斷程式。不要再寫 `/home/NIDAS/settings/...` 完整路徑或自己 `io.open` 存檔。
 - 共用狀態在 `core/state.lua`：擁有者 `state.set`，其他模組只讀不改。`knownMachines`（主伺服器載入或機器人新增後設定）用 `state.knownMachines()` 讀，本機沒跑主伺服器時退回讀存檔；`serverData` 是主伺服器上一次成功的資料（runtime 設定）。機器顯示與礦物處理不再自己開 `known-machines`。新介面模組用 `ctx.state` 讀、`ctx:publish(資料)` 回報（等於 `report.publish(模組路徑, 資料)`）。
+- 元件 proxy 用 `core/components.lua` 的 `components.proxy(位址[, mock 模組路徑])`（新介面為 `ctx:component`），找不到回傳 nil、不丟錯；`server.usecases.get-machine` 只給主伺服器讀機器用，模組不要再引用。
 - 每台主機只跑一支主程式：用計時器輪流執行各模組、用事件接收訊息，不開多支程序。
 - 發電主機與各規劃區蘭波頓旁的 OC 主動回報（push）給 ME 主機的固定 port，使用同一種回報格式。
 - ME 主機記錄每個來源最後收到的時間，逾時就標成「過時」。
@@ -101,6 +102,7 @@
 
 - 物品鍵使用 `名稱|damage`。
 - 設定水位下限與上限（遲滯），低於下限才補到上限。
+- 挑 CPU 的規則在 `lib/utils/cpus.lua`（`list`、`reservedSet`、`pickFree`），自動補貨與注魔共用。
 - 用任何空閒 CPU，但不用保留給玩家下單的 CPU（設定 `reservedCpus`，逗號分隔的名稱）；有設定保留 CPU 時只用有名字且不在清單的 CPU，沒有可用的就跳過本輪。
 - 開機就讀目標量與樣板並開始補貨，不必先開畫面；設定 `enabled` 關閉時不下單。
 - 記錄追蹤中的製作物件，防止重複下單。
@@ -114,7 +116,7 @@
 
 ## 轉運器（輸入倉）
 
-- `lib/utils/transposers.lua`，設定存 `/home/NIDAS/settings/transposers`：`[轉運器位址] = {machine, input}`，`machine` 是主伺服器設定的機器名稱，面用 OC 的 sides 數字。清單列在機器顯示的設定頁。
+- `lib/utils/transposers.lua`，設定存 `/home/NIDAS/settings/transposers`：`[轉運器位址] = {machine, input}`，`machine` 是主伺服器設定的機器名稱，面用 OC 的 sides 數字。清單列在機器顯示的設定頁（畫面在 `modules/displays/transposerSettings.lua`，`transposers.lua` 只管設定與讀取）。
 - 只讀不搬：清空輸入倉／輸出倉不由自動補貨（或任何現有模組）負責，之後交給另外規劃的巡檢模組（機器人）。
 - 控制器旁轉接器的 `gt_machine` 讀不到輸入倉內容，OC（GTNH）也沒有一般輸入匯流排的驅動，所以讀輸入倉一定要靠貼在輸入倉旁的轉運器。
 - 機器顯示的「卡住」：允許運作但不運轉（IDLE）、輸入倉有東西，持續 `stuckSeconds`（預設 60 秒）以上；只在 IDLE 時才呼叫轉運器。沒接轉運器時 `stuck = nil`（無法判斷）。

@@ -92,7 +92,8 @@ local counter = checkingInterval
 function powerControl.update(data)
     if counter == checkingInterval then
         if data.power ~= nil and redstone ~= nil then
-            if data.power.state ~= states.MISSING then
+            --遠端送來的狀態經過序列化，不是 states 裡的同一個 table：比對名稱
+            if not (type(data.power.state) == "table" and data.power.state.name == states.MISSING.name) then
                 local level = getPercentage(data.power)
                 if powerControlData.enableLevel ~= nil and powerControlData.disableLevel ~= nil then
                     if level < enableLevel then

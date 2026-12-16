@@ -1,12 +1,12 @@
 -- Import section
 
-local getMatrix = require("server.usecases.get-machine")
+local components = require("core.components")
 
 --
 
 local function exec(address)
-    local matrix = getMatrix(address, nil, nil, require("server.entities.mocks.mock-matrix"))
-    if not matrix.address then
+    local matrix = components.proxy(address, "server.entities.mocks.mock-matrix")
+    if matrix == nil then
         return {}
     end
 

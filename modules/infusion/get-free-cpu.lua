@@ -1,21 +1,16 @@
 -- Import section
 
-local getInterface = require("server.usecases.get-machine")
+local components = require("core.components")
+local cpus = require("lib.utils.cpus")
 
 --
 
+--A free crafting CPU of the ME component at this address, or nil.
 local function exec(address)
-    local meInterface = getInterface(address)
-    if not meInterface.address then
-        return
-    end
-
-    local cpus = meInterface.getCpus()
-    for _, cpu in ipairs(cpus) do
-        if not cpu.busy then
-            return cpu
-        end
-    end
+    local list = cpus.list(components.proxy(address))
+    if list == nil then return nil end
+    local found, _, entry = cpus.pickFree(list)
+    if found then return entry end
 end
 
 return exec

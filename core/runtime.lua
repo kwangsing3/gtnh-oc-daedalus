@@ -12,6 +12,7 @@
 --    ctx:on(event, fn)      event.listen that is undone when the module stops; errors mark the module
 --    ctx:every(seconds, fn) event.timer that is cancelled when the module stops; errors mark the module
 --    ctx:data()             the main server's last good data (nil until it has run)
+--    ctx:component(address[, mock]) component proxy by (partial) address, or nil (core/components.lua)
 --    ctx:publish(data)      report.publish under this module's path (sent to Main by the server)
 --    ctx.state              core.state: shared state other modules own (read only)
 --    ctx.flags              core.flags
@@ -77,6 +78,9 @@ local function makeContext(record)
     end
     function ctx:data()
         return serverData
+    end
+    function ctx:component(address, mock)
+        return require("core.components").proxy(address, mock)
     end
     function ctx:publish(data)
         return require("lib.utils.report").publish(record.id, data)
