@@ -4,7 +4,6 @@ local component = require("component")
 if not component.isAvailable("modem") then
     error("找不到網卡：主伺服器需要插入網卡或無線網卡才能執行。", 0)
 end
-local modem = component.modem
 local serialization = require("serialization")
 local event = require("event")
 local computer = require("computer")
@@ -13,6 +12,7 @@ local report = require("lib.utils.report")
 
 local getMultiblockStatus = require("server.usecases.get-multiblock-status")
 local getPowerStatus = require("server.usecases.get-lsc-status")
+local states = require("server.entities.states")
 
 local constants = require("configuration.constants")
 local portNumber = constants.machineStatusPort
@@ -154,6 +154,15 @@ local lastFullModuleReport = -math.huge
 local localPowerName = nil
 local readQueue = {}
 
+--Machine statuses can be many: send them in pieces that fit a network packet (see report.chunkTable).
+local function sendStatuses(statuses)
+    for _, text in ipairs(report.chunkTable(statuses)) do
+        if not uplink.send("local_multiblock_statuses", text) and DEBUG then
+            print("機器狀態未送出（未連上或超過封包上限）")
+        end
+    end
+end
+
 local function sendHeartbeat()
     uplink.send("source_heartbeat", serialization.serialize(report.getEnabledModules()))
     lastHeartbeat = computer.uptime()
@@ -169,9 +178,7 @@ uplink.onConnect(function()
         end
     end
     sendHeartbeat()
-    if next(all) ~= nil then
-        uplink.send("local_multiblock_statuses", serialization.serialize(all))
-    end
+    if next(all) ~= nil then sendStatuses(all) end
     lastPowerReport = -math.huge
     report.resend()
     lastModuleReport = -math.huge
@@ -218,7 +225,15 @@ function server.update()
     uplink.update()
     for _, address in ipairs(nextMachinesToRead()) do
         local machine = namespace.knownMachines[address]
-        local multiblockStatus = getMultiblockStatus(address, machine.name, machine.location)
+        --A reading that fails (unexpected sensor text, machine removed mid-call) keeps the previous status
+        --instead of stopping the whole server loop.
+        local okRead, multiblockStatus = pcall(getMultiblockStatus, address, machine.name, machine.location)
+        if not okRead then
+            --The "no interface" wiring hint is meant to stop the program and be read, as before.
+            if tostring(multiblockStatus):find("偵測到沒有介面", 1, true) then error(multiblockStatus, 0) end
+            if DEBUG then print("讀取機器失敗 " .. tostring(machine.name) .. "：" .. tostring(multiblockStatus)) end
+            multiblockStatus = namespace.statuses.multiblocks[address] or {state = states.MISSING}
+        end
         namespace.statuses.multiblocks[address] = namespace.statuses.multiblocks[address] or {}
 
         if multiblockStatus.state ~= namespace.statuses.multiblocks[address].state then
@@ -237,7 +252,7 @@ function server.update()
         if namespace.serverData.isMain then
             event.push("notification", serialization.serialize(statusesToBroadcast))
         else
-            uplink.send("local_multiblock_statuses", serialization.serialize(statusesToBroadcast))
+            sendStatuses(statusesToBroadcast)
         end
     end
 
@@ -245,7 +260,13 @@ function server.update()
     local powerAddress = namespace.serverData.powerAddress
     local localPower = nil
     if powerAddress and powerAddress ~= "None" then
-        localPower = getPowerStatus(powerAddress, "Lapotronic Supercapacitor")
+        local okPower, power = pcall(getPowerStatus, powerAddress, "Lapotronic Supercapacitor")
+        if okPower and type(power) == "table" then
+            localPower = power
+        else
+            if DEBUG then print("讀取電力緩衝失敗：" .. tostring(power)) end
+            localPower = {state = states.MISSING}
+        end
         if not namespace.serverData.isMain and computer.uptime() - lastPowerReport >= constants.powerReportInterval then
             uplink.send("local_power_status", serialization.serialize(localPower))
             lastPowerReport = computer.uptime()

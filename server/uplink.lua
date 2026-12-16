@@ -11,19 +11,22 @@
 --   上層自己沒連上時回 uplink_lost。連續 constants.uplinkMissedPings 次沒回應或收到 uplink_lost，
 --   就重新找上層。Main 的開機編號改變（Main 重開）時通知 onConnect，讓 server 整包重送。
 --
--- relay_report 的參數：id, hops, maxHops, 原始訊息名稱, 序列化的原始參數, 原始主機名稱（最後一個）。
+-- relay_report 的參數：id, hops, maxHops, 原始訊息名稱, 內容, 原始主機名稱（最後一個）。
+-- 原始訊息只有一個字串參數時（現有的回報都是），內容就是那個字串本身，不再序列化一次（跳脫字元會膨脹）；
+-- 其他情況把參數序列化成表，訊息名稱後面加 "#t" 標記。超過封包上限（lib/utils/modems.lua）的不送、回傳 false，
+-- 要送大的資料請先分段（report.chunkTable）。
+-- 網卡：所有網卡都開 port、廣播；上層用聽到它回覆的那張網卡送。
 -- id 是「原始主機名稱:開機編號:流水號」，每台主機記住最近收過的 id，重複的不再轉送；
 -- hops 到 maxHops（constants.relayMaxHops）就丟掉。
 
-local component = require("component")
 local event = require("event")
 local computer = require("computer")
 local serialization = require("serialization")
 local hostname = require("lib.utils.hostname")
 local report = require("lib.utils.report")
 local constants = require("configuration.constants")
+local modems = require("lib.utils.modems")
 
-local modem = component.modem
 local portNumber = constants.machineStatusPort
 
 --這次開機的編號：Main 用它讓子主機發現 Main 重開；子主機用它組轉送訊息的 id。
@@ -132,7 +135,7 @@ local function setUplink(server)
     --送一則訊息給上層，最後一個參數固定帶 name（原始主機名稱）。
     local function forward(messageName, id, hops, maxHops, innerName, payload, origin)
         if state.mode == "direct" or state.mode == "relay" then
-            return pcall(modem.send, state.parent.address, portNumber, messageName, id, hops, maxHops, innerName, payload, origin)
+            return modems.send(state.parent.via, state.parent.address, portNumber, messageName, id, hops, maxHops, innerName, payload, origin)
         end
         return false
     end
@@ -145,12 +148,17 @@ local function setUplink(server)
         if state.mode == "direct" then
             local args = table.pack(...)
             args[args.n + 1] = name
-            return (pcall(modem.send, state.parent.address, portNumber, messageName, table.unpack(args, 1, args.n + 1)))
+            return modems.send(state.parent.via, state.parent.address, portNumber, messageName, table.unpack(args, 1, args.n + 1))
         elseif state.mode == "relay" then
             seq = seq + 1
             local id = name .. ":" .. bootId .. ":" .. seq
-            local payload = serialization.serialize(table.pack(...))
-            return (forward("relay_report", id, 0, constants.relayMaxHops, messageName, payload, name))
+            local args = table.pack(...)
+            local innerName, payload = messageName, args[1]
+            if args.n ~= 1 or type(payload) ~= "string" then
+                innerName = messageName .. "#t"
+                payload = serialization.serialize(args)
+            end
+            return (forward("relay_report", id, 0, constants.relayMaxHops, innerName, payload, name))
         end
         return false
     end
@@ -191,7 +199,7 @@ local function setUplink(server)
             elseif now >= nextProbe then
                 offers = {}
                 probeUntil = now + constants.networkResponseTime
-                pcall(modem.broadcast, portNumber, "uplink_probe", hostname.get())
+                modems.broadcast(portNumber, "uplink_probe", hostname.get())
             end
             return
         end
@@ -206,7 +214,7 @@ local function setUplink(server)
         if not waitingPong and now - lastPing >= constants.uplinkPingInterval then
             lastPing = now
             waitingPong = true
-            pcall(modem.send, state.parent.address, portNumber, "uplink_ping", hostname.get())
+            modems.send(state.parent.via, state.parent.address, portNumber, "uplink_ping", hostname.get())
         end
         --手動指定的上層出現了但目前接在別台：重新找一次（下一輪 probe 會選它）。
         local preferred = report.getPreferredParent()
@@ -214,17 +222,18 @@ local function setUplink(server)
             nextProbe = now + constants.uplinkRetryInterval
             offers = {}
             probeUntil = now + constants.networkResponseTime
-            pcall(modem.broadcast, portNumber, "uplink_probe", hostname.get())
+            modems.broadcast(portNumber, "uplink_probe", hostname.get())
         end
     end
 
     --只在找上層期間（offers 不是 nil）收 offer。已連上時的重新尋找（等手動指定的上層）
     --只接受指定的那台，其他回覆不換上層。
-    local function onOffer(sender, infoText, name)
+    local function onOffer(localAddress, sender, infoText, name)
         local info = readInfo(infoText)
         if info == nil or type(name) ~= "string" or offers == nil then return end
         if hasName(info.path, hostname.get()) then return end
         info.address = sender
+        info.via = localAddress
         info.name = name
         if state.mode == "searching" then
             table.insert(offers, info)
@@ -234,22 +243,22 @@ local function setUplink(server)
         end
     end
 
-    local function onMessage(_, _, sender, port, _, messageName, a, b, c, d, e, f)
+    local function onMessage(_, localAddress, sender, port, _, messageName, a, b, c, d, e, f)
         if port ~= portNumber then return end
         if messageName == "uplink_probe" then
             if type(a) == "string" and a ~= hostname.get() and connected() then
                 local info = ownInfo()
                 if not hasName(info.path, a) then
-                    pcall(modem.send, sender, portNumber, "uplink_offer", serialization.serialize(info), hostname.get())
+                    modems.send(localAddress, sender, portNumber, "uplink_offer", serialization.serialize(info), hostname.get())
                 end
             end
         elseif messageName == "uplink_offer" then
-            if not isMain() then onOffer(sender, a, b) end
+            if not isMain() then onOffer(localAddress, sender, a, b) end
         elseif messageName == "uplink_ping" then
             if connected() then
-                pcall(modem.send, sender, portNumber, "uplink_pong", serialization.serialize(ownInfo()), hostname.get())
+                modems.send(localAddress, sender, portNumber, "uplink_pong", serialization.serialize(ownInfo()), hostname.get())
             else
-                pcall(modem.send, sender, portNumber, "uplink_lost", hostname.get())
+                modems.send(localAddress, sender, portNumber, "uplink_lost", hostname.get())
             end
         elseif messageName == "uplink_pong" then
             if not isMain() and state.parent and sender == state.parent.address then
@@ -277,15 +286,22 @@ local function setUplink(server)
             local hops = (tonumber(b) or 0) + 1
             local maxHops = tonumber(c) or constants.relayMaxHops
             if isMain() then
-                local ok, args = pcall(serialization.unserialize, e)
-                if ok and type(args) == "table" and server.handleReport then
-                    server.handleReport(sender, d, f, table.unpack(args, 1, args.n or #args))
+                if server.handleReport == nil then return end
+                local inner = d:match("^(.*)#t$")
+                if inner == nil then
+                    server.handleReport(sender, d, f, e)
+                else
+                    local ok, args = pcall(serialization.unserialize, e)
+                    if ok and type(args) == "table" then
+                        server.handleReport(sender, inner, f, table.unpack(args, 1, args.n or #args))
+                    end
                 end
             elseif hops < maxHops and f ~= hostname.get() then
                 forward("relay_report", a, hops, maxHops, d, e, f)
             end
         end
     end
+    modems.openAll(portNumber)
     event.listen("modem_message", onMessage)
 
     return uplink

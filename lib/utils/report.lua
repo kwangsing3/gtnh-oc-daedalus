@@ -161,6 +161,26 @@ local function split(module, patch, full)
     return pieces
 end
 
+--把一個以鍵區分的表（例如 {機器位址 = 狀態}）切成數段，每段序列化後不超過 maxBytes（預設 maxPayload）。
+--收的一方逐段合併即可。單一項目就超過時那段會超過上限，送出時會被擋下。
+function report.chunkTable(tbl, maxBytes)
+    maxBytes = maxBytes or maxPayload
+    local whole = serialization.serialize(tbl)
+    if #whole <= maxBytes then return {whole} end
+    local pieces, chunk, size = {}, {}, 0
+    for k, v in pairs(tbl) do
+        local part = #serialization.serialize({[k] = v})
+        if size > 0 and size + part > maxBytes then
+            table.insert(pieces, serialization.serialize(chunk))
+            chunk, size = {}, 0
+        end
+        chunk[k] = v
+        size = size + part
+    end
+    if next(chunk) ~= nil then table.insert(pieces, serialization.serialize(chunk)) end
+    return pieces
+end
+
 --回傳要送出的訊息內容清單（每筆是一段序列化字串），並記下已送出的資料。
 --full 為 true 時整包重送。
 function report.collect(full)

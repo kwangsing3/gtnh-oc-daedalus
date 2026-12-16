@@ -5,12 +5,13 @@ local addRobotMachine = require("server.usecases.add-robot-machine")
 local serialization = require("serialization")
 local computer = require("computer")
 local hostname = require("lib.utils.hostname")
+local modems = require("lib.utils.modems")
+local report = require("lib.utils.report")
 
 local component = require("component")
 if not component.isAvailable("modem") then
     error("找不到網卡：主伺服器需要插入網卡或無線網卡才能執行。", 0)
 end
-local modem = component.modem
 
 local constants = require("configuration.constants")
 local portNumber = constants.machineStatusPort
@@ -38,18 +39,19 @@ local function listen(server)
     end
     event.listen("component_added", updateMachineList)
 
-    modem.open(portNumber)
+    -- Every network card listens; replies go out on the card the message came in on (see lib/utils/modems.lua).
+    modems.openAll(portNumber)
 
     local function isMain()
         -- Identifies as main
-        local function identifyAsMainServer(_, _, sender, port, _, messageName)
+        local function identifyAsMainServer(_, localAddress, sender, port, _, messageName)
             if port == portNumber and messageName == "are_you_the_main_server" then
-                modem.send(sender, portNumber, "I_am_the_main_server")
+                modems.send(localAddress, sender, portNumber, "I_am_the_main_server")
             end
         end
         event.listen("modem_message", identifyAsMainServer)
 
-        modem.broadcast(portNumber, "get_status")
+        modems.broadcast(portNumber, "get_status")
     end
 
     if server.serverData.isMain then
@@ -66,7 +68,7 @@ local function listen(server)
         end
 
         event.listen("modem_message", detectMainServer)
-        modem.broadcast(portNumber, "are_you_the_main_server")
+        modems.broadcast(portNumber, "are_you_the_main_server")
 
         -- Ignores response after timeout
         event.timer(
@@ -82,19 +84,16 @@ local function listen(server)
     else
         -- Server is local
         -- Sends it's statuses
-        local function sendStatuses(_, _, sender, port, _, messageName)
+        local function sendStatuses(_, localAddress, sender, port, _, messageName)
             if port == portNumber and messageName == "get_status" then
                 local updatedStatuses = {}
                 for address, status in pairs(server.statuses.multiblocks) do
                     updatedStatuses[address] = {state = status.state, problems = status.problems}
                 end
-                modem.send(
-                    sender,
-                    portNumber,
-                    "local_multiblock_statuses",
-                    serialization.serialize(updatedStatuses),
-                    hostname.get()
-                )
+                -- In pieces that fit a network packet
+                for _, text in ipairs(report.chunkTable(updatedStatuses)) do
+                    modems.send(localAddress, sender, portNumber, "local_multiblock_statuses", text, hostname.get())
+                end
             end
         end
         event.listen("modem_message", sendStatuses)
