@@ -763,6 +763,7 @@ autostocker.stop = crafting.stop
 
 local lastKeyword = searchKey.keyword
 local namesReading = false
+local namesMissingShown = false
 function autostocker.update(data)
     if inView and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
@@ -780,6 +781,10 @@ function autostocker.update(data)
     --中文名稱：樣板清單有變就登記要查的名稱，背景每次讀幾百行；讀完一輪、畫面開著時刷新一次
     pcall(wantNames)
     local okNames, reading = pcall(itemNames.step)
+    if not namesMissingShown and itemNames.missing() then
+        namesMissingShown = true
+        printLog("沒有中文名稱檔（data/item-names.txt），物品顯示英文；到命令列執行 setup dev 會在硬碟夠時下載", gui.accentColor())
+    end
     if okNames then
         if reading then namesReading = true
         elseif namesReading then

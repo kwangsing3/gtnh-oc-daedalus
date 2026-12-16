@@ -107,7 +107,8 @@ def main(zh_dir, en_dir, out):
     pairs = collections.defaultdict(collections.Counter)
     for k, ev in en.items():
         zv = zh.get(k)
-        if k.endswith('.name') and zv and cjk.search(zv) and ev and '%' not in ev and '§' not in ev:
+        # 物品是 *.name；流體（AE2 的流體樣板顯示流體名稱）多是 fluid.* 沒有 .name
+        if (k.endswith('.name') or k.startswith('fluid.')) and zv and cjk.search(zv) and ev and '%' not in ev and '§' not in ev:
             pairs[clean(ev)][clean(zv)] += 1
     names = {e: convert(c.most_common(1)[0][0]) for e, c in pairs.items()}
     names = {e: z for e, z in names.items() if e and z and e != z}

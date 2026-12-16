@@ -1700,7 +1700,10 @@ para-Phenylenediamine	對苯二胺
 180k Sp Coolant Cell	180k空間冷卻單元
 1G Neutronium Heat Capacitor	1G中子熱容
 2 Wall Marking	2 牆面標識
+2-Ethyl-1-Hexanol	2-乙基己醇
+2-Ethylanthrahydroquinone	2-乙基蒽氫醌
 2-Ethylanthrahydroquinone Cell	2-乙基氫蒽醌單元
+2-Ethylanthraquinone	2-乙基蒽醌
 2-Ethylanthraquinone Cell	2-乙基蒽醌單元
 256 Core Co-Processing Unit	256核並行處理單元
 29.5 Earth Days	29.5個地球日
@@ -1856,6 +1859,7 @@ Acid Cloud	酸雲
 Acid Generator	酸性發電機
 Acid Hazard Sign Block	強酸危險警示方塊
 Acid Ice Cream	酸冰淇淋
+Acid Naquadah Emulsion	酸性硅岩乳液
 Acidic	酸化
 Acorn Oak	橡果橡
 Actinium Cell	錒單元
@@ -2372,6 +2376,7 @@ Alloy Smelter	合金爐
 Allspice	多香果
 Alluring Skull	魅惑頭骨
 Almandine Flotation Froth Cell	鐵鋁榴石浮選泡沫單元
+Almandine Froth	鐵鋁榴石泡沫
 Almond	扁桃
 Almond Butter	扁桃仁醬
 Almond Sapling	扁桃樹苗
@@ -2498,6 +2503,7 @@ Ammonium Bifluoride Dust	氟化氫銨粉
 Ammonium Cell	銨單元
 Ammonium Nitrate Dust	硝酸銨粉
 Ammonium Nitrate Slurry Cell	硝酸銨漿液單元
+Ammonium Nitrate Solution	硝酸銨溶液
 Ammonium Tetrafluoroberyllate Cell	氟鈹酸銨單元
 Ammonium Tetrafluoroberyllate Dust	氟鈹酸銨粉
 Amnesiac's Stone	遺忘之石
@@ -2515,6 +2521,7 @@ An Acid Generator	酸性發電機
 An empty DNA Flask.	一個空的DNA樣品瓶
 An empty Plasmid Cell.	一個空的質粒樣品瓶
 An empty Sterilized Petri Dish.	一個空的無菌培養皿
+Anaerobic Oil Bacteria Fluid	石油厌氧菌液體
 Anaglyph Glasses	紅藍眼鏡
 Analog Signal Controller Box	模擬信號控制盒
 Analyst	品種分析儀
@@ -2577,6 +2584,7 @@ Angry Enderman	憤怒的末影人
 Angry Tobacco Pile	憤怒煙草堆
 Angry Zombie	紅眼僵屍
 Anguish of the Dead	死亡之痛苦
+Aniline	苯胺
 Aniline Cell	苯胺單元
 Animal Trap	捕獸籠
 Animate Only Visible Textures	僅繪製可見動畫紋理
@@ -2589,6 +2597,7 @@ Anode	陽極
 Anointing Paste	受魔之膏
 Antenna Casing (T1)	天線機械方塊（T1）
 Antenna Casing (T2)	天線機械方塊（T2）
+Anthracene	蒽
 Anthracene Cell	蒽單元
 Anti Block	純色方塊
 Anti-builder	反建器
@@ -2601,6 +2610,11 @@ Antimatter Containment Casing	反物質隔離機械方塊
 Antimatter Hatch	反物質倉
 Antimatter Render	反物質渲染
 Antimony Ion	銻離子
+Antimony Pentachloride	五氯化銻
+Antimony Pentachloride Solution	五氯化銻溶液
+Antimony Pentafluoride	五氟化銻
+Antimony Pentafluoride Solution	五氟化銻溶液
+Antimony Trichloride Solution	三氯化銻溶液
 Any Botania Flower	任意植物魔法的花
 Any EV Circuit	任意EV電路板
 Any HV Circuit	任意HV電路板
@@ -2884,6 +2898,7 @@ Atlas	地圖冊
 Atlas Plate	地圖板
 Atmosphere	大氣層
 Atmospheric Cleaner	大氣淨化者
+Atmospheric Gases	大氣氣體
 Atmospheric Intake Hatch	大氣層進氣倉
 Atmospheric Valve	氣閘
 Attack A.O.E	範圍攻擊
@@ -2953,6 +2968,7 @@ Awakened Ichorium Pickaxe	覺醒靈寶鎬
 Awakened Ichorium Shovel	覺醒靈寶鏟
 Awakened Ichorium Sword	覺醒靈寶劍
 Awakened Item Dislocator	覺醒物品錯位器
+Awkward Brew	粗制的藥水
 Axe Cleave Range	斧連鎖砍樹範圍
 Axe Head	斧刃
 Axe Head Cast	斧刃鑄模
@@ -3015,6 +3031,8 @@ Baconium Ore	培根礦石
 Baconmage	培根法師
 Baconman	培根人
 Baconman Head	培根人的頭
+Bacteria	細菌
+Bacteria Vector	細菌質粒
 Bacterial Cells	細菌細胞
 Bacterial Sludge	菌泥
 Bacterial Sludge Bucket	菌泥桶
@@ -3152,6 +3170,7 @@ Barley Flour	大麥麵粉
 Barley Seed	大麥種子
 Barley Seed Bag	大麥種子袋
 Barley Seeds	大麥種子
+Barnadafis Arboriatoris Fluid	巴納德喬木培養液
 Barnarda C Dandelion	巴納德C蒲公英
 Barnarda C Dandelion with Fruits	巴納德C飽滿的蒲公英
 Barnarda C Dirt	巴納德C泥土
@@ -3305,6 +3324,7 @@ Basic Wiremill	基礎線材軋機
 Basic Wood Cutter	基礎伐木器
 Basic World Accelerator	基礎世界加速器
 Basket	籃子
+Bastnasite Rarer Earth Oxide Suspension	氟碳鑭鈰罕土氧化物懸濁液
 Bat Bombs	爆炎魔蝠
 Bat Hat	蝙蝠帽子
 Bat King	蝙蝠之王
@@ -3369,6 +3389,7 @@ Beehive	蜂箱
 Beekeeper Upgrade	養蜂員升級
 Beep Card	蜂鳴卡
 Beer	啤酒
+Beer Yeast Fluid	啤酒酵母菌液體
 Beeswax	蜂蠟
 Beet	甜菜
 Beet Burger	甜菜漢堡
@@ -3450,6 +3471,7 @@ Bile Demon	膽汁惡魔
 Binder Composite	黏合胚料
 Binding	綁定結
 Binky's Skull	冰奇頭骨
+Binni Bacteria Fluid	雙桿菌液體
 Binnie Core	Binnie|核心
 Bio Ball	植物球
 Bio Carbon Plate	有機碳板
@@ -4210,6 +4232,7 @@ Blue Turn Floor Marking	藍色轉彎地面標記
 Blue Typewriter	藍色打字機
 Blue Unstable Beacon	藍色不穩定信標
 Blue Unstable Cube	藍色不穩定立方
+Blue Vitriol Water Solution	藍礬溶液
 Blue Wool Slab	藍色羊毛台階
 Blue:	藍：
 Bluebells	藍鈴花
@@ -4285,6 +4308,7 @@ Border Stone	鑲邊石頭
 Border Stone (Alternate)	鑲邊石頭（交替）
 Boreal Seeds	寒地之種
 Borer Essence	螟蟲精華
+Boric Acid	硼酸
 Boric Acid Cell	硼酸單元
 Boron Ion	硼離子
 Borosilicate Glass Block	硼玻璃方塊
@@ -4643,6 +4667,9 @@ Burning Blossom	火焰花
 Burning Easter Egg	燃燒復活節彩蛋
 Burning everything except flesh,\n you can feel the air change\n around you as you hold it...	會燒毀除了腐肉外的所有東西,\n拿著它的時候,\n周圍的空氣都灼熱起來...
 Burnt Li2BeF2UF4 Cell	枯竭熔鹽單元[Li2BeF2UF4]
+Burnt LiFBeF2ThF4UF4 Salt	枯竭鈾釷複合氟化物熔鹽
+Burnt LiFBeF2ZrF4U235 Salt	枯竭鈾235複合氟化物熔鹽
+Burnt LiFBeF2ZrF4UF4 Salt	枯竭鈾鋯複合氟化物熔鹽
 Burnt Quartz	焦黑石英
 Burnt Thorns	荊棘灰燼
 Bus Converter	總線轉換器
@@ -4650,6 +4677,7 @@ Bus Input Panel	總線輸入板
 Bus Randomizer	總線隨機發生器
 Bus Transceiver	總線收發器
 Bush	灌木叢
+Butanol	丁醇
 Butanol Cell	丁醇單元
 Butcher	屠夫
 Butchery Knife	屠刀
@@ -4666,6 +4694,7 @@ CESU Cart	CESU儲電車
 CF Backpack	建築泡沫背包
 CF Powder	建築泡沫
 CF Sprayer	建築泡沫噴槍
+CN3H7O3 Rocket Fuel	CN3H7O3火箭燃料
 CN3H7O3 Rocket Fuel Cell	CN3H7O3火箭燃料單元
 CONTROL: Safe locked.	控制: 保險箱已鎖.
 CONTROL: Safe unlocked.	控制: 保險箱已解鎖.
@@ -4694,6 +4723,7 @@ Cactus Fruit Juice	仙人掌果汁
 Cactus Fruit Seed	仙人掌果種子
 Cactus Juice	仙人掌汁
 Cactus Soup	仙人掌湯
+Cadaverine	屍胺
 Cadaverine Cell	屍胺單元
 Cadmium Ion	鎘離子
 Caesium Ion	銫離子
@@ -4708,6 +4738,7 @@ Cake Server	蛋糕服務器
 Calabi-Yau Manifold	卡拉比-丘流形
 Calcite	方解石
 Calcium Carbonate Dust	碳酸鈣粉
+Calcium Fluoride	氟化鈣
 Calcium Ion	鈣離子
 Calcium Sulfate (Gypsum) Dust	硫酸鈣（石膏）粉
 Calculation Processor	運算處理器
@@ -4780,6 +4811,7 @@ Caramel Ice Cream	焦糖冰淇淋
 Caramel Slime	焦糖史萊姆
 Carbon Dioxide	二氧化碳
 Carbon Dioxide Cell	二氧化碳單元
+Carbon Disulfide	二硫化碳
 Carbon Disulfide Cell	二硫化碳單元
 Carbon Ion	碳離子
 Carbon Monoxide Cell	一氧化碳單元
@@ -4962,6 +4994,7 @@ Caustic Comb	腐蝕蜂窩
 Caustic Drop	腐蝕液滴
 Caution Tape	警示膠帶
 Cave Johnson's Grenade Juice	約翰遜的炸彈檸檬汁
+Cave Johnsons Grenade Juice	約翰遜的炸彈檸檬汁
 Cave Spider	洞穴蜘蛛
 Cave Troll	洞穴巨魔
 Cave Vines	洞穴藤蔓
@@ -5120,6 +5153,7 @@ Chain Lightning	連鎖閃電
 Chainsaw	鏈鋸
 Chainsaw of the Stream	奔雷電鋸
 Chalcopyrite Flotation Froth Cell	黃銅礦浮選泡沫單元
+Chalcopyrite Froth	黃銅泡沫
 Chalice	聖餐杯
 Chalice (Filled)	聖餐杯（填滿的）
 Chalk	粉筆
@@ -5241,12 +5275,28 @@ Cheese Slice	奶酪片
 Cheese on Toast	乾酪土司
 Cheeseburger	奶酪漢堡
 Cheesecake	奶酪蛋糕
+Chemical Black Dye	黑色化學染料
+Chemical Blue Dye	藍色化學染料
+Chemical Brown Dye	棕色化學染料
+Chemical Cyan Dye	青色化學染料
 Chemical Dehydrator I	化學脫水機 I
 Chemical Dehydrator II	化學脫水機 II
 Chemical Dehydrator III	化學脫水機 III
 Chemical Dehydrator IV	化學脫水機 IV
 Chemical Grade Glass	化學級玻璃
+Chemical Gray Dye	灰色化學染料
+Chemical Green Dye	綠色化學染料
+Chemical Light Blue Dye	淡藍色化學染料
+Chemical Light Gray Dye	淡灰色化學染料
+Chemical Lime Dye	黃綠色化學染料
+Chemical Magenta Dye	品紅色化學染料
+Chemical Orange Dye	橙色化學染料
+Chemical Pink Dye	粉色化學染料
+Chemical Purple Dye	紫色化學染料
+Chemical Red Dye	紅色化學染料
 Chemical Wall Marking	化學牆面標識
+Chemical White Dye	白色化學染料
+Chemical Yellow Dye	黃色化學染料
 Chemically Inert Machine Casing	化學惰性機械方塊
 Cherry	櫻桃
 Cherry Boat	櫻花木船
@@ -5616,6 +5666,7 @@ Coal Ball	煤球
 Coal Chunk	煤塊
 Coal Coke	焦煤
 Coal Engine	煤炭引擎
+Coal Gas	煤氣
 Coal Gas Cell	煤氣單元
 Coal Generator	燃煤發電機
 Coal Jetpack	煤噴氣背包
@@ -5623,6 +5674,7 @@ Coal Powder	煤粉
 Coal Singularity	煤炭奇點
 Coal Tar	煤焦
 Coal Tar Cell	煤焦單元
+Coal Tar Oil	煤焦油
 Coal Tar Oil Cell	煤焦油單元
 Coalescence Core	聚集核心
 Coarse Dirt	砂土
@@ -5843,6 +5895,7 @@ Common Holly	冬青
 Common Hornbeam	鵝耳櫪
 Common Rowan	歐洲花楸
 Common Treasure	尋常藏寶袋
+Common Yeast Fluid	普通酵母菌液體
 Common Yew	紅豆杉
 Communications Dish	通訊雷達
 Compact Acacia Drawers 1x2	小型金合歡木抽屜（1x2）
@@ -6144,6 +6197,7 @@ Condensate Guidance Coil	凝聚態物質引導線圈
 Condensate Transformative Coil	凝聚態物質轉換線圈
 Condensed Fear	凝集之恐懼
 Condensed Soul Aspect	稠密靈魂要素
+Conditioned Bastnasite Mud	調製氟碳鑭鈰泥漿
 Conductive Iron	導電鐵錠
 Conductive Iron Ball	導電鐵磨球
 Conductive Iron Block	導電鐵塊
@@ -6605,6 +6659,7 @@ Creosote Can	雜酚油罐
 Creosote Capsule	雜酚油耐火膠囊
 Creosote Cell	雜酚油單元
 Creosote Clay Bucket	雜酚油黏土桶
+Creosote Oil	雜酚油
 Creosote Wood Block	雜酚油木方塊
 Crepitous	爆破粉末
 Crest Mount	紋章坐騎
@@ -6934,8 +6989,11 @@ Cyanite Singularity	藍晶奇點
 Cyanite plate	藍晶石板
 Cyanoacetic Acid Dust	氰乙酸粉
 Cyanoacrylate Polymer Cell	氰基丙烯酸酯聚合物單元
+Cyclohexane	環己烷
 Cyclohexane Cell	環己烷單元
+Cyclohexanone	環己酮
 Cyclohexanone Cell	環己酮單元
+Cyclopentadiene	環戊二烯
 Cylinder	圓柱
 Cypress Drawer	柏木抽屜
 Cypress Drawers 1x2	柏木抽屜（1x2）
@@ -7365,6 +7423,7 @@ Dense Hastelloy-N Plate	致密哈斯特洛依合金-N板
 Dense Hastelloy-W Plate	致密哈斯特洛依合金-W板
 Dense Hastelloy-X Plate	致密哈斯特洛依合金-X板
 Dense HeLiCoPtEr Plate	致密HeLiCoPtEr板
+Dense Hydrazine Fuel Mixture	濃縮肼火箭燃料
 Dense Hydrazine Rocket Fuel Cell	濃縮肼火箭燃料單元
 Dense Hypogen Plate	致密海珀珍板
 Dense Ice	堅冰
@@ -7488,6 +7547,7 @@ Diabolist Fork	妖魔之叉
 Diabolo Sauce	惡魔辣醬
 Diamantine Electron Tube	鑽石電子管
 Diameter:	直徑:
+Diaminotoluene	二氨基甲苯
 Diamond	金剛石
 Diamond Barrel	鑽石桶
 Diamond Block	鑽石塊
@@ -7554,6 +7614,7 @@ Diary of a Tinker	匠人日記
 Dice of Fate	命運骰子
 Dichloroacetic Acid Cell	二氯乙酸單元
 Diesel Ice Cream	柴油冰淇淋
+Diethylamine	二乙胺
 Diffusion Core	擴散核心
 Dig Depth	挖掘深度
 Dig Speed	挖掘速度
@@ -7568,8 +7629,12 @@ Digital Signal Controller Box	數字化信號控制器
 Digital Signal Receiver Box	數字化信號接收器
 Digital Singularity ME Storage Cell	數字奇點ME存儲元件
 Digital Thermometer	數碼溫度計
+Diluted Acetone	稀釋丙酮
+Diluted Bastnasite Mud	稀釋氟碳鑭鈰泥漿
 Diluted Fertilizer	稀釋肥料
 Diluted Mana Pool	稀釋魔力池
+Diluted Monazite Rare Earth Mud	稀釋獨居石稀土泥漿
+Diluted Monazite Sulfate	稀釋硫酸獨居石溶液
 Dim Prismarine	暗淡海晶石
 Dim Redcrystal	弱化紅晶
 Dim Sum	點心
@@ -7583,6 +7648,7 @@ Dimensional Transceiver (Deprecated)	空間傳送器（棄用）
 Dimensionally Transcendent Casing	超維度機械方塊
 Dimensionally Transcendent Plasma Forge	超維度等離子鍛爐
 Dingo	澳洲野狗
+Dinitrotoluene	二硝基甲苯
 Dinner Plate	餐盤
 Diode	二極管
 Diorite	閃長岩
@@ -7669,6 +7735,7 @@ Door	門
 Door Controller	門控器
 Door Factory	制門工廠
 Doppelgänger	另一個自我
+Doppelkorn	兩次蒸餾的科恩酒
 Dormant Livingwood Rod	休眠活木杖柄
 Double Abyssal Alloy Plate	雙重深淵合金板
 Double Actinium Plate	雙重錒板
@@ -7893,6 +7960,7 @@ Dried Dirt	乾燥泥土
 Dried Earth Dust	乾土粉
 Drill Intelligence	鑽頭智能
 Drill of the Rockbreaker	岩石粉碎者
+Drilling Fluid	鑽井液
 Dripping Comb	滴水蜂窩
 Dripstone	滴水石
 Dripstone Block	滴水石塊
@@ -8789,7 +8857,10 @@ Enhancement Spell	增強法術
 Enlarge	增廣
 Enlightened Clear Glass	螢光純淨玻璃
 Enlightened Fused Quartz	螢光石英玻璃
+Enriched Bacterial Sludge	放射性細菌污泥
 Enriched Draconium Egg	富集龍蛋
+Enriched Fertilizer	富集肥料
+Enriched Naquadah Goo	富集硅岩黏漿
 Enriched Naquadah Mass	富集硅岩團
 Enriched Naquadria Neutronium Sunnarium Alloy	富集超能硅岩中子陽光合金
 Enriched Naquadria Sunnarium Alloy	富集超能硅岩陽光合金
@@ -8798,27 +8869,47 @@ Enriched Sunnarium	富集陽光化合物
 Enriched Sunnarium Alloy	富集陽光化合物合金
 Enriched Uranium Nuclear Fuel	濃縮鈾核燃料
 Enriched X Sunnarium Alloy	富集X陽光合金
+Enriched-Naquadah-Rich Solution	高純富集硅岩溶液
 Ensorcelled Bookshelf	蘊魔書架
 Ent	樹人
 Ent Twig	樹人嫩芽
+Entangled Bedrockium Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態基岩
 Entangled Bedrockium Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態基岩單元
+Entangled Celestial Tungsten Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態天體鎢
 Entangled Celestial Tungsten Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態天體鎢單元
+Entangled Chromatic Glass Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態彩色玻璃
 Entangled Chromatic Glass Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態彩色玻璃單元
+Entangled Cosmic Neutronium Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態宇宙中子態素
 Entangled Cosmic Neutronium Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態宇宙中子態素單元
+Entangled Cosmic Solder Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態寰宇焊料
 Entangled Cosmic Solder Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態寰宇焊料單元
+Entangled Degenerate Quark Gluon Plasma Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態簡並誇克膠子等離子體
 Entangled Degenerate Quark Gluon Plasma Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態簡並誇克膠子等離子體單元
+Entangled Dimensionally Shifted Superfluid Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態維度偏移超流體
 Entangled Dimensionally Shifted Superfluid Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態維度偏移超流體單元
+Entangled Eternity Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態永恒
 Entangled Eternity Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態永恒單元
+Entangled Hypogen Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態海珀珍
 Entangled Hypogen Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態海珀珍單元
+Entangled Infinity Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態無盡
 Entangled Infinity Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態無盡單元
+Entangled Lossless Phonon Transfer Medium Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態無損聲子傳輸介質
 Entangled Lossless Phonon Transfer Medium Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態無損聲子傳輸介質單元
+Entangled MHDCSM Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態磁流體約束恒星物質
 Entangled MHDCSM Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態磁流體約束恒星物質單元
+Entangled MagMatter Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態磁物質
 Entangled MagMatter Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態磁物質單元
+Entangled Neutronium Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態中子
 Entangled Neutronium Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態中子單元
+Entangled SpaceTime Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態時空
 Entangled SpaceTime Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態時空單元
+Entangled Spatially Enlarged Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態擴大化空間流體
 Entangled Spatially Enlarged Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態擴大化空間流體單元
+Entangled Tachyon Rich Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態富快子時間流體
 Entangled Tachyon Rich Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態富快子時間流體單元
+Entangled Transcendent Metal Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態超時空金屬
 Entangled Transcendent Metal Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態超時空金屬單元
+Entangled Universium Bose-Einstein Condensate	糾纏玻色-愛因斯坦凝聚態宇宙素
 Entangled Universium Bose-Einstein Condensate Cell	糾纏玻色-愛因斯坦凝聚態宇宙素單元
 Enticing Crystal	誘引晶體
 Entity Analyzer	實體分析器
@@ -8865,6 +8956,7 @@ Environmental Enhancement Unit (ZPM)	環境優化單元（ZPM）
 Environmental Spell Modifier	法術修飾符：環境
 Envy Shard	妒忌碎片
 Enzyme	酶
+Enzyme Solution	酶溶液
 Epic Alloy Integrator	史詩金屬熔合者
 Epic Alloy Integrator II	史詩金屬熔合者 II
 Epic Alloy Integrator III	史詩金屬熔合者 III
@@ -9135,6 +9227,8 @@ Ethanol	乙醇
 Ethanol Bucket	乙醇桶
 Ethanol Can	乙醇罐
 Ethanol Capsule	耐火乙醇膠囊
+Ethanol Gasoline	乙醇汽油
+Ether	乙醚
 Ethereal Blood Stone	懸幽血石塊
 Ethereal Bloom	天域花
 Ethereal Boat	天域木船
@@ -9185,6 +9279,7 @@ Ethereal Wood Stairs	空靈木樓梯
 Etheric Sword	天域之劍
 Ethyl Cyanoacetate Cell	氰乙酸乙酯單元
 Ethyl Cyanoacrylate (Super Glue) Cell	氰基丙烯酸乙酯（502膠水）單元
+Ethylbenzene	乙苯
 Ethylbenzene Cell	乙苯單元
 Eucalyptus Boat	桉木船
 Eucalyptus Bookcase	桉木書架
@@ -9374,6 +9469,7 @@ Fake Creeper	虛假苦力怕
 Fake Essence Crystal	精華水晶贗品
 Fake Fluid Item	假流體物品
 Fake Item	假物品
+Fake Jägermeister	假冒野格牌利口酒
 Fallen Angel	墮天使
 Fallen Kanade	天降之奏
 Fallen Knight	墮落騎士
@@ -9439,8 +9535,12 @@ Fence (Tier 2)	護欄（二級）
 Fence (Tier 3)	護欄（三級）
 Fence (Tier 4)	護欄（四級）
 Fence (Tier 5)	護欄（五級）
+Fermentation Base	發酵基
 Fermented	發酵
+Fermented Bacterial Sludge	發酵的細菌污泥
+Fermented Reedwater	發酵甘蔗水
 Fermented Tea Leaf	發酵茶葉
+Fermented Wheat	發酵小麥酒
 Fermenter	發酵機
 Fermium Cell	鐨單元
 Fermium Dust	鐨粉
@@ -9449,6 +9549,8 @@ Fermium Ion	鐨離子
 Fermium Nugget	鐨粒
 Fermium Plasma Cell	鐨等離子體單元
 Fermium Plate	鐨板
+Ferrocene Solution	二茂鐵溶液
+Ferrocene Waste	二茂鐵廢水
 Ferrofern Leaf	鐵齒葉
 Fertile Pollen	肥沃的花粉
 Fertilization Unit (EV)	施肥模塊（EV）
@@ -9496,7 +9598,7 @@ Fiery Blood	炽熱的血液
 Fiery Blood Drop	炽熱的血液滴
 Fiery Boots	炽熱的靴子
 Fiery Bowstring	火焰弓弦
-Fiery Essence	炎之精華
+Fiery Essence	炽熱精華
 Fiery Essence Altar	炎之精華祭壇
 Fiery Essence Bucket	炽熱精華桶
 Fiery Helm	炽熱的頭盔
@@ -9539,6 +9641,7 @@ Filter Machine Casing	過濾器機械方塊
 Filter Pipe	過濾管道
 Filter Syntax	過濾語法
 Filter:	過濾：
+Filtered Bastnasite Mud	過濾氟碳鑭鈰泥漿
 Filtered Beam Output Hatch	過濾式束流輸出倉
 Filtered Buffer	過濾緩存器
 Filtered Conveyor Cover (Export)	過濾傳送帶覆蓋板（輸出）
@@ -9621,6 +9724,7 @@ Fire Omega Leggings	火`歐米伽護腿
 Fire Omega Plate	火`歐米伽胸甲
 Fire Pit	火坑
 Fire Protection Poppet	火焰守護娃娃
+Fire Resistant Brew	抗火藥水
 Fire Shard	火之碎片
 Fire Skeleton	火焰骷髏弓箭手
 Fire Starter	點火機
@@ -9659,6 +9763,7 @@ Fishing	垂釣
 Fishing Silverfish	釣魚蠹蟲
 Fishing Zombie	釣魚僵屍
 Fishing Zombie Pigman	捕魚僵屍豬人
+Fishy Brew	水肺藥水
 Fitted Abyssal Stone	勻稱深淵方塊
 Fitted Abyssal Stone Slab	勻稱深淵台階
 Fitted Abyssal Stone Stairs	勻稱深淵樓梯
@@ -9808,6 +9913,7 @@ Fluid Circuit Tier I	流體電路 I
 Fluid Circuit Tier II	流體電路 II
 Fluid Conduit	流體導管
 Fluid Detector Cover	流體探測覆蓋板
+Fluid Disease	液態瘟疫
 Fluid Display	流體偽裝方塊
 Fluid Drilling Rig	流體鑽機
 Fluid Drilling Rig II	流體鑽機 II
@@ -9839,6 +9945,7 @@ Fluid Regulator (UV)	流體校準器（UV）
 Fluid Regulator (UXV)	流體校準器（UXV）
 Fluid Regulator (ZPM)	流體校準器（ZPM）
 Fluid Sigil [Unimplemented]	流體印記[未實裝]
+Fluid Spirit	精神
 Fluid Storage Core	流體存儲核心
 Fluid Storage Core T1	流體存儲核心T1
 Fluid Storage Core T10	流體存儲核心T10
@@ -9865,6 +9972,7 @@ Fluix Slabs	福魯伊克斯台階
 Fluix Stairs	福魯伊克斯樓梯
 Fluorcaphite Dust	氟碳鈰礦粉
 Fluorcaphite Ore	氟碳鈰礦礦石
+Fluorescent DNA	熒光DNA
 Fluorescent Dye	熒光染料
 Fluoride Residue Mix	氟鹽渣混合物
 Fluorinated Uranium Hexafluoride (F-UF6) Cell	氟化六氟化鈾（F-UF6）單元
@@ -9873,8 +9981,10 @@ Fluorine Sparged LiFBeF2ThF4 Cell	氟滌LiFBeF2ThF4單元
 Fluorine Sparged LiFThF4 Cell	氟滌LiFThF4單元
 Fluorine Sparged T Salt Cell	氟滌枯竭釷熔鹽單元
 Fluorine Sparged TB Salt Cell	氟滌枯竭釷鈹熔鹽單元
+Fluorine-Rich Waste Liquid	富氟廢液
 Fluorite (F) Dust	氟石（F）粉
 Fluorite (F) Ore	氟石（F）礦石
+Fluoroantimonic Acid	氟銻酸
 Flutterlyzer	蝴蝶分析儀
 Flux Capacitor	通量電容器
 Flux Crystal Singularity	紅石水晶奇點
@@ -9938,6 +10048,7 @@ Forge Hammer	鍛造錘
 Forge of the Gods	諸神之鍛爐
 Forge of the Gods Renderer	諸神之鍛爐渲染器
 Forgotten Experience	遺忘的經驗
+Formaldehyde	甲醛
 Formaldehyde Catalyst	甲醛催化劑
 Formaldehyde Catalyst Dust	甲醛催化劑粉
 Formaldehyde Cell	甲醛單元
@@ -10124,6 +10235,7 @@ Full Mycelium Slab	菌絲台階
 Full Solar Panel	全載太陽能模塊
 Full-Board Immersion Device	全板浸沒設備
 Fully Fueled	燃料已裝滿
+Fulvic Acid	黃腐酸
 Fume Dissipator	煙霧驅散器
 Fume Filter	熏氣過濾器
 Fume Funnel	熏氣漏斗
@@ -10270,6 +10382,7 @@ Gears Wall Marking	齒輪牆面標識
 Geikielite Dust	鎂鈦礦粉
 Geikielite Ore	鎂鈦礦礦石
 Gelatin	明膠
+Gelatin Mixture	明膠混合物
 Gelatinous Slime	膠狀黏液
 Gelatinous Slime Drop	黏膠液滴
 Gelid Cryotheum	極寒之凜冰
@@ -10283,6 +10396,7 @@ Gemstone Dust	寶石粉
 Gene Database	基因數據庫
 Gene Sample	基因樣本
 General	通用
+General Purpose Fermenting Bacteria Fluid	通用酵母菌液體
 General Tso's Chicken	左宗棠雞
 Generating	生成中
 Generation Rate	產生效率
@@ -10290,10 +10404,12 @@ Generator	發電機
 Generator Sensor Kit	發電機傳感工具
 Generator Sensor Location Card	發電機傳感定位卡片
 Generator Upgrade	發電機升級
+Generic High Proof	無商標的高酒精度飲料（假酒）
 Genesis	起源
 Genetic Circuit	基因加工電路
 Genetic Imprinter	基因壓印機
 Genetic Machine	基因機器方塊
+Genetic Mutagen	遺傳誘變劑
 Genetic Replicator	基因複製機
 Genetic Sampler	基因採樣機
 Genetic Stabilizer Upgrade	基因穩定升級
@@ -10480,7 +10596,7 @@ Glowstone	熒石
 Glowstone Dust	熒石粉
 Glowstone Glass	熒石玻璃
 Glowstone Torch	熒石火把
-Glue	黏合劑
+Glue	凝膠
 Glue Block	凝膠方塊
 Glue Singularity	凝膠奇點
 Gluon	膠子
@@ -10841,6 +10957,7 @@ Green Turn Floor Marking	綠色轉彎地面標記
 Green Typewriter	綠色打字機
 Green Unstable Beacon	綠色不穩定信標
 Green Unstable Cube	綠色不穩定立方
+Green Vitriol Water Solution	綠礬溶液
 Green Wool Slab	綠色羊毛台階
 Green Wrapping Paper	綠色包裝紙
 Green:	綠：
@@ -10917,6 +11034,7 @@ Grisium Rotor	灰鈦合金轉子
 Grisium Screw	灰鈦合金螺絲
 Grog	蝕刻藥水
 Grossular Flotation Froth Cell	鈣鋁榴石浮選泡沫單元
+Grossular Froth	鈣鋁榴石泡沫
 Groucho Glasses	大鼻子面具
 Ground Cinnamon	肉桂粉
 Ground Garden	陸地菜園
@@ -10963,6 +11081,7 @@ H.S. Switch Track	高速轉轍軌道
 H.S. Track	高速軌道
 H.S. Transition Track	高速過渡軌道
 H.S. Wye Track	高速Y型軌道
+H8N4C2O4 Rocket Fuel	H8N4C2O4火箭燃料
 H8N4C2O4 Rocket Fuel Cell	H8N4C2O4火箭燃料單元
 HELL Emulation Upgrade	地獄環境升級
 HG-1223 Cell	HG-1223單元
@@ -11014,6 +11133,7 @@ Hafnium Ring	鉿環
 Hafnium Rod	鉿桿
 Hafnium Rotor	鉿轉子
 Hafnium Screw	鉿螺絲
+Hafnium Tetrachloride Solution	四氯化鉿溶液
 Half Complete Casing	半成品機械方塊
 Ham & Sweet Pickle Sandwich	火腿甜三明治
 Hambone	火腿塊
@@ -11059,6 +11179,7 @@ Hardened Mesh	硬化絲網
 Hardened Sand	硬化沙子
 Hardened Saw Blade	硬化鋸片
 Hardened Wood Cutter	硬化伐木器
+Harming Brew	傷害藥水
 Harmonic Compound	諧和化合物
 Harmonic Phonon Transmission Conduit	簡諧聲子傳輸管道
 Harvest	收獲
@@ -11172,6 +11293,7 @@ HeLiCoPtEr Screw	HeLiCoPtEr螺絲
 Heal	治療
 Healer	治愈方塊
 Healing Axe	治愈之斧
+Healing Brew	治愈藥水
 Healing Frame	治愈框架
 Heart	心臟
 Heart Canister	心之容器
@@ -11193,6 +11315,7 @@ Heat Sensor Hatch	熱傳感器倉
 Heat Vent	散熱片
 Heat-Capacity Reactor Plating	高熱容反應堆隔板
 Heat-Resistant Trinium Plated Casing	抗熱三元金屬鍍層機械方塊
+Heated Fulvic Acid	熱黃腐酸
 Heated Redstone Generator	高熱紅石發電機
 Heated Water	熱水
 Heater Shield	騎士盾
@@ -11244,6 +11367,7 @@ Heavy Eglin Steel Plate	重型埃格林鋼板
 Heavy Hellish Mud	重地獄泥
 Heavy Hypogen Plate	重型海珀珍板
 Heavy Maraging Steel 300 Plate	重型马氏體時效鋼300板
+Heavy Naquadah Fuel	重質硅岩燃料
 Heavy Nose Cone	重型前錐體
 Heavy Oil Cell	重油單元
 Heavy Osmiridium Plate	重型銥鋨合金板
@@ -11437,6 +11561,7 @@ Holding Track	扣留軌道
 Holey Bucket	多洞的黏土桶
 Holiday Cake	節日蛋糕
 Hollow Casing	中空機械方塊
+Hollow Tears	虛偽淚水
 Hollow Tears Bucket	虛偽淚水桶
 Holmium Ion	鈥離子
 Holo Glasses	全息眼鏡
@@ -11634,9 +11759,11 @@ Hydra Chop	九頭蛇肉排
 Hydra Head	九頭蛇頭
 Hydra Spawner	生成 九頭蛇
 Hydra Trophy	九頭蛇戰利品
+Hydrated Ammonium Nitrate Slurry	水合硝酸銨漿液
 Hydrated Lime Dust	氫氧化鈣粉
 Hydration Cell	水化單元
 Hydrator	水合器
+Hydrazine	肼
 Hydrazine Cell	肼單元
 Hydro Blades	水力發電槳葉
 Hydro Dam	水庫
@@ -11647,6 +11774,7 @@ Hydrogen	氫
 Hydrogen Chloride Mix Cell	氯化氫混合物單元
 Hydrogen Chlorine Mix	氫氯混合物
 Hydrogen Ion	氫離子
+Hydrogen Peroxide	過氧化氫
 Hydrogen Peroxide Cell	過氧化氫單元
 Hydrogen Pipe	氫氣管道
 Hydrogen Sulfide Cell	硫化氫單元
@@ -11818,6 +11946,7 @@ Impure Crocoite Dust	含雜赤鉛礦粉
 Impure Cryolite (F) Dust	含雜冰晶石（F）粉
 Impure Demicheleite (Br) Dust	含雜溴硫鉍（Br）粉
 Impure Demicheleite Dust	含雜溴硫鉍礦粉
+Impure Ferrocene Mixture	含雜二茂鐵混合物
 Impure Florencite Dust	含雜磷鋁鈰礦粉
 Impure Fluorcaphite Dust	含雜氟碳鈰礦粉
 Impure Fluorite (F) Dust	含雜氟石（F）粉
@@ -11838,6 +11967,7 @@ Impure Lautarite Dust	含雜碘鈣石粉
 Impure Lepersonnite Dust	含雜萊普生石粉
 Impure LiFBeF2 Cell	含雜LiFBeF2單元
 Impure Miessiite Dust	含雜鈀碲硒礦粉
+Impure Molten Salt Base	含雜熔鹽基
 Impure Nichromite Dust	含雜鎳鉻礦粉
 Impure Perroudite Dust	含雜溴硫銀汞粉
 Impure Polycrase Dust	含雜鍺鈾釔礦粉
@@ -11968,6 +12098,7 @@ Indalloy 140 Plate	鉍鉛合金140板
 Indigo	靛紫
 Indigo Blossom	靛藍花
 Indigo Dye	靛藍染料
+Indium Concentrate	銦富集溶液
 Indium Dust	銦粉
 Indium Ion	銦離子
 Inductive Furnace	感應爐
@@ -11997,6 +12128,8 @@ Industrial Precision Lathe	工業精密車床
 Industrial Sieve Casing	工業篩選機機械方塊
 Industrial Sledgehammer	工業鍛造錘
 Industrial Steam Engine	工業蒸汽引擎
+Industrial Strength Hydrofluoric Acid	工業氫氟酸
+Industrial Strength Hydrogen Chloride	工業氯化氫
 Industrial TNT	工業TNT
 Industrial Technical Block	工業工藝方塊
 Industrial Wand Charging Station	工業法杖充能站
@@ -12290,6 +12423,7 @@ Inverter	逆變器
 Inverter Card	反相卡
 Invincible	鎢質
 Invisibility Core	隱形核心
+Invisible Brew	隱身藥水
 Invisible Wings	隱形之翼
 Invite Player	邀請玩家
 Io Ash	木衛一灰燼
@@ -12304,6 +12438,7 @@ Io Stone	木衛一石頭
 Io Stone Dust	木衛一塵
 Io Surface Block	木衛一地表岩石
 Io Web	木衛一網
+Iodine	熔融碘
 Iodine Bolt	碘螺栓
 Iodine Capsule	碘酒膠囊
 Iodine Cell	碘單元
@@ -12379,6 +12514,7 @@ Iron Gear Box	鐵齒輪箱
 Iron Glass Door	鐵框玻璃門
 Iron Golem	鐵衛傀儡
 Iron Gravel Ore	鐵礦沙礫
+Iron II Chloride	氯化亞鐵
 Iron Ion	鐵離子
 Iron Lantern	鐵燈籠
 Iron Mace	鐵槌
@@ -12559,6 +12695,8 @@ Jelly Ice Cream	果凍冰淇淋
 Jellybeans	軟心豆粒糖
 Jerky	肉乾
 Jet	噴口
+Jet Fuel A	航空煤油A
+Jet Fuel No.3	航空煤油#3
 Jetpack	噴氣背包
 Jeweled Apple	鑽石蘋果
 Jeweler's Bench	珠寶商席
@@ -12656,6 +12794,8 @@ Kashinite Ore	硫銠銥礦礦石
 Kekimurus	貪食花
 KekzTech Error Coin	KekzTech錯誤硬幣
 Kelp	巨藻
+Kerogen	油母質
+Kerosene	煤油
 Kerosene Cell	煤油單元
 Ketchup	番茄醬
 Kettle	水壺
@@ -12741,6 +12881,7 @@ Koboldite Rod	妖金桿
 Koboldite Rotor	妖金轉子
 Koboldite Screw	妖金螺絲
 Koentus Village Book	卡恩塔斯村莊之書
+Korn	科恩酒
 Koru	銀蕨
 Krypton Cell	氪單元
 Krypton Ion	氪離子
@@ -12794,6 +12935,7 @@ Lamb Barley Soup	羊羔大麥湯
 Lamb Kebab	羊肉串
 Lamb with Mint Sauce	薄荷羊肉
 Lambda	λ粒子
+Lame Brew	遲緩藥水
 Lamington	拉明頓蛋糕
 Lamp	燈
 Lamp of Cinders	灰燼燒燈
@@ -13023,6 +13165,7 @@ Lead Ore	鉛礦石
 Lead Plate	鉛板
 Lead Slab	鉛台階
 Lead Stairs	鉛樓梯
+Lead-Zinc Solution	鉛鋅溶液
 Leaden	鉛質
 Leaden Singularity	鉛奇點
 Leaf Fletching	樹葉箭羽
@@ -13295,6 +13438,7 @@ Light Grey Insulated Wire	淡灰色絕緣線纜
 Light Grey Lamp	淡灰色燈
 Light Grey Lantern	淡灰色燈籠
 Light Grey Painter	淡灰色刷子
+Light Naquadah Fuel	輕質硅岩燃料
 Light Node	明亮節點
 Light Orb	光球
 Light Oxygen Tank	輕型氧氣罐
@@ -13427,7 +13571,9 @@ Liquefying	液化中
 Liquid       #short name for Liquid Argon contents level	氬
 Liquid    #short name for Liquid Nitrogen contents level	氮
 Liquid Air Fluid Hatch	液態空氣倉
+Liquid Argon	液態氬
 Liquid Array Location Card	流體陣列定位卡片
+Liquid Blueslime	液態藍史萊姆
 Liquid Cleaner	流體清理器
 Liquid Cleaning Core	流體清理核心
 Liquid Cleaning Tube	流體清理管道
@@ -13435,20 +13581,26 @@ Liquid DNA	液態DNA
 Liquid DNA Bucket	液態DNA桶
 Liquid DNA Can	液態DNA罐
 Liquid Death	死亡之水
+Liquid Ender	熔融末影珍珠
 Liquid Fluoride Thorium Reactor	液態氟釷反應堆
 Liquid Fueled Boiler Firebox	液態燃料燃燒室
 Liquid Glass	液態玻璃
+Liquid Hydrogen	液氫
 Liquid Hydrogen Cell [LOH]	液氫單元[LOH]
 Liquid Light	液體光芒
 Liquid Manager	流體管理器
-Liquid Methane	土衛六液態甲烷
+Liquid Methane	液態甲烷
+Liquid Nitrogen	液態氮
+Liquid Oxygen	液態氧
 Liquid Oxygen Cell [LOX]	液化氧單元[LOX]
 Liquid Redstone	熔融紅石
+Liquid Resin	液態樹脂
 Liquid Sensor Kit	流體傳感工具
 Liquid Sensor Location Card	流體傳感定位卡片
 Liquid Sensors	流體傳感器
 Liquid Slime Bucket	史萊姆黏液桶
 Liquid Slime Clay Bucket	史萊姆黏液黏土桶
+Liquid Sodium	液鈉
 Liquid Sunshine	液態陽光
 Liquid Sunshine Bucket	液態陽光桶
 Liquid Tin	熔融錫
@@ -13478,9 +13630,11 @@ Lithium Fluoride Ingot	氟化鋰錠
 Lithium Fluoride Nugget	氟化鋰粒
 Lithium Fluoride Plate	氟化鋰板
 Lithium Hydroperoxide Dust	過氧化氫鋰粉
+Lithium Hydroxide	氫氧化鋰
 Lithium Hydroxide Dust	氫氧化鋰粉
 Lithium Ion	鋰離子
 Lithium Mesh	鋰網
+Lithium Peroxide	過氧化鋰
 Lithium Peroxide Cell	過氧化鋰單元
 Lithium Peroxide Dust	過氧化鋰粉
 Lithium Plate	鋰板
@@ -13680,6 +13834,9 @@ Low Kinetic Wind Generator	低階風力動能發生機
 Low Load Power Line	低負載功率線纜
 Low Power IC	低功率IC
 Low Pressure Boiler Tank	低壓鍋爐
+Low Quality Naquadah Emulsion	低純硅岩乳液
+Low Quality Naquadah Solution	低純硅岩溶液
+Low Quality Naquadria Sulphate	低純硫酸超能硅岩
 Low Voltage Coil	LV線圈
 Low Voltage Wall Marking	LV 牆面標識
 Low energy	低耗能
@@ -14331,6 +14488,7 @@ Marshwood Drawers 2x2	沼澤木抽屜（2x2）
 Marshwood Trim	焦皮木橋接方塊
 Marshy Hive	沼澤蜂巢
 Marzipan	扁桃仁糖膏
+Mash	麥芽漿
 Mashed Potatoes	土豆泥
 Mashed Sweet Potatoes	紅薯泥
 Mask (Advanced Crystal Chip)	掩膜（先進晶體芯片）
@@ -14461,6 +14619,7 @@ Mead Capsule	蜂蜜陳釀膠囊
 Meadows Hive	草地蜂巢
 Mean Surface Temp	平均表面溫度
 Meat	肉
+Meat Extract	肉類提取物
 Meat Feast Pizza	肉宴披薩
 Meat Ice Cream	肉冰淇淋
 Meat Pie	肉餅
@@ -14853,6 +15012,7 @@ Mixer Casing	攪拌機機械方塊
 Mixing Bowl	攪拌缽
 Mjolnir	雷神之錘
 Mnemonic Matrix	記憶矩陣
+Mob Essence	怪物精華液
 Mob Essence Cell	怪物精華液單元
 Mob Grinder	怪物粉碎機
 Mob Soul	怪物靈魂
@@ -14946,6 +15106,8 @@ Molten Aluminum Clay Bucket	熔融鋁黏土桶
 Molten Ardite	熔融阿迪特
 Molten Ardite Bucket	熔融阿迪特桶
 Molten Ardite Clay Bucket	熔融阿迪特黏土桶
+Molten Bedrockium Ingots	熔融基岩錠
+Molten Blood Infused Iron	熔融注血鐵
 Molten Bronze	熔融青銅
 Molten Bronze Bucket	熔融青銅桶
 Molten Bronze Clay Bucket	熔融青銅黏土桶
@@ -15019,16 +15181,20 @@ Molten Silver Clay Bucket	熔融銀黏土桶
 Molten Steel	熔融鋼
 Molten Steel Bucket	熔融鋼桶
 Molten Steel Clay Bucket	熔融鋼黏土桶
+Molten Tin	熔融錫
 Molten Tin Bucket	熔融錫桶
 Molten Tin Clay Bucket	熔融錫黏土桶
+Molten Unstable Ingots	熔融不穩定金屬錠
 Molybdenum Electrode	鉬電極
 Molybdenum Ion	鉬離子
 Molybdenum Multipick	鉬複合稿
 Molybdenum Multispade	鉬複合鏟
 Monazite Flotation Froth Cell	獨居石浮選泡沫單元
+Monazite Froth	獨居石泡沫
 Monkey Puzzle	智利南洋杉
 Monocle	單片眼鏡
 Monocrystalline Silicon Boule	單晶硅
+Monomethylhydrazine	一甲基肼
 Monomethylhydrazine Cell	甲基肼單元
 Monster Jerky	僵屍肉乾
 Monster Spawner	刷怪籠
@@ -15133,12 +15299,14 @@ Mud Bricks Slab	泥磚台階
 Mud Bricks Stairs	泥磚樓梯
 Mud Scythe	泥巴鐮刀
 Muddy Axe	泥巴斧
+Muddy Bastnasite Rare Earth Solution	氟碳鑭鈰稀土濁溶液
 Muddy Boots	泥巴靴子
 Muddy Chestplate	泥巴胸甲
 Muddy Helmet	泥巴頭盔
 Muddy Hoe	泥巴鋤
 Muddy Leggings	泥巴護腿
 Muddy Mangrove Roots	沾泥的紅樹根
+Muddy Monazite Rare Earth Solution	獨居石稀土濁溶液
 Muddy Pickaxe	泥巴鎬
 Muddy Shovel	泥巴鏟
 Muddy Sword	泥巴劍
@@ -15162,6 +15330,7 @@ Munchdew	咀葉花
 Mundane Amulet	凡人護身符
 Mundane Amulet/Ring/Belt	凡人護身符/指環/腰帶
 Mundane Belt	凡人腰帶
+Mundane Brew	平凡的藥水
 Mundane Lengthening Catalyst	[平凡的]延時催化劑
 Mundane Power Catalyst	[平凡的]功率催化劑
 Mundane Ring	凡人指環
@@ -15175,7 +15344,7 @@ Mushroom Pouch	採菇袋
 Mushroom Powder	蘑菇粉
 Mushroom Risotto	牛肝菌燴飯
 Mushroom Soup	蘑菇湯
-Mushroom Stew	蘑菇煲
+Mushroom Stew	燉蘑菇
 Music Disc	音樂唱片
 Musical Block	音樂方塊
 Must be placed on the Ground.	必須放在地上.
@@ -15333,6 +15502,7 @@ Nanosuit Boots of the Traveller	納米旅行者之靴
 Nanosuit Goggles of Revealing	納米揭示護目鏡
 Nanosuit Wings	納米羽翼
 Nanotube Spool	納米管卷軸
+Naphthalene	萘
 Naphthalene Cell	萘單元
 Naquadah	硅岩
 Naquadah Alloy Block	硅岩合金塊
@@ -15341,10 +15511,24 @@ Naquadah Alloy Fusion Casing	硅岩合金聚合機械方塊
 Naquadah Alloy Ingot	硅岩合金錠
 Naquadah Alloy Multipick	硅岩合金複合鎬
 Naquadah Alloy Multispade	硅岩合金複合鏟
+Naquadah Asphalt	硅岩瀝青
+Naquadah Based Liquid Fuel Mk-I	硅岩基流體燃料 Mk-I
+Naquadah Based Liquid Fuel Mk-I (Depleted)	硅岩基流體燃料 Mk-I（枯竭的）
+Naquadah Based Liquid Fuel Mk-II	硅岩基流體燃料 Mk-II
+Naquadah Based Liquid Fuel Mk-II (Depleted)	硅岩基流體燃料 Mk-II(枯竭的)
+Naquadah Based Liquid Fuel Mk-III	硅岩基流體燃料 Mk-III
+Naquadah Based Liquid Fuel Mk-III (Depleted)	硅岩基流體燃料 Mk-III（枯竭的）
+Naquadah Based Liquid Fuel Mk-IV	硅岩基流體燃料 Mk-IV
+Naquadah Based Liquid Fuel Mk-IV (Depleted)	硅岩基流體燃料 Mk-IV（枯竭的）
+Naquadah Based Liquid Fuel Mk-V	硅岩基流體燃料 Mk-V
+Naquadah Based Liquid Fuel Mk-V (Depleted)	硅岩基流體燃料 Mk-V（枯竭的）
 Naquadah Coil Block	硅岩線圈方塊
+Naquadah Emulsion	硅岩乳液
 Naquadah Fuel Refinery	硅岩燃料精煉廠
 Naquadah Fuel Refinery Casing	硅岩燃料精煉機械方塊
 Naquadah GT Credit	硅岩GT幣
+Naquadah Gas	硅岩氣
+Naquadah Goo	硅岩黏漿
 Naquadah Mass	硅岩團
 Naquadah Multipick	硅岩複合鎬
 Naquadah Multispade	硅岩複合鏟
@@ -15359,8 +15543,12 @@ Naquadah Reactor Mk-IV	硅岩反應堆 Mk-IV
 Naquadah Reactor Mk-V	硅岩反應堆 Mk-V
 Naquadah Reinforced Block	硅岩強化方塊
 Naquadah Reinforced Distillation Casing	硅岩強化蒸餾機械方塊
+Naquadah Solution	硅岩溶液
 Naquadah doped Monocrystalline Silicon Boule	硅岩摻雜的單晶硅
 Naquadah doped Wafer	硅岩摻雜的晶圓
+Naquadah-Adamantium Solution	硅岩-精金溶液
+Naquadah-Rich Solution	高純硅岩溶液
+Naquadria Goo	超能硅岩黏漿
 Naquadria Mass	超能硅岩團
 Naquadria Multipick	超能硅岩複合鎬
 Naquadria Multispade	超能硅岩複合鏟
@@ -15368,6 +15556,7 @@ Naquadria Plasma Parfait	超能硅岩等離子體芭菲
 Naquadria Singularity	超能硅岩奇點
 Naquadria-Iron Plate	超能硅岩鐵板
 Naquadria-Reinforced Water Plant Casing	超能硅岩強化淨水廠機械方塊
+Naquadria-Rich Solution	高純超能硅岩溶液
 Naquarite Universal Insulator Foil	硅岩通用絕緣箔
 Narslimmus	黏球草
 Native	澳大利亞土著
@@ -15488,6 +15677,7 @@ Netherite Sword	下界合金劍
 Nethermind	下界之核
 Netherrack	地獄岩
 Netherrack Brick	地獄岩磚塊
+Netherrack Froth	地獄岩泡沫
 Network Analyzer	電網分析儀
 Network Card	網卡
 Network Conduit (OC)	網絡導管（OC）
@@ -15538,16 +15728,19 @@ Nichromite Dust	鎳鉻礦粉
 Nichromite Ore	鎳鉻礦礦石
 Nickel Cluster	鎳礦簇
 Nickel Flotation Froth Cell	鎳礦浮選泡沫單元
+Nickel Froth	鎳泡沫
 Nickel Ingot	鎳錠
 Nickel Ion	鎳離子
 Nickel Multispade	鎳複合鏟
 Nickel Ore	水星鎳礦石
 Nickel Singularity	鎳奇點
+Nickel Sulfate Water Solution	硫酸鎳溶液
 Nickel-Zinc Ferrite Block	鎳鋅鐵氧體塊
 Nickel-Zinc Ferrite Multispade	鎳鋅鐵氧體複合鏟
 Nickelback	鎳葉
 Night Upgrade	夜間升級
 Night Vision	夜視
+Night Vision Brew	夜視藥水
 Nightmare	夢魘马
 Nightshade	夜顛茄
 Nightshade Motif	裝飾夜顛茄
@@ -15586,12 +15779,18 @@ Nitinol 60 Spring	鎳鈦諾60彈簧
 Nitinol-60 Pipe Casing	鎳鈦諾60管道方塊
 Nitor	閃耀之光
 Nitor Gas	閃耀之光氣體
+Nitric Monazite Leached Concentrate	濃縮硝酸獨居石浸出溶液
+Nitric-Leached Monazite Mixture	硝酸獨居石浸出混合物
 Nitro Creeper	硝基苦力怕
+Nitrobenzene	硝基苯
 Nitrobenzene Cell	硝基苯單元
 Nitrogen	氮氣
 Nitrogen Ion	氮離子
+Nitrogen Tetroxide	四氧化二氮
 Nitrogen Tetroxide Cell	四氧化二氮單元
 Nitrogen and Oxygen	氮氣與氧氣
+Nitrogenated Bastnasite Rarer Earth Oxides	氮化氟碳鑭鈰罕土氧化物
+Nitrogenated Monazite Rare Earth Concentrate	濃縮氮化獨居石稀土溶液
 Nitronic Singularity	閃瞬奇點
 Nitrous Oxide Cell	一氧化二氮單元
 No	否
@@ -15662,6 +15861,7 @@ Nuclear Battery	核電池
 Nuclear Chemistry [FFPP]	反應堆燃料加工廠手冊
 Nuclear Salt Processing Plant	反應堆熔鹽加工廠
 Nuclear Star	核能之星
+Nuclear Waste	核廢水
 Nuclear Waste Cell	核廢水單元
 Nugget	粒
 Nugget / Native Cluster	礦簇/粒
@@ -16091,6 +16291,7 @@ Owlet's Wing	小貓頭鷹之翼
 Owner	擁有者
 Owner detector	所有者檢測機
 Owner:	擁有者：
+Oxalate	草酸
 Oxidized Chiseled Copper	氧化的雕紋銅塊
 Oxidized Copper	氧化的銅塊
 Oxidized Copper Bulb	氧化的銅燈
@@ -16355,8 +16556,10 @@ Pedometer	計步器
 Pellets of RTG Fuel	放射性同位素燃料靶丸
 Pencil Glasses	鉛筆眼鏡
 Penguin	企鵝
+Penicillin	青黴素
 Pentacle	五芒星陣
 Pentlandite Flotation Froth Cell	鎳黃鐵礦浮選泡沫單元
+Pentlandite Froth	鎳黃鐵泡沫
 Peppercorn	胡椒
 Peppercorn Sapling	胡椒樹苗
 Peppermint	薄荷糖
@@ -16466,6 +16669,7 @@ Pico Circuit of Polychrome Contest	彩虹競賽時代的皮米電路
 Pico Wafer	皮米晶圓
 Piercing	穿刺
 Piercing Arrow	穿刺箭
+Pig Iron	生鐵
 Pig Iron Ingot	生鐵錠
 Pig Iron Multipick	生鐵複合鎬
 Pig Iron Multispade	生鐵複合鏟
@@ -16522,6 +16726,7 @@ Pine Label	松木標簽
 Pine Leaves	松樹樹葉
 Pine Log	松樹原木
 Pine Map Frame	松木地圖框架
+Pine Oil	松油
 Pine Oil Cell	松油單元
 Pine Painting Frame	松木畫框
 Pine Plank Cover	松木木板覆蓋板
@@ -16703,6 +16908,7 @@ Plate of Battery Alloy	電池合金板
 Platformed Plate	底板
 Platina Leaf	鉑族葉
 Platinum Flotation Froth Cell	鉑礦浮選泡沫單元
+Platinum Froth	鉑泡沫
 Platinum GT Credit	鉑GT幣
 Platinum Group Catalyst	鉑系金屬催化劑
 Platinum Ingot	鉑錠
@@ -16780,6 +16986,9 @@ Plutonium 238 Nugget	鈽-238粒
 Plutonium 238 Plate	鈽-238板
 Plutonium 241 Multipick	鈽-241複合鎬
 Plutonium 241 Multispade	鈽-241複合鏟
+Plutonium Based Liquid Fuel	鈽基流體燃料
+Plutonium Based Liquid Fuel (Depleted)	鈽基流體燃料(枯竭的)
+Plutonium Based Liquid Fuel (Excited State)	鈽基流體燃料(激發態)
 Plutonium Fuel Rod	鈽燃料棒
 Plutonium Ion	鈽離子
 Plutonium Residue Mix	鈽渣混合物
@@ -16810,6 +17019,7 @@ Poison Silverfish	劇毒蠹蟲
 Poison Skeleton	劇毒骷髏弓箭手
 Poison Spider	劇毒蜘蛛
 Poisoned	猛毒
+Poisonous Brew	劇毒藥水
 Pokefennium Singularity	鐵血奇點
 Polar Bear	北極熊
 Polished Andesite	拋光安山岩
@@ -16851,6 +17061,7 @@ Pollen Collection Kit	花粉收集裝備
 Pollen Scrubber Upgrade	花粉洗滌塔升級
 Pollidisiac	畜牧花
 Polluted Soil	污染的土壤
+Pollution	污染物
 Pollution Detection Device	污染探測儀
 Pollution per second	污染
 Polonium 210 Cell	釙-210單元
@@ -16869,10 +17080,14 @@ Poltergeist	整蠱幽靈
 Polycaprolactam Multispade	聚己內醯胺複合鏟
 Polycrase Dust	鍺鈾釔礦粉
 Polycrase Ore	鍺鈾釔礦礦石
+Polymerase	聚合酶
+Polymerizing Bacteria	聚合菌
 Polynesia Charm	波利尼西亞之咒
 Polyphenylene Sulfide Multispade	聚苯硫醚複合鏟
 Polyphenylene Sulfide Singularity	聚苯硫醚奇點
 Polytetrafluoroethylene Multispade	聚四氟乙烯複合鏟
+Polytetrahydrofuran	聚四氫呋喃
+Polyurethane	聚氨酯
 Polyurethane Cell	聚氨酯單元
 Polyvinyl Chloride Singularity	聚氯乙烯奇點
 Pomegranate	石榴
@@ -16951,6 +17166,7 @@ Potassium Ethyl Xanthate Dust	乙基黃原酸鉀粉
 Potassium Hydroxide Dust	氫氧化鉀粉
 Potassium Ion	鉀離子
 Potassium Nitrate Dust	硝酸鉀粉
+Potassium Permanganate Solution	高錳酸鉀溶液
 Potato Bag	马鈴薯袋
 Potato Cakes	薯泥餅
 Potato Cannon Turret	土豆加農炮塔
@@ -17063,6 +17279,7 @@ Pressure Resistant Wall	耐壓牆
 Pressure Tube	壓力管道
 Pressurized Fluid Conduit	高壓流體導管
 Pressurized Fluid Tank	高壓流體箱
+Pressurized Water	加壓水
 Pride Shard	傲慢碎片
 Primal	始源
 Primal Charm	元始魔力
@@ -17156,6 +17373,7 @@ Promethium Dust	鉕粉
 Promethium Ingot	鉕錠
 Promethium Ion	鉕離子
 Promethium Nugget	鉕粒
+Propionic Acid	丙酸
 Propionic Acid Cell	丙酸單元
 Propolis	蜂膠
 Prospector's Log	探礦記錄
@@ -17428,6 +17646,7 @@ Purpur Pillar	紫珀柱
 Purpur Slab	紫珀台階
 Purpur Stairs	紫珀樓梯
 Purpura	紫香粉末
+Putrescine	腐胺
 Putrescine Cell	腐胺單元
 Puzzle Master	謎題大師
 Pyrite	黃鐵
@@ -17437,6 +17656,7 @@ Pyrolusium Leaf	軟錳葉
 Pyrolyse Oven	熱解爐
 Pyrolyse Oven Casing	熱解爐機械方塊
 Pyrope Flotation Froth Cell	鎂鋁榴石浮選泡沫單元
+Pyrope Froth	鎂鋁榴石泡沫
 Pyrotheum Cell	烈焰之炽焱單元
 Pyrotheum Dust	炽焱之塵
 Pyrotheum Heating Hatch	炽焱輸入倉
@@ -17725,6 +17945,7 @@ Raining	下雨中
 Rainmaker	造雨機
 Raintank	集雨蓄水槽
 Raisin Cookies	葡萄乾餅乾
+Raisin Juice	葡萄汁
 Raisin Juice Cell	葡萄汁單元
 Raisins	葡萄乾
 Random Access Memory Chip	RAM芯片
@@ -17812,6 +18033,7 @@ Raw Cryolite (F) Ore	粗冰晶石（F）礦石
 Raw Crystal Chip	晶體芯片原料
 Raw Crystal Chip Parts	晶體芯片碎片
 Raw Cylinder	粗制氣缸
+Raw DNA	原生 DNA
 Raw Deep Dark Portal Block	漆黑之門粗胚
 Raw Demicheleite (Br) Ore	粗溴硫鉍（Br）礦石
 Raw Demicheleite Ore	粗溴硫鉍礦石
@@ -17967,6 +18189,7 @@ Reading Glasses	老花鏡
 Reads Research result	讀取研究結果
 Ready	準備就緒
 Real Bottled Jägermeister!	瓶裝正牌野格牌利口酒!
+Real Jägermeister!	正牌野格牌利口酒!
 Realized Quantum Mainframe Rack	具現化的量子主機組架
 Really Ultimate Battery	真·終極電池
 Reanimated Enderman Head	復蘇末影人頭
@@ -18044,6 +18267,7 @@ Red Line Floor Marking	紅色線條地面標識
 Red Maple	紅花槭
 Red Metal Platform	紅色金屬平台
 Red Metal Post	紅色金屬樁
+Red Mud Slurry	赤泥漿
 Red Nether Brick Slab	紅色地獄磚台階
 Red Nether Brick Stairs	紅色地獄磚樓梯
 Red Nether Brick Wall	紅色地獄磚牆
@@ -18136,6 +18360,7 @@ Redstone Flux Cart	RF儲能車
 Redstone Flux Loader	RF能量裝載機
 Redstone Flux Unloader	RF能量卸載機
 Redstone Flux Wall Marking	RF 牆面標識
+Redstone Froth	紅石泡沫
 Redstone I/O	紅石I/O端口
 Redstone Inversion Torch	紅石轉換火把
 Redstone Max Upgrade	紅石升級（最大）
@@ -18237,6 +18462,7 @@ Reflection	鏡像體
 Refractory Capsule	耐火膠囊
 Refractory Wax	耐火蜂蠟
 Refried Beans	炸豆泥
+Regenerating Brew	再生藥水
 Registry	圖鑑
 Registry Order	注冊表順序
 Registry name	注冊表名稱
@@ -18622,6 +18848,7 @@ Rowan Trim	山梨木橋接方塊
 Rowan Wood	山梨木
 Rowan Wood Door	山梨木門
 Royal Jelly	蜂王漿
+Rp-1 Rocket Fuel	RP-1火箭燃料
 Rubber	橡膠
 Rubber Ball	橡膠球
 Rubber Boots	橡膠靴
@@ -19071,6 +19298,9 @@ Seared Window	焦黑視窗
 Seat	座椅
 Seat Back	座椅背
 Seaweed	海帶
+Seaweed Broth	海藻基質
+Seaweed Byproducts	海藻副產
+Seaweed Concentrate	濃縮海藻溶液
 Seaweed Crop	海帶作物
 Seaweed Seed	海帶種子
 Seawolf	海之狼
@@ -19603,7 +19833,7 @@ Slotted Book	中空書
 Slow	緩慢
 Slowing Frame	減速框架
 Slowness	緩慢
-Sludge	污泥
+Sludge	菌泥
 Sludgeling	菌泥蟲
 Slurp	嘶溜嘶溜
 Small Acid Battery	小型酸電池
@@ -19926,6 +20156,8 @@ Sodium Hydroxide	氫氧化鈉
 Sodium Ion	鈉離子
 Sodium Nitrate Dust	硝酸鈉粉
 Sodium Plate	鈉板
+Sodium Potassium	鈉鉀共晶合金
+Sodiumfluorosilicate	氟硅酸鈉
 Soft Clay Jar	軟黏土罐
 Soft Mallet	軟錘
 Soft Pretzel	椒鹽脆餅
@@ -20199,8 +20431,10 @@ Spellslinger's Ring of the Earth	施法者的大地指環
 Spent LFTR Fuel I Cell	枯竭液態氟釷反應堆燃料1單元
 Spent LFTR Fuel II Cell	枯竭液態氟釷反應堆燃料2單元
 Spessartine Flotation Froth Cell	錳鋁榴石浮選泡沫單元
+Spessartine Froth	錳鋁榴石泡沫
 Sphalerite	閃鋅
 Sphalerite Flotation Froth Cell	閃鋅礦浮選泡沫單元
+Sphalerite Froth	閃鋅泡沫
 Sphalerite with Stardust	閃鋅星塵
 Spice Bun	香料圓麵包
 Spice Leaf	香料葉
@@ -20227,8 +20461,20 @@ Spirit Bucket	精神桶
 Spirit Portal	精神之門
 Spirit of Otherwhere	他處之靈
 Spitfire Skeleton	暴虐骷髏弓箭手
+Splash Fire Resistant Brew	噴濺抗火藥水
+Splash Fishy Brew	噴濺型水肺藥水
+Splash Harming Brew	噴濺傷害藥水
+Splash Healing Brew	噴濺治愈藥水
+Splash Invisible Brew	噴濺隱身藥水
+Splash Lame Brew	噴濺型遲緩藥水
+Splash Night Vision Brew	噴濺型夜視藥水
+Splash Poisonous Brew	噴濺型劇毒藥水
 Splash Potion of Instability	噴濺型 不穩定藥水
 Splash Potion of Purity	噴濺型 淨化藥水
+Splash Regenerating Brew	噴濺型再生藥水
+Splash Strength Brew	噴濺型力量藥水
+Splash Swiftness Brew	噴濺型迅捷藥水
+Splash Weakening Brew	噴濺型虛弱藥水
 Splat Axe	噼裡啪啦斧
 Splicer	基因拼接器
 Split Pea Soup	豌豆湯
@@ -20298,6 +20544,7 @@ Square Flourescent Light	方形熒光燈
 Square Glass	四方玻璃
 Squeegee	刮刀
 Squeezer	榨汁機
+Squid Ink	墨水
 Staballoy Bolt	貧鈾合金螺栓
 Staballoy Cell	貧鈾合金單元
 Staballoy Construct	貧鈾合金結構
@@ -20475,6 +20722,7 @@ Steam Valve (HV)	蒸汽閥（HV）
 Steam Valve (IV)	蒸汽閥（IV）
 Steam Valve (LV)	蒸汽閥（LV）
 Steam Valve (MV)	蒸汽閥（MV）
+Steam-Cracked Bastnasite Mud	蒸汽裂化氟碳鑭鈰泥漿
 Steamed Peas	清蒸豌豆
 Steamed Spinach	清蒸菠菜
 Steamed Tea Leaf	蒸制茶葉
@@ -20690,11 +20938,32 @@ Stray	流浪者
 Streaming Upload Method	流式上傳方法
 Streamlined Casting	流線型鑄造器
 Streamlined Casting Casing	流線型鑄造機械方塊
+Strength Brew	力量藥水
 Strengthen	強化
 Strengthened Catalyst	[加強]催化劑
 Strengthened Glass	強化玻璃
 Strengthened Inanimate Machine Casing	強化無機機械方塊
 Strengthened Mining Pipe	強化鋼筋挖掘管道
+Stretched Fire Resistant Brew	加長抗火藥水
+Stretched Fishy Brew	加長水肺藥水
+Stretched Invisible Brew	加長隱身藥水
+Stretched Lame Brew	加長遲緩藥水
+Stretched Night Vision Brew	加長夜視藥水
+Stretched Poisonous Brew	加長劇毒藥水
+Stretched Regenerating Brew	加長再生藥水
+Stretched Splash Fire Resistant Brew	加長噴濺抗火藥水
+Stretched Splash Fishy Brew	加長噴濺型水肺藥水
+Stretched Splash Invisible Brew	加長噴濺隱身藥水
+Stretched Splash Lame Brew	加長噴濺型遲緩藥水
+Stretched Splash Night Vision Brew	加長噴濺型夜視藥水
+Stretched Splash Poisonous Brew	加長噴濺型劇毒藥水
+Stretched Splash Regenerating Brew	加長噴濺型再生藥水
+Stretched Splash Strength Brew	加長噴濺型力量藥水
+Stretched Splash Swiftness Brew	加長噴濺型迅捷藥水
+Stretched Splash Weakening Brew	加長噴濺型虛弱藥水
+Stretched Strength Brew	加長力量藥水
+Stretched Swiftness Brew	加長迅捷藥水
+Stretched Weakening Brew	加長虛弱藥水
 Stringy Comb	纖維蜂窩
 Stripes Transport Pipe	條紋管道
 Stripped Acacia Log	去皮金合歡原木
@@ -20755,6 +21024,18 @@ Stripped Warped Stem	去皮詭異菌柄
 Stripped Willow Log	去皮柳樹原木
 Stripped Willow Wood	去皮柳木
 Strong Bronze Machine Casing	強化青銅機械方塊
+Strong Harming Brew	加強傷害藥水
+Strong Healing Brew	加強治愈藥水
+Strong Poisonous Brew	加強劇毒藥水
+Strong Regenerating Brew	加強再生藥水
+Strong Splash Harming Brew	加強噴濺傷害藥水
+Strong Splash Healing Brew	加強噴濺治愈藥水
+Strong Splash Poisonous Brew	加長噴濺型劇毒藥水
+Strong Splash Regenerating Brew	加強噴濺型再生藥水
+Strong Splash Strength Brew	加強噴濺型力量藥水
+Strong Splash Swiftness Brew	加強噴濺型迅捷藥水
+Strong Strength Brew	加強力量藥水
+Strong Swiftness Brew	加強迅捷藥水
 Stronghold Book	要塞之書
 Stronghold Shield	要塞屏障
 Strontium 90 Cell	鍶-90單元
@@ -20804,6 +21085,7 @@ Sudoku	數獨
 Sugar Beet	甜菜
 Sugar Charcoal	糖炭
 Sugar Coke	糖焦炭
+Sugar Whine	糖漿
 Sugary	含糖
 Sugary Dough	甜麵團
 Suicide Injection	自盡注射劑
@@ -20814,7 +21096,11 @@ Sulfur Ore	金星硫礦石
 Sulfur Singularity	硫奇點
 Sulfur-Doped Galvania Residue	摻硫鋅葉混合物
 Sulfur-Doped Plumbilia Residue	摻硫鉛葉殘留物
+Sulfuric Apatite Mix	硫酸-磷灰石混合物
+Sulfuric Coal Tar Oil	含硫煤焦油
 Sulfuric Coal Tar Oil Cell	含硫煤焦油單元
+Sulfuric Lithium Mix	硫酸鋰混合物
+Sulfurous Acid	亞硫酸
 Sulphur Powder	硫磺粉
 Summer Radish Salad	水蘿卜沙拉
 Summer Squash with Radish	西葫蘆炒蘿卜
@@ -20897,6 +21183,7 @@ Swarmer	蜂箱組克隆盒
 Sweed Crop	蘆葦作物
 Sweed Seeds	蘆葦種子
 Sweet Berries	甜漿果
+Sweet Coffee	甜咖啡
 Sweet Crabapple	花冠海棠
 Sweet Jesus Latte	美味拿鐵
 Sweet Latte	甜拿鐵
@@ -20911,6 +21198,7 @@ Sweet coffee	甜咖啡
 Sweetened	甜美
 Sweetgum	枫香樹
 Sweetwart	糖漬地獄疣
+Swiftness Brew	迅捷藥水
 Swirling Glass	漩渦玻璃
 Switch Board	開關面板
 Switch Lever	轉轍拉桿
@@ -20942,6 +21230,7 @@ T Ceti E Stone Block	鯨魚座T星E岩石
 T Ceti E Subsurface Block	鯨魚座T星E地底岩石
 T Ceti E Surface Block	鯨魚座T星E地表岩石
 TCetiE-Seaweed Extract	鯨魚座T星E藻類提取物
+TCetiEis Fucus Serratus Fluid	鯨魚座T星E藻培養液
 TConstruct	匠魂
 TFBP - Chilling	地形轉換模板-冰原
 TFBP - Cultivation	地形轉換模板-耕地
@@ -21303,6 +21592,7 @@ Tesseract Terminal	超立方體終端
 Test Block	測試方塊
 Test Factory Hatch	測試工廠倉室
 Test Factory Pipe	測試工廠管道
+Tetrahydrofuran	四氫呋喃
 Texel Blending	紋素混合
 Text Card	文本卡片
 Textile Garden	紡織菜園
@@ -21459,6 +21749,7 @@ Thermoregulation Boots	溫度調節靴子
 Thermoregulation Chest	溫度調節胸甲
 Thermoregulation Helmet	溫度調節靴子
 Thermoregulation Leggings	溫度調節護腿
+Thick Brew	濃稠的藥水
 Thick Eyebrows	濃眉毛
 Thick Neutron Reflector	加厚中子反射板
 Thickened Glass	增厚玻璃
@@ -21475,6 +21766,9 @@ Thorium 232 Ingot	釷-232錠
 Thorium 232 Nugget	釷-232粒
 Thorium 232 Plasma Cell	釷-232等離子體單元
 Thorium 232 Plate	釷-232板
+Thorium Based Liquid Fuel	釷基流體燃料
+Thorium Based Liquid Fuel (Depleted)	釷基流體燃料(枯竭的)
+Thorium Based Liquid Fuel (Excited State)	釷基流體燃料(激發態)
 Thorium Cell	釷單元
 Thorium Depleted Molten Salt (T Salt) Cell	枯竭釷熔鹽單元
 Thorium Fuel Rod	釷燃料棒
@@ -21487,6 +21781,9 @@ Thorium High Temperature Reactor	釷高溫反應堆
 Thorium Ion	釷離子
 Thorium Multipick	釷複合鎬
 Thorium Multispade	釷複合鏟
+Thorium Nitrate	硝酸釷
+Thorium Tetrachloride	四氯化釷
+Thorium Tetrafluoride	四氟化釷
 Thorium Tetrafluoride Cell	四氟化釷單元
 Thorium Tetrafluoride Dust	四氟化釷粉
 Thorium Tetrafluoride Ingot	四氟化釷錠
@@ -21494,6 +21791,7 @@ Thorium Tetrafluoride Nugget	四氟化釷粒
 Thorium Tetrafluoride Plate	四氟化釷板
 Thorium Yttrium Glass Block	釷釔玻璃方塊
 Thorium-232 Cell	釷-232單元
+Thorium-232 Tetrafluoride	四氟化釷-232
 Thorium-Beryllium Depleted Molten Salt (TB Salt) Cell	枯竭釷鈹熔鹽單元
 Thorn Chakram	荊棘飛輪
 Thorn Leaves	荊棘葉
@@ -21965,6 +22263,8 @@ Toggle fluid overlay	切換流體顯示
 Toggle ore overlay	切換礦脈顯示
 Tolerant	忍耐
 Toluene Cell	甲苯單元
+Toluene Diisocyanate	甲苯二異氰酸酯
+Toluene Tetramethyl Diisocyanate	甲苯四甲基二異氰酸酯
 Tomato	番茄
 Tomato Crop	番茄作物
 Tomato Seed	番茄種子
@@ -22282,6 +22582,7 @@ Tungstensteel Tank Gauge	鎢鋼蓄水器量計
 Tungstensteel Tank Valve	鎢鋼蓄水器閥門
 Tungstensteel Tank Wall	鎢鋼蓄水器壁板
 Tungstensteel Turbine Casing	鎢鋼渦輪機械方塊
+Tungstophosphoric Acid	磷鎢酸
 Tunnel Bore	隧道盾構車
 Tunnel Digger	隧道挖掘者
 Tunnel Pattern	通道樣板
@@ -22373,6 +22674,7 @@ UMV Overflow Output Hatch	UMV溢流倉
 UMV Solenoid Superconductor Coil	UMV螺線管超導線圈
 UMV Voltage Wall Marking	UMV 牆面標識
 UP	上
+UU Amplifier	UU增幅液體
 UU-Matter	UU物質
 UUA Berry	UUA漿果
 UUM Berry	UUM漿果
@@ -22531,10 +22833,12 @@ Universium Reinforced Borosilicate Glass Block (Transparent)	宇宙素強化硼�
 Unknown	未知
 Unknown Crystal	未知水晶
 Unknown Crystal Shard	神秘水晶碎片
+Unknown Fluid	未知流體
 Unknown Fractured Ore	未知破碎礦石
 Unknown Fruits	未知的水果
 Unknown Liquid	不明液體
 Unknown Mob	未知生物
+Unknown Nutrient Agar	未知營養瓊脂
 Unknown Part	未知部分
 Unknown Particle	未知粒子
 Unknown SC2 Component	未知SC2組件
@@ -22627,6 +22931,9 @@ Uranium 235 Foil	鈾-235箔
 Uranium 235 Multipick	鈾-235複合鎬
 Uranium 235 Multispade	鈾-235複合鏟
 Uranium 238	鈾-238
+Uranium Based Liquid Fuel	鈾基流體燃料
+Uranium Based Liquid Fuel (Depleted)	鈾基流體燃料(枯竭的)
+Uranium Based Liquid Fuel (Excited State)	鈾基流體燃料(激發態)
 Uranium Depleted Molten Salt (U Salt) Cell	枯竭鈾熔鹽單元
 Uranium Fuel Rod	鈾燃料棒
 Uranium Hexafluoride Cell	六氟化鈾單元
@@ -22647,6 +22954,7 @@ Uranium Tetrafluoride Plate	四氟化鈾板
 Uranium-Lithium Mesh	鈾-鋰網
 Uranium238 Electron Tube	鈾-238電子管
 Urbolite	褐鐵礦
+Urea Mix	尿素混合物
 Use	使用
 Use a screwdriver to set the containment level	使用螺絲刀設置抑制等級
 Useless Frame	無用框架
@@ -23032,8 +23340,10 @@ Warpwood Rod	扭曲之木杖柄
 Warpwood Rod/Staff Core	扭曲之木杖柄/杖芯
 Warpwood Sapling	扭曲樹苗
 Warpwood Staff Core	扭曲之木杖芯
+Wash	淡酒
 Wash Plant Casing	洗礦廠機械方塊
 Wasp	胡蜂
+Waste Liquid	廢液
 Wasteland	廢土
 Water	水
 Water Arrow	水之矢
@@ -23061,6 +23371,22 @@ Water Infused Double Compressed Solar Panel	水注魔二重壓縮太陽能
 Water Infused Stone	水之蘊魔石
 Water Infused Triple Compressed Solar Panel	水注魔三重壓縮太陽能
 Water Lily	睡蓮
+Water Mixed Black Dye	水溶黑色染料
+Water Mixed Blue Dye	水溶藍色染料
+Water Mixed Brown Dye	水溶棕色染料
+Water Mixed Cyan Dye	水溶青色染料
+Water Mixed Gray Dye	水溶灰色染料
+Water Mixed Green Dye	水溶綠色染料
+Water Mixed Light Blue Dye	水溶淡藍色染料
+Water Mixed Light Gray Dye	水溶淡灰色染料
+Water Mixed Lime Dye	水溶黃綠色染料
+Water Mixed Magenta Dye	水溶品紅色染料
+Water Mixed Orange Dye	水溶橙色染料
+Water Mixed Pink Dye	水溶粉色染料
+Water Mixed Purple Dye	水溶紫色染料
+Water Mixed Red Dye	水溶紅色染料
+Water Mixed White Dye	水溶白色染料
+Water Mixed Yellow Dye	水溶黃色染料
 Water Omega Boots	水`歐米伽之靴
 Water Omega Helmet	水`歐米伽頭盔
 Water Omega Leggings	水`歐米伽護腿
@@ -23145,6 +23471,7 @@ Weak Blood Orb	虛弱氣血寶珠
 Weak Blood Shard	虛弱氣血碎片
 Weak Filling Agent	[虛弱的]填充劑
 Weak Orb	虛弱寶珠粗胚
+Weakening Brew	虛弱藥水
 Weather Controller	氣象控制器
 Weather Crystal	天氣晶體
 Weather Obelisk	氣象方尖碑
@@ -23196,6 +23523,7 @@ Wenge Trim	崖豆木橋接方塊
 WengeSeat	崖豆木座椅
 Werewolf	狼人
 Western Hemlock	異葉鐵杉
+Wet Concrete	濕混凝土
 Wet Sponge	濕海綿
 Wet Tofu	濕豆腐
 Wetware Assembly	濕件集群
@@ -23371,6 +23699,7 @@ Wind Omega Plate	風`歐米伽胸甲
 Windmeter	風力計
 Windmill	風車
 Wine	葡萄酒
+Wine Yeast Fluid	葡萄酒酵母菌液體
 Winged Fire Demon	火翼惡魔
 Winged Monkey	飛翼猴子
 Winter Emulation Upgrade	嚴寒環境升級
@@ -23833,6 +24162,7 @@ Zirconium Ring	鋯環
 Zirconium Rod	鋯桿
 Zirconium Rotor	鋯轉子
 Zirconium Screw	鋯螺絲
+Zirconium Tetrachloride Solution	四氯化鋯溶液
 Zirconium Tetrafluoride Cell	四氟化鋯單元
 Zirconium Tetrafluoride Dust	四氟化鋯粉
 Zirconium Tetrafluoride Ingot	四氟化鋯錠
@@ -23883,10 +24213,14 @@ Zyngen	工業合金爐
 [WIP] Wand Focus: Transformation	[WIP]法杖核心：變形
 a GregTech arrow	GT箭頭
 common	正常
+eColi Bacteria Fluid	大腸桿菌液體
+fluidBlockSludge	流動污泥
+fuelgc	GC燃油
 full	滿
 gravel	沙礫
 in the atmosphere	在大氣中
 nonexistent	不存在
+oilgc	GC石油
 on a planet with plenty of	一個星球上有很多
 ounce Chicken Egg	盎司的大雞蛋
 pH Neutralization Purification Unit	pH中和淨化單元
