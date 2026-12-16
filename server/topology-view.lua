@@ -98,14 +98,19 @@ return function(namespace, deps)
 
     local function classify(node)
         node.error = firstError(node.errors)
+        local function ago(seconds)
+            seconds = math.floor(seconds or 0)
+            if seconds >= 120 then return math.floor(seconds / 60) .. "分前" end
+            return math.floor(seconds / 10) * 10 .. "秒前" --10 秒一格，畫面才不會每次都重畫
+        end
         if not node.isMain and node.secondsAgo > constants.sourceStaleTime then
-            node.color, node.label, node.offline = red, "離線", true
+            node.color, node.label, node.offline = red, "離線 " .. ago(node.secondsAgo), true
         elseif node.error then
             node.color, node.label = red, "錯誤"
         elseif not node.isMain and node.secondsAgo > timeoutSeconds then
-            node.color, node.label = yellow, "逾時"
+            node.color, node.label = yellow, "逾時 " .. ago(node.secondsAgo)
         else
-            node.color, node.label = green, node.isMain and "Main" or "正常"
+            node.color, node.label = green, node.isMain and "Main" or (node.heartbeatOnly and "只收過心跳" or "正常")
         end
     end
 
@@ -127,7 +132,7 @@ return function(namespace, deps)
         --Hosts that only send heartbeats (older versions) still show up.
         for name, source in pairs(namespace.sources or {}) do
             if nodes[name] == nil and type(source) == "table" then
-                local node = {name = name, modules = {}, secondsAgo = computer.uptime() - (source.lastSeen or 0)}
+                local node = {name = name, modules = {}, secondsAgo = computer.uptime() - (source.lastSeen or 0), heartbeatOnly = true}
                 nodes[name] = node
                 table.insert(list, node)
             end

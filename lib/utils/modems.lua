@@ -25,6 +25,35 @@ function modems.openAll(port)
     for _, modem in ipairs(modems.all()) do pcall(modem.open, port) end
 end
 
+--診斷用：每張網卡的位址前 4 碼、是否無線、目前強度（無線才有）。
+function modems.describe()
+    local list = {}
+    for _, modem in ipairs(modems.all()) do
+        local okWireless, wireless = pcall(modem.isWireless)
+        local entry = {short = tostring(modem.address):sub(1, 4), wireless = okWireless and wireless == true}
+        if entry.wireless then
+            local okStrength, strength = pcall(modem.getStrength)
+            if okStrength then entry.strength = tonumber(strength) end
+        end
+        table.insert(list, entry)
+    end
+    return list
+end
+
+--modems.describe() 寫成一行，例如「網卡 1a2b 無線 400 格、3c4d 有線」。
+function modems.describeText()
+    local parts = {}
+    for _, entry in ipairs(modems.describe()) do
+        if entry.wireless then
+            table.insert(parts, entry.short .. " 無線 " .. (entry.strength and (math.floor(entry.strength) .. " 格") or "強度?"))
+        else
+            table.insert(parts, entry.short .. " 有線")
+        end
+    end
+    if #parts == 0 then return "沒有網卡" end
+    return "網卡 " .. table.concat(parts, "、")
+end
+
 --收到訊息的那張網卡；找不到時用主要網卡。
 function modems.get(localAddress)
     if localAddress ~= nil then

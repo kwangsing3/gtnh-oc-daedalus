@@ -175,6 +175,11 @@ local function publishServerReport()
         end
         host.errors = errors
     end
+    --區網連線自己的步驟錯誤（server.update 的 step）也放進去，Main 的主機狀態畫面看得到。
+    for name, entry in pairs(namespace.stepErrors or {}) do
+        host.errors = host.errors or {}
+        host.errors["server:" .. name] = {kind = "run", message = entry.message:sub(1, 200)}
+    end
     local okComponents, components = pcall(componentsLimit.get, state.get("componentBus"))
     if okComponents then host.components = components end
     data._host = host
@@ -191,10 +196,14 @@ server.getPowerTotal = power.getPowerTotal
 server.getModuleReports = namespace.moduleReportStore.getModuleReports
 --Uplink of this computer: {mode = "main"|"direct"|"relay"|"searching", parent, depth, path}.
 server.getUplinkStatus = uplink.status
+server.getProbeLog = uplink.probeLog
 --Last wiring problem seen in the past 30 seconds (message) or nil, for the menu (see server.update).
 function server.getProblem()
     local problem = namespace.problem
     if problem and computer.uptime() - problem.at < 30 then return problem.message end
+    for name, entry in pairs(namespace.stepErrors or {}) do
+        if computer.uptime() - entry.at < 30 then return "區網連線「" .. name .. "」出錯：" .. entry.message end
+    end
     return nil
 end
 
@@ -243,22 +252,38 @@ namespace.searchMainStatus = uplink.searchStatus
 local savingInterval = 500
 local savingCounter = savingInterval
 
+--每一步各自 pcall：任何一步出錯，其他步驟（尤其心跳與回報）照跑；錯誤記在 namespace.stepErrors，
+--由 server.getProblem() 給主選單顯示（標「錯誤」、說明分頁寫訊息），也會進主機狀態回報的 errors。
+namespace.stepErrors = {}
+local function step(name, fn, ...)
+    local results = table.pack(pcall(fn, ...))
+    if results[1] then
+        namespace.stepErrors[name] = nil
+        return table.unpack(results, 2, results.n)
+    end
+    local message = tostring(results[2])
+    if message:find("interrupted") then error(results[2], 0) end
+    namespace.stepErrors[name] = {message = message, at = computer.uptime()}
+    if flags.debug then print("區網連線 " .. name .. " 失敗：" .. message) end
+    return nil
+end
+
 function server.update()
     local isMain = namespace.serverData.isMain and true or false
 
-    uplink.update()
-    local okReport, reportError = pcall(publishServerReport)
-    if not okReport and flags.debug then print("主機狀態回報失敗：" .. tostring(reportError)) end
-    local changed = machines.update()
+    step("找上層", uplink.update)
+    --心跳與模組回報先送，後面讀機器、讀電力出錯也不會讓 Main 把這台判成離線。
+    step("回報", net.update, isMain)
+    step("主機狀態", publishServerReport)
+    local changed = step("讀機器", machines.update)
     if changed then
         if isMain then
             event.push("notification", serialization.serialize(changed))
         else
-            net.sendStatuses(changed)
+            step("送機器狀態", net.sendStatuses, changed)
         end
     end
-    power.update(isMain)
-    net.update(isMain)
+    step("讀電力", power.update, isMain)
     if isMain then
         namespace.statuses.moduleReports = namespace.moduleReportStore.getModuleReports()
         local okRemote, remoteError = pcall(remoteMachines.update)

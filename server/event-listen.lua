@@ -57,30 +57,10 @@ local function listen(server)
     if server.serverData.isMain then
         isMain()
     elseif server.serverData.isMain == nil then
-        -- Server not configured yet
-        -- In case there's no response, server is main
-        server.serverData.isMain = true
-
-        local function detectMainServer(_, _, _, port, _, messageName)
-            if port == portNumber and messageName == "I_am_the_main_server" then
-                server.serverData.isMain = false
-            end
-        end
-
-        event.listen("modem_message", detectMainServer)
-        modems.broadcast(portNumber, "are_you_the_main_server")
-
-        -- Ignores response after timeout
-        event.timer(
-            serverResponseTime,
-            function()
-                event.ignore("modem_message", detectMainServer)
-                if server.serverData.isMain then
-                    isMain()
-                end
-                server.save()
-            end
-        )
+        -- 還沒設定過：一律當子主機（使用者決定）。舊版會廣播問誰是 Main、沒人回就自動當 Main 並存檔，
+        -- 輪流重開時（剛好 Main 在重開）會多出一台 Main 而永遠不再回報。要當 Main 請在設定頁勾「宣告自己是 Main」。
+        server.serverData.isMain = false
+        pcall(server.save)
     else
         -- Server is local
         -- Sends it's statuses

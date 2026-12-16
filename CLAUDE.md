@@ -76,6 +76,9 @@
   - 找上層：廣播 `uplink_probe`，Main 與已連上的子主機回 `uplink_offer`（depth、path、Main 開機編號）；設定頁「指定上層主機」（`enabledModules` 的 `uplinkParent`）有回應就用它，否則選 depth 最小的；path 含自己的不採用。
   - 手動「搜尋 Main」（主伺服器設定頁的按鈕，只有非 Main 才有）：`uplink.search()` 廣播 `uplink_probe`，3 秒後在 `uplink.update()` 決定：還沒連上就接上最好的回覆（指定的上層，否則跳數最少）；已連上時只換到指定的上層或跳數更少的，否則維持；`uplink.searchStatus()` 給畫面顯示結果。主伺服器要在執行中（`update()` 有跑）才會完成。
   - 每 15 秒 `uplink_ping`，上層回 `uplink_pong` 或 `uplink_lost`；連續 2 次沒回就重新找。中間主機不拆內容，記住 id（120 秒）防重複，hops 到上限（8）丟掉。
+- 區網連線每輪更新的每一步（找上層、回報、主機狀態、讀機器、送機器狀態、讀電力）各自 `pcall`（`server/init.lua` 的 `step`），心跳與模組回報排在讀機器之前；錯誤記在 `namespace.stepErrors`，經 `server.getProblem()` 顯示在主選單，也放進主機狀態回報的 `errors`（`server:<步驟>`）。
+- 沒設定過 `isMain`（nil）的主機一律當子主機並存檔（使用者決定）：舊版廣播 `are_you_the_main_server`、沒人回就自動當 Main，輪流重開時會多出一台 Main。要當 Main 只能勾設定頁的勾選框。
+- 連線診斷：手動搜尋的結果帶「回應：名稱（Main／N 跳，經網卡前 4 碼）」與 `modems.describeText()`（每張網卡前 4 碼、無線／有線、強度）；子主機設定頁顯示網卡、最後送出與最後收到上層回覆的秒數（`uplink.status()` 的 `sentAgo`、`heardAgo`）；Main 收到 `uplink_probe` 都記進 `uplink.probeLog()`（最多 5 筆：名稱、網卡、有沒有回覆與原因），設定頁顯示最近一筆。主機狀態畫面逾時／離線標「N 秒前／N 分前」（10 秒一格），只有心跳來源的主機標「只收過心跳」。
 - 往下傳送（`server/downlink.lua`）：上行只到 Main，Main 往下送靠路徑表：每台依「原始主機名稱」記住訊息從哪個鄰居來（`relay_report` 的最後一個參數、直送回報的最後一個名稱參數），300 秒沒更新就丟。Main 送 `down`（target, kind, id, part, total, chunk；6 個參數），序列化後每 6000 位元組一段，不是目標的中間主機照路徑往下轉，目標組好後呼叫 `downlink.on(kind)` 的處理。顯示端：非 Main 的 `server.feed(keys)` 自己的模組回報用本機的，其他 key 用 Main 送來的；畫面要的 key 每 5 秒以 `display_request`（{id, keys}）經 uplink 向 Main 要，Main 回 kind `display` = `feed.build(keys)`；沒有畫面要就不送。「開始監控」的主機狀態在非 Main 上也用 Main 的資料。
 - 機器讀取分批：`server.update()` 每次讀 `machineReadsPerUpdate`（8）台、輪流讀；狀態帶 `active`（`isMachineActive()`，沒有時 `hasWork()`）與 `sampledAt`（`computer.uptime()`，載入存檔時清掉）。讀取包 `pcall`，失敗沿用上一次狀態，只有「沒有介面」的接線提示照舊中斷程式。
   - `isMachineActive()` 由 Computronics 提供；多方塊機器上 GT 在 MTEMultiBlockBase 設 `setActive(mMaxProgresstime > 0)`，等同 `hasWork()`。

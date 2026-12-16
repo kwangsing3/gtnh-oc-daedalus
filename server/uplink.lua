@@ -55,6 +55,9 @@ local function setUplink(server)
     --手動「搜尋 Main」（主伺服器設定頁的按鈕）：{until} 進行中；結果 {text, ok, at}
     local manual = nil
     local manualResult = nil
+    --診斷：最後一次成功送出、最後一次收到上層回覆（computer.uptime()）；Main 記最近收到的搜尋（最多 5 筆）。
+    local lastSent, lastHeard = nil, nil
+    local probeLog = {}
 
     local function isMain()
         return server.serverData.isMain == true
@@ -151,7 +154,9 @@ local function setUplink(server)
         if state.mode == "direct" then
             local args = table.pack(...)
             args[args.n + 1] = name
-            return modems.send(state.parent.via, state.parent.address, portNumber, messageName, table.unpack(args, 1, args.n + 1))
+            local sent = modems.send(state.parent.via, state.parent.address, portNumber, messageName, table.unpack(args, 1, args.n + 1))
+            if sent then lastSent = computer.uptime() end
+            return sent
         elseif state.mode == "relay" then
             seq = seq + 1
             local id = name .. ":" .. bootId .. ":" .. seq
@@ -161,7 +166,9 @@ local function setUplink(server)
                 innerName = messageName .. "#t"
                 payload = serialization.serialize(args)
             end
-            return (forward("relay_report", id, 0, constants.relayMaxHops, innerName, payload, name))
+            local sent = forward("relay_report", id, 0, constants.relayMaxHops, innerName, payload, name)
+            if sent then lastSent = computer.uptime() end
+            return (sent)
         end
         return false
     end
@@ -177,6 +184,7 @@ local function setUplink(server)
         offers = {}
         probeUntil = manual["until"]
         local ok, err = pcall(modems.broadcast, portNumber, "uplink_probe", hostname.get())
+        if ok and not err then ok, err = false, "沒有網卡送得出去（" .. modems.describeText() .. "）" end
         if not ok then
             manual, offers = nil, nil
             manualResult = {text = "廣播失敗：" .. tostring(err), ok = false, at = now}
@@ -189,6 +197,10 @@ local function setUplink(server)
     function uplink.searchStatus()
         if manual ~= nil then return {searching = true} end
         if manualResult == nil then return nil end
+        if manualResult.detail then
+            return {text = manualResult.text .. "；" .. manualResult.detail, ok = manualResult.ok,
+                secondsAgo = computer.uptime() - manualResult.at}
+        end
         return {text = manualResult.text, ok = manualResult.ok, secondsAgo = computer.uptime() - manualResult.at}
     end
 
@@ -201,12 +213,27 @@ local function setUplink(server)
         if isMain() then
             return {mode = "main", depth = 0, path = {hostname.get()}}
         end
+        local now = computer.uptime()
         return {
             mode = state.mode,
             parent = state.parent and state.parent.name,
             depth = state.depth,
-            path = state.path
+            path = state.path,
+            sentAgo = lastSent and (now - lastSent) or nil,
+            heardAgo = lastHeard and (now - lastHeard) or nil
         }
+    end
+
+    --Main 的設定頁：最近收到的搜尋 {name, secondsAgo, card, replied, reason}，新的在前。
+    function uplink.probeLog()
+        local now = computer.uptime()
+        local list = {}
+        for i = #probeLog, 1, -1 do
+            local entry = probeLog[i]
+            table.insert(list, {name = entry.name, secondsAgo = now - entry.at, card = entry.card,
+                replied = entry.replied, reason = entry.reason})
+        end
+        return list
     end
 
     --每次 server.update() 呼叫。
@@ -227,23 +254,27 @@ local function setUplink(server)
             offers = nil
             local preferred = report.getPreferredParent()
             local best = nil
+            local names = {}
             for _, offer in ipairs(list) do
+                table.insert(names, tostring(offer.name) .. "（" .. (offer.depth == 0 and "Main" or (offer.depth .. " 跳")) ..
+                    "，經 " .. tostring(offer.via):sub(1, 4) .. "）")
                 if preferred ~= nil and offer.name == preferred then best = offer break end
                 if best == nil or offer.depth < best.depth then best = offer end
             end
+            local detail = (#names > 0 and ("回應：" .. table.concat(names, "、") .. "；") or "") .. modems.describeText()
             if best == nil then
                 if state.mode == "searching" then
                     nextProbe = now + constants.uplinkRetryInterval
-                    manualResult = {text = "找不到 Main（" .. #list .. " 個回應）", ok = false, at = now}
+                    manualResult = {text = "找不到 Main（" .. #list .. " 個回應）", ok = false, at = now, detail = detail}
                 else
-                    manualResult = {text = "沒有收到回應，維持目前的上層 " .. tostring(state.parent and state.parent.name), ok = true, at = now}
+                    manualResult = {text = "沒有收到回應，維持目前的上層 " .. tostring(state.parent and state.parent.name), ok = true, at = now, detail = detail}
                 end
             elseif state.mode == "searching" or best.name == preferred
                 or (state.depth ~= nil and best.depth + 1 < state.depth) then
                 adopt(best)
-                manualResult = {text = "已加入：" .. (best.depth == 0 and "直接連上 Main " or "經由 ") .. tostring(best.name), ok = true, at = now}
+                manualResult = {text = "已加入：" .. (best.depth == 0 and "直接連上 Main " or "經由 ") .. tostring(best.name), ok = true, at = now, detail = detail}
             else
-                manualResult = {text = "目前的上層 " .. tostring(state.parent and state.parent.name) .. " 已是最近的，維持不變", ok = true, at = now}
+                manualResult = {text = "目前的上層 " .. tostring(state.parent and state.parent.name) .. " 已是最近的，維持不變", ok = true, at = now, detail = detail}
             end
             return
         end
@@ -293,6 +324,7 @@ local function setUplink(server)
         info.address = sender
         info.via = localAddress
         info.name = name
+        lastHeard = computer.uptime()
         if state.mode == "searching" or manual ~= nil then
             table.insert(offers, info)
         elseif name == report.getPreferredParent() then
@@ -301,14 +333,36 @@ local function setUplink(server)
         end
     end
 
+    --sender 是這台自己的另一張網卡（同時有有線與無線網卡時，自己的廣播會從另一張收到）。
+    local function ownCard(sender)
+        for _, modem in ipairs(modems.all()) do
+            if modem.address == sender then return true end
+        end
+        return false
+    end
+
     local function onMessage(_, localAddress, sender, port, _, messageName, a, b, c, d, e, f)
         if port ~= portNumber then return end
         if messageName == "uplink_probe" then
-            if type(a) == "string" and a ~= hostname.get() and connected() then
-                local info = ownInfo()
-                if not hasName(info.path, a) then
-                    modems.send(localAddress, sender, portNumber, "uplink_offer", serialization.serialize(info), hostname.get())
+            if type(a) == "string" and a ~= hostname.get() then
+                local entry = {name = a, at = computer.uptime(), card = tostring(localAddress):sub(1, 4), replied = false}
+                if not connected() then
+                    entry.reason = "本機還沒連上 Main，不回覆"
+                else
+                    local info = ownInfo()
+                    if hasName(info.path, a) then
+                        entry.reason = "對方在本機的上層路徑裡，不回覆"
+                    else
+                        entry.replied = modems.send(localAddress, sender, portNumber, "uplink_offer", serialization.serialize(info), hostname.get()) and true or false
+                        if not entry.replied then entry.reason = "回覆送不出去" end
+                    end
                 end
+                table.insert(probeLog, entry)
+                while #probeLog > 5 do table.remove(probeLog, 1) end
+            elseif type(a) == "string" and not ownCard(sender) then
+                table.insert(probeLog, {name = a, at = computer.uptime(), card = tostring(localAddress):sub(1, 4),
+                    replied = false, reason = "對方和本機同名，不回覆（請改主機名稱）"})
+                while #probeLog > 5 do table.remove(probeLog, 1) end
             end
         elseif messageName == "uplink_offer" then
             if not isMain() then onOffer(localAddress, sender, a, b) end
@@ -323,6 +377,7 @@ local function setUplink(server)
                 local info = readInfo(a)
                 waitingPong = false
                 missedPings = 0
+                lastHeard = computer.uptime()
                 if info == nil or hasName(info.path, hostname.get()) then
                     lose()
                     return

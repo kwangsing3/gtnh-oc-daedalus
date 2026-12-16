@@ -106,12 +106,22 @@ local function setConfigure(server)
             --搜尋 Main：按下後廣播尋找，結果在 networkResponseTime 秒後畫在按鈕右邊（讀取都包 pcall）。
             --按鈕是螢幕座標（x + 2），文字畫在設定頁緩衝區（第 c 欄 = 螢幕 x + c - 1），所以結果在第 15 欄。
             local row = oy + 11
+            --結果可能很長（含診斷）：第一段畫在按鈕右邊，其餘畫在下一列。
+            local function writeResult(message, resultColor)
+                local gpu = graphics.context().gpu
+                gpu.fill(15, row, 70, 1, " ")
+                gpu.fill(3, row + 1, 82, 1, " ")
+                local first = gui.truncate(message, 66)
+                graphics.text(15, 2 * row - 1, first, resultColor)
+                local unicode = require("unicode")
+                local rest = unicode.sub(message, unicode.len(first) + 1)
+                if rest ~= "" then graphics.text(3, 2 * (row + 1) - 1, gui.truncate(rest, 80), resultColor) end
+            end
             local function showResult(message, resultColor)
                 pcall(function()
                     local gpu = graphics.context().gpu
                     gpu.setActiveBuffer(page)
-                    gpu.fill(15, row, 70, 1, " ")
-                    graphics.text(15, 2 * row - 1, gui.truncate(message, 66), resultColor)
+                    writeResult(message, resultColor)
                     gpu.setActiveBuffer(0)
                     renderer.update()
                 end)
@@ -148,18 +158,41 @@ local function setConfigure(server)
                     end
                 end, 1)
             end
+            --診斷：網卡、最後送出、最後收到上層回覆
+            pcall(function()
+                local modemsLib = require("lib.utils.modems")
+                graphics.text(3, 2 * (oy + 13) - 1, gui.truncate(modemsLib.describeText(), 76), gui.borderColor())
+                local function ago(seconds)
+                    if seconds == nil then return "還沒有" end
+                    return math.floor(seconds) .. " 秒前"
+                end
+                graphics.text(3, 2 * (oy + 14) - 1, gui.truncate("最後送出 " .. ago(status.sentAgo) .. "　最後收到上層回覆 " .. ago(status.heardAgo), 76), gui.borderColor())
+            end)
             if server.searchMain then
                 table.insert(currentConfigWindow, gui.smallButton(x + 2, row, "搜尋 Main", search, nil, nil, gui.primaryColor()))
                 local okLast, last = pcall(server.searchMainStatus)
                 if okLast and type(last) == "table" and last.text then
-                    graphics.text(15, 2 * row - 1, gui.truncate(last.text, 66), last.ok and gui.borderColor() or 0xFF0000)
+                    pcall(writeResult, last.text, last.ok and gui.borderColor() or 0xFF0000)
                 end
             end
         end
 
         --Overview of the computers reporting to this main server, by source name.
         if server.serverData.isMain and server.getSources then
-            local top = oy + 10
+            --診斷：最近收到的「搜尋 Main」（哪台、幾秒前、用哪張網卡收、有沒有回覆）與本機網卡
+            pcall(function()
+                local modemsLib = require("lib.utils.modems")
+                graphics.text(3, 2 * (oy + 10) - 1, gui.truncate("本機" .. modemsLib.describeText(), 76), gui.borderColor())
+                local log = server.getProbeLog and server.getProbeLog() or {}
+                local entry = log[1]
+                local line = "最近收到的搜尋：還沒有（子主機按「搜尋 Main」後這裡會出現）"
+                if entry then
+                    line = "最近收到的搜尋：" .. tostring(entry.name) .. "，" .. math.floor(entry.secondsAgo) .. " 秒前，網卡 " ..
+                        tostring(entry.card) .. "，" .. (entry.replied and "已回覆" or ("沒回覆：" .. tostring(entry.reason)))
+                end
+                graphics.text(3, 2 * (oy + 11) - 1, gui.truncate(line, 76), entry and (entry.replied and gui.primaryColor() or 0xFF0000) or gui.borderColor())
+            end)
+            local top = oy + 13
             graphics.text(3, 2 * top - 1, "回報來源", gui.primaryColor())
             local function refresh()
                 renderer.removeObject(currentConfigWindow)
