@@ -281,16 +281,56 @@ local slowBatch = 5
 local refreshView -- 在 displayView 之後定義
 local statusX = 34 -- 底部狀態列的起點，在「返回」「重新讀取樣板」兩個按鈕右邊
 
-local function drawLoadStatus()
+local loadingScreen = false -- 畫面上是「樣板正在背景讀取」那段說明（還沒有清單），進度條畫在說明下面
+local loadBarRow = 9         -- 進度條所在的螢幕列（說明文字在第 2-4 列）
+local loadBarWidth = 40
+
+-- 進度條：總數已知時畫已讀比例；還不知道總數（快速讀法進行中、準備中）時畫來回移動的一小段。
+local function drawLoadBar(gpu, x, y, width, state)
+    local filled, offset = 0, 0
+    local label
+    if state.total ~= nil and state.total > 0 then
+        local ratio = math.min(1, state.index / state.total)
+        filled = math.floor(width * ratio + 0.5)
+        label = string.format("%d%%  已讀 %d / %d 個樣板", math.floor(ratio * 100), state.index, state.total)
+    else
+        local block = math.max(1, math.floor(width / 5))
+        local span = width - block
+        local t = math.floor(computer.uptime() * 4) % (span * 2 + 1)
+        offset = t <= span and t or span * 2 - t
+        filled = block
+        label = "準備中：正在向 ME 要樣板清單"
+    end
+    gpu.setBackground(0x000000)
+    gpu.setForeground(0x333333)
+    gpu.set(x, y, string.rep("█", width))
+    gpu.setForeground(gui.accentColor())
+    gpu.set(x + offset, y, string.rep("█", filled))
+    gpu.setForeground(0xFFFFFF)
+    gpu.fill(x, y + 1, width + 20, 1, " ")
+    gpu.set(x, y + 1, label)
+end
+
+local function drawLoadStatusUnsafe()
     if not inView or patternLoad == nil then return end
     local context = graphics.context()
-    context.gpu.setActiveBuffer(0)
-    context.gpu.fill(statusX, context.height, context.width - statusX + 1, 1, " ")
+    local gpu = context.gpu
+    gpu.setActiveBuffer(0)
+    gpu.fill(statusX, context.height, context.width - statusX + 1, 1, " ")
     local progress = "準備中"
-    if patternLoad.total ~= nil then
-        progress = "已讀 "..tostring(patternLoad.index).." / "..tostring(patternLoad.total)
+    if patternLoad.total ~= nil and patternLoad.total > 0 then
+        progress = string.format("%d%%（%d / %d）", math.floor(math.min(1, patternLoad.index / patternLoad.total) * 100),
+            patternLoad.index, patternLoad.total)
     end
     graphics.text(statusX, 2 * context.height - 1, "樣板背景讀取中，可先離開，晚點再回來看  "..progress, gui.accentColor())
+    if loadingScreen then
+        drawLoadBar(gpu, 3, loadBarRow, math.min(loadBarWidth, x + width - 6), patternLoad)
+    end
+end
+
+-- 畫面出錯不能打斷讀取或主程式
+local function drawLoadStatus()
+    pcall(drawLoadStatusUnsafe)
 end
 
 local function startPatternLoad()
@@ -311,12 +351,14 @@ local function finishPatternLoad(found, total)
     savePatternCache()
     initialized = true
     patternLoad = nil
+    loadingScreen = false
     printLog("已讀取 "..tostring(total).." 個樣板", gui.primaryColor())
     if inView then refreshView() end
 end
 
 local function failPatternLoad(message)
     patternLoad = nil
+    loadingScreen = false
     patternLoadFailed = true
     printLog(message, colors.red)
     if inView then refreshView() end
@@ -402,6 +444,7 @@ end
 -- refresh：讀完樣板後刷新畫面用，這時不自動再開始讀取（避免讀取失敗後一直重試）
 local function displayView(refresh)
     inView = true
+    loadingScreen = false
     load()
     local context = graphics.context()
     renderer.switchWindow("autostocker")
@@ -437,6 +480,7 @@ local function displayView(refresh)
         for i, line in ipairs(lines) do
             graphics.text(3, 1 + 2 * i, line, i == 1 and gui.accentColor() or 0xFFFFFF)
         end
+        loadingScreen = patternLoad ~= nil
     else
         idPages = nil
         levelPage = nil
