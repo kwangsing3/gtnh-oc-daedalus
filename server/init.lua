@@ -13,8 +13,6 @@ local computer = require("computer")
 local hostname = require("lib.utils.hostname")
 local report = require("lib.utils.report")
 
-local getMultiblockStatus = require("server.usecases.get-multiblock-status")
-local getPowerStatus = require("server.usecases.get-lsc-status")
 local states = require("server.entities.states")
 
 local constants = require("configuration.constants")
@@ -108,12 +106,20 @@ function namespace.getSources()
 end
 server.getSources = namespace.getSources
 
+--The update is split in three parts (stage 3 of the architecture review); "server" stays one module, so saved
+--settings and message names are unchanged:
+--  core/net.lua        uplink, heartbeats, machine statuses and module reports to the main server
+--  server/machines.lua machine reading in turns
+--  server/power.lua    power buffer, report, history, per-source list and total
+local net = require("core.net")(namespace, uplink)
+local machines = require("server.machines")(namespace)
+local power = require("server.power")(namespace, uplink, net)
+
 --Power per source on the main server, for the HUD power display, tablets and the web later.
 --server.getPowerSources(): list sorted by name {name, address, isLocal, secondsAgo, stale, status}
 --server.getPowerTotal([list]): sum of the sources that are not stale (see get-power-sources.lua)
-local getPowerSources, getPowerTotal = require("server.usecases.get-power-sources")(namespace)
-server.getPowerSources = getPowerSources
-server.getPowerTotal = getPowerTotal
+server.getPowerSources = power.getPowerSources
+server.getPowerTotal = power.getPowerTotal
 
 --Module reports per source on the main server: list sorted by name {name, modules, data, secondsAgo, stale, isLocal, via}.
 server.getModuleReports = namespace.moduleReportStore.getModuleReports
@@ -132,170 +138,24 @@ function server.isMain()
 end
 namespace.getUplinkStatus = uplink.status
 
-local savePowerHistory = require("server.usecases.save-power-history")(namespace)
-
 local savingInterval = 500
 local savingCounter = savingInterval
-local lastHeartbeat = -math.huge
-local lastPowerReport = -math.huge
-local lastModuleReport = -math.huge
-local lastFullModuleReport = -math.huge
-local localPowerName = nil
-local readQueue = {}
-
---Machine statuses can be many: send them in pieces that fit a network packet (see report.chunkTable).
-local function sendStatuses(statuses)
-    for _, text in ipairs(report.chunkTable(statuses)) do
-        if not uplink.send("local_multiblock_statuses", text) and flags.debug then
-            print("機器狀態未送出（未連上或超過封包上限）")
-        end
-    end
-end
-
-local function sendHeartbeat()
-    uplink.send("source_heartbeat", serialization.serialize(report.getEnabledModules()))
-    lastHeartbeat = computer.uptime()
-end
-
---After connecting to an uplink (or when the main server restarted), send everything again:
---statuses are otherwise only sent when they change.
-uplink.onConnect(function()
-    local all = {}
-    for address, status in pairs(namespace.statuses.multiblocks) do
-        if status.source == nil then
-            all[address] = {state = status.state, problems = status.problems, name = status.name, location = status.location}
-        end
-    end
-    sendHeartbeat()
-    if next(all) ~= nil then sendStatuses(all) end
-    lastPowerReport = -math.huge
-    report.resend()
-    lastModuleReport = -math.huge
-end)
-
---Machines are read in turns, constants.machineReadsPerUpdate per update, so many machines do not slow every update.
-local function nextMachinesToRead()
-    local batch = {}
-    for _ = 1, constants.machineReadsPerUpdate do
-        if #readQueue == 0 then
-            if #batch > 0 then break end
-            for address in pairs(namespace.knownMachines or {}) do
-                table.insert(readQueue, address)
-            end
-            if #readQueue == 0 then break end
-        end
-        local address = table.remove(readQueue)
-        if namespace.knownMachines[address] then table.insert(batch, address) end
-    end
-    return batch
-end
-
-local function sendModuleReports()
-    local now = computer.uptime()
-    if now - lastModuleReport < constants.moduleReportInterval then return end
-    lastModuleReport = now
-    if namespace.serverData.isMain then
-        namespace.moduleReportStore.setLocal(hostname.get(), report.getEnabledModules(), report.snapshot())
-        return
-    end
-    local status = uplink.status()
-    if status.mode ~= "direct" and status.mode ~= "relay" then return end
-    local full = now - lastFullModuleReport >= constants.moduleFullReportInterval
-    if full then lastFullModuleReport = now end
-    for _, text in ipairs(report.collect(full)) do
-        uplink.send("module_report", text)
-    end
-end
 
 function server.update()
-    local shouldBroadcastStatuses = false
-    local statusesToBroadcast = {}
+    local isMain = namespace.serverData.isMain and true or false
 
     uplink.update()
-    for _, address in ipairs(nextMachinesToRead()) do
-        local machine = namespace.knownMachines[address]
-        --A reading that fails (unexpected sensor text, machine removed mid-call) keeps the previous status
-        --instead of stopping the whole server loop.
-        local okRead, multiblockStatus = pcall(getMultiblockStatus, address, machine.name, machine.location)
-        if not okRead then
-            --Wiring problems (e.g. "偵測到沒有介面") no longer stop the program: they are kept for the menu,
-            --which marks the server as 錯誤 and shows the message (server.getProblem).
-            if tostring(multiblockStatus):find("偵測到沒有介面", 1, true) then
-                namespace.problem = {message = tostring(machine.name) .. "：" .. tostring(multiblockStatus), at = computer.uptime()}
-            end
-            if flags.debug then print("讀取機器失敗 " .. tostring(machine.name) .. "：" .. tostring(multiblockStatus)) end
-            multiblockStatus = namespace.statuses.multiblocks[address] or {state = states.MISSING}
-        end
-        namespace.statuses.multiblocks[address] = namespace.statuses.multiblocks[address] or {}
-
-        if multiblockStatus.state ~= namespace.statuses.multiblocks[address].state then
-            shouldBroadcastStatuses = true
-            statusesToBroadcast[address] = {
-                state = multiblockStatus.state,
-                problems = multiblockStatus.problems,
-                name = machine.name,
-                location = machine.location
-            }
-        end
-
-        namespace.statuses.multiblocks[address] = multiblockStatus
-    end
-    if shouldBroadcastStatuses then
-        if namespace.serverData.isMain then
-            event.push("notification", serialization.serialize(statusesToBroadcast))
+    local changed = machines.update()
+    if changed then
+        if isMain then
+            event.push("notification", serialization.serialize(changed))
         else
-            sendStatuses(statusesToBroadcast)
+            net.sendStatuses(changed)
         end
     end
-
-    --This computer's own power reading. "None" is what the settings page stores when no buffer is chosen.
-    local powerAddress = namespace.serverData.powerAddress
-    local localPower = nil
-    if powerAddress and powerAddress ~= "None" then
-        local okPower, power = pcall(getPowerStatus, powerAddress, "Lapotronic Supercapacitor")
-        if okPower and type(power) == "table" then
-            localPower = power
-        else
-            if flags.debug then print("讀取電力緩衝失敗：" .. tostring(power)) end
-            localPower = {state = states.MISSING}
-        end
-        if not namespace.serverData.isMain and computer.uptime() - lastPowerReport >= constants.powerReportInterval then
-            uplink.send("local_power_status", serialization.serialize(localPower))
-            lastPowerReport = computer.uptime()
-        end
-        if localPower.storedEU then
-            savePowerHistory(localPower.storedEU / localPower.EUCapacity)
-        end
-    end
-
-    if namespace.serverData.isMain then
-        --The main server's own reading is one more source, under its own host name.
-        local name = hostname.get()
-        if localPowerName and localPowerName ~= name then
-            namespace.powerSources[localPowerName] = nil
-        end
-        if localPower then
-            namespace.powerSources[name] = {status = localPower, lastSeen = computer.uptime(), isLocal = true}
-            localPowerName = name
-        elseif localPowerName then
-            namespace.powerSources[localPowerName] = nil
-            localPowerName = nil
-        end
-        namespace.statuses.powerSources = getPowerSources()
-        namespace.statuses.powerTotal = getPowerTotal(namespace.statuses.powerSources)
-        --Modules that read one value (power control, HUD on older settings): own reading, else the total.
-        namespace.statuses.power = localPower or namespace.statuses.powerTotal
-    else
-        namespace.statuses.powerSources = nil
-        namespace.statuses.powerTotal = nil
-        namespace.statuses.power = localPower
-    end
-    --Statuses are only sent when they change, so also tell the main server regularly that this computer is alive.
-    if not namespace.serverData.isMain and computer.uptime() - lastHeartbeat >= constants.sourceHeartbeatInterval then
-        sendHeartbeat()
-    end
-    sendModuleReports()
-    if namespace.serverData.isMain then
+    power.update(isMain)
+    net.update(isMain)
+    if isMain then
         namespace.statuses.moduleReports = namespace.moduleReportStore.getModuleReports()
     else
         namespace.statuses.moduleReports = nil
