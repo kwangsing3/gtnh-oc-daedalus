@@ -8,7 +8,7 @@ local descriptions = {
     autostocker = "自動把物品補到設定的數量。卡住超時自動取消。",
     fluidDisplay = "設定 HUD 上顯示的流體存量。每位使用者都要各自設定。",
     inspection = "規劃中：巡檢機器人，負責清空輸入倉與輸出倉等現場工作。目前還不能啟用。",
-    OreProcessing = "統計 ME 子網路裡的礦物，依礦物辭典的種類與材料算數量與比重，並追蹤礦物處理機器的維修狀態與耗電。這台電腦應接礦物專用的 ME 子網路。"
+    OreProcessing = "統計 ME 子網路裡各階段礦物（礦石、粉碎、洗淨……）的數量，並追蹤礦物處理機器的維修狀態與耗電。這台電腦應接礦物專用的 ME 子網路。"
 }
 
 return descriptions

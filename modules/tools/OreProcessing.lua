@@ -1,4 +1,4 @@
--- 礦物處理：統計 ME 子網路裡的礦物（依礦物辭典的種類與材料分類、算比重），
+-- 礦物處理：統計 ME 子網路裡的礦物各階段（礦石、粉碎、洗淨……）的數量，
 -- 並追蹤礦物處理機器的維修狀態與耗電。
 --
 -- 礦物：每 scanSeconds 秒讀一次子網路全部物品（getItemsInNetwork()）。這台電腦接的 ME 應是礦物專用的子網路，
@@ -10,8 +10,8 @@
 -- 機器：在設定頁勾選「主伺服器」已知機器中屬於礦物處理的那幾台；讀值直接用主伺服器的狀態
 -- （problems＝需要維修的項目數、probablyUses＝耗電 EU/t），不另外呼叫機器。
 --
--- 回報：report.publish("modules.tools.OreProcessing", {total, kinds, materials, machines, euPerTick})。
--- 只送數量，比重由收的一方用 total 算，數量沒變就不會送出。
+-- 回報：report.publish("modules.tools.OreProcessing", {total, kinds, machines, euPerTick, needMaintenance})。
+-- 只送各階段數量，數量沒變就不會送出。各礦物（材料）的比重已拿掉：回到主網時一律是 0，沒有用（使用者決定）。
 
 local OreProcessing = {}
 
@@ -115,8 +115,8 @@ local function classify(stack)
 end
 
 -- 統計結果（最近一次讀完的）
-local stats = {total = 0, kinds = {}, materials = {}, scannedAt = nil, error = nil}
-local scan = nil -- 背景分類中的狀態 {items, index, total, kinds, materials}
+local stats = {total = 0, kinds = {}, scannedAt = nil, error = nil}
+local scan = nil -- 背景分類中的狀態 {items, index, total, kinds}
 local lastScan = -math.huge
 local classifyBatch = 50
 
@@ -131,7 +131,7 @@ local function startScan()
         stats.error = "讀取子網路失敗：" .. tostring(items)
         return
     end
-    scan = {items = items, index = 0, total = 0, kinds = {}, materials = {}}
+    scan = {items = items, index = 0, total = 0, kinds = {}}
 end
 
 local function stepScan()
@@ -140,17 +140,16 @@ local function stepScan()
         state.index = state.index + 1
         local stack = state.items[state.index]
         if stack == nil then
-            stats = {total = state.total, kinds = state.kinds, materials = state.materials, scannedAt = computer.uptime()}
+            stats = {total = state.total, kinds = state.kinds, scannedAt = computer.uptime()}
             scan = nil
             return
         end
         if type(stack) == "table" then
-            local ok, kind, material = pcall(classify, stack)
+            local ok, kind = pcall(classify, stack)
             local size = tonumber(stack.size) or 0
             if ok and kind and size > 0 then
                 state.total = state.total + size
                 state.kinds[kind] = (state.kinds[kind] or 0) + size
-                state.materials[material] = (state.materials[material] or 0) + size
             end
         end
     end
@@ -189,7 +188,6 @@ local function publish()
     report.publish(reportName, {
         total = stats.total,
         kinds = stats.kinds,
-        materials = stats.materials,
         machines = machines,
         euPerTick = euPerTick,
         needMaintenance = needMaintenance
@@ -234,22 +232,6 @@ local function draw()
             graphics.text(2, 2 * row - 1, pad(kindLabels[kind], 12) .. string.format("%9d ", count) .. percent(count, stats.total))
             row = row + 1
         end
-    end
-    row = row + 1
-    if row <= rows then
-        graphics.text(2, 2 * row - 1, "材料比重", gui.primaryColor())
-        row = row + 1
-    end
-    local materials = {}
-    for material, count in pairs(stats.materials) do table.insert(materials, {material, count}) end
-    table.sort(materials, function(a, b) return a[2] > b[2] end)
-    for i, item in ipairs(materials) do
-        if row > rows then
-            graphics.text(2, 2 * row - 1, "……還有 " .. (#materials - i + 1) .. " 種", gui.borderColor())
-            break
-        end
-        graphics.text(2, 2 * row - 1, pad(item[1], 20) .. string.format("%9d ", item[2]) .. percent(item[2], stats.total))
-        row = row + 1
     end
 
     local x = middle + 2
