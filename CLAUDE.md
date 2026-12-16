@@ -106,13 +106,15 @@
 - 用任何空閒 CPU，但不用保留給玩家下單的 CPU（設定 `reservedCpus`，逗號分隔的名稱）；有設定保留 CPU 時只用有名字且不在清單的 CPU，沒有可用的就跳過本輪。
 - 開機就讀目標量與樣板並開始補貨，不必先開畫面；設定 `enabled` 關閉時不下單。
 - 記錄追蹤中的製作物件，防止重複下單。
+- 同一個 ME 網路只有一台主機下單（`modules/tools/autostockerLease.lua`）：負責的主機每 10 秒在 `constants.autostockerLeasePort`（0xA57）廣播 `autostocker_claim`（網路代號, 主機名稱）；新啟用的先聽 21 秒，聽到就待命，35 秒沒聽到就接手，同時負責時名稱小的留下。網路代號用設定 `network`（ME網路名稱），空白時用 CPU 清單（台數與名稱）。待命時 `autostocker.getStatus()` 回傳「待命」與負責主機，主選單顯示在清單與說明分頁（runtime 支援模組的 `getStatus()`、舊介面的 `stop()`）。
+- 逾時取消只取消下單時指定名稱的 CPU（`tracker.cpuName`）；沒指定的單只提示逾時，不用物品名稱猜（會取消到別台或玩家的單）。
 - 下單失敗後進入冷卻。
 - 每輪限制下單數量（節流）。
 - 所有 ME 呼叫一律包在 `pcall` 裡。
 - 電量低於門檻時暫停大量補貨。
 - 只查有設定目標量的項目：用 `getItemInNetwork({name=內部名稱, damage=...})` 精確查數量，不用 `allItems()`／`getItemsInNetwork(filter)` 掃整個 ME（後者在 OC 端仍會轉換全部物品）。
 - 樣板物品：OC 1.12.24-GTNH 起 Craftable 的方法是 `getStack()`（舊名 `getItemStack()` 留作退路）。`request` 回傳 nil（含 `nil, 錯誤訊息`）時也清掉 `resolved` 快取，下次重查。
-- 卡住超時自動取消：預設 50 分鐘，存在 `/home/NIDAS/settings/autostockerConfig` 的 `timeoutMinutes`。OC 1.12.71-GTNH 的合成追蹤物件沒有 `cancel`，要透過 `getCpus()` 每筆的 `cpu.cancel()` 取消；下單時用 `request(數量, true, CPU名稱)` 指定 CPU，才知道要取消哪台，CPU 沒名字時退而比對 `cpu.finalOutput()`。
+- 卡住超時自動取消：預設 50 分鐘，存在 `/home/NIDAS/settings/autostockerConfig` 的 `timeoutMinutes`。OC 1.12.71-GTNH 的合成追蹤物件沒有 `cancel`，要透過 `getCpus()` 每筆的 `cpu.cancel()` 取消；下單時用 `request(數量, true, CPU名稱)` 指定 CPU，才知道要取消哪台；沒指定 CPU 的單不自動取消。
 
 ## 轉運器（輸入倉）
 

@@ -19,7 +19,8 @@
 --
 --  Old interface (everything written before core/): module.update(serverData) returns anything; the main
 --  server's module.update() takes no argument and returns the data the others get. The runtime wraps it.
---  Either kind may have getProblem() (a problem to show without failing, e.g. a wiring hint), configure(),
+--  Either kind may have stop() (old interface: no argument) and getStatus() (short text and a longer
+--  explanation for the menu, e.g. "待命"; nil for the usual status). Either kind may have getProblem() (a problem to show without failing, e.g. a wiring hint), configure(),
 --  windowButton() and other functions the menu calls directly through record.func.
 --
 --Every call into a module (require, init, update, stop, getProblem, listeners, timers) runs in pcall: an
@@ -103,6 +104,11 @@ local function adapt(id, module)
     else
         function adapter.update()
             return module.update(serverData)
+        end
+    end
+    if module.stop then
+        function adapter.stop()
+            return module.stop()
         end
     end
     return adapter

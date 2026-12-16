@@ -1,6 +1,7 @@
 local constants = {
     machineAddPort = 0xADD, -- Mnemonic port number
     machineStatusPort = 0x575, -- Mnemonic port number
+    autostockerLeasePort = 0xA57, -- "autostocker_claim": which host runs the autostocker on one ME network
     tabletInputTimeout = 10, -- seconds
     tabletBootUpTime = 4, -- seconds
     networkResponseTime = 3, -- seconds

@@ -1,4 +1,5 @@
 local cpuLib = require("lib.utils.cpus")
+local lease = require("modules.tools.autostockerLease")
 local settings = require("core.settings")
 local component = require("component")
 local computer = require("computer")
@@ -27,7 +28,8 @@ local inView = false
 local initialized = false
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
 -- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
-local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
+-- network：ME 網路名稱，同一個 ME 的主機填一樣的；空白時由 CPU 清單自動判斷（見 autostockerLease.lua）
+local config = {enabled = true, timeoutMinutes = 50, reservedCpus = "", network = ""}
 local configName = "autostockerConfig"
 
 local function loadConfig()
@@ -472,6 +474,7 @@ function autostocker.configure(x, y, _, _, _, page)
         {name = "自動下單", attribute = "enabled", type = "boolean", defaultValue = true},
         {name = "卡住取消(分)", attribute = "timeoutMinutes", type = "number", defaultValue = 50},
         {name = "保留CPU", attribute = "reservedCpus", type = "string", defaultValue = ""},
+        {name = "ME網路名稱", attribute = "network", type = "string", defaultValue = ""},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     renderer.update()
@@ -512,8 +515,10 @@ local function storedAmount(pattern)
     return 0
 end
 
--- 取消卡住的單：先找下單時指定的 CPU，沒有指定時找正在做這個物品的 CPU
+-- 取消卡住的單：只取消這台下單時指定名稱的 CPU。
+-- 沒有指定 CPU 的單不取消：用物品名稱找 CPU 可能取消到別台主機或玩家手動下的同一物品的單。
 local function cancelStuckJob(tracker)
+    if tracker.cpuName == nil then return false end
     local me = meInterface()
     if me == nil then return false end
     local ok, cpus = pcall(me.getCpus)
@@ -521,16 +526,7 @@ local function cancelStuckJob(tracker)
     for i = 1, #cpus do
         local entry = cpus[i]
         if entry.busy and entry.cpu ~= nil then
-            local match = false
-            if tracker.cpuName ~= nil then
-                match = (entry.name == tracker.cpuName)
-            else
-                local okOutput, output = pcall(entry.cpu.finalOutput)
-                if okOutput and type(output) == "table" then
-                    match = (output.label.."|"..tostring(output.damage) == tracker.pattern)
-                end
-            end
-            if match then
+            if entry.name == tracker.cpuName then
                 local okCancel, canceled = pcall(entry.cpu.cancel)
                 return okCancel and canceled
             end
@@ -638,8 +634,12 @@ local function checkFinishedTasks()
                     currentlyCrafting[tracker.pattern] = 0
                     table.remove(requestTrackers, i)
                 else
-                    -- 找不到對應的 CPU 就只記一次，不重複取消
-                    printLog("逾時但無法取消 "..getName(tracker.pattern), colors.red)
+                    -- 沒指定 CPU 或找不到對應的 CPU：只提示一次，不重複取消
+                    if tracker.cpuName == nil then
+                        printLog("逾時（未指定CPU，不自動取消）"..getName(tracker.pattern), colors.red)
+                    else
+                        printLog("逾時但無法取消 "..getName(tracker.pattern), colors.red)
+                    end
                     tracker.timedOut = true
                 end
             end
@@ -660,9 +660,34 @@ local function publishReport()
     end
     report.publish("modules.tools.autostocker", {
         enabled = config.enabled and true or false,
+        role = lease.role(),
+        owner = lease.owner(),
         tracking = #requestTrackers,
         failed = failed
     })
+end
+
+-- 這台所在 ME 網路的代號：設定的名稱，或 CPU 清單（每 10 秒重讀一次）；讀不到 ME 時為 nil
+local networkId, networkReadAt = nil, -math.huge
+local function currentNetwork()
+    local name = string.match(tostring(config.network or ""), "^%s*(.-)%s*$")
+    if name ~= "" then return "name:" .. name end
+    local now = computer.uptime()
+    if now - networkReadAt >= 10 then
+        networkReadAt = now
+        local list = cpuLib.list(meInterface())
+        networkId = list and lease.networkFromCpus(list) or nil
+    end
+    return networkId
+end
+
+-- 主選單：待命或確認中時顯示在模組清單與說明分頁（見 core/runtime.lua 的 getStatus）
+function autostocker.getStatus()
+    return lease.status()
+end
+
+function autostocker.stop()
+    lease.stop()
 end
 
 local lastKeyword = searchKey.keyword
@@ -677,9 +702,11 @@ function autostocker.update(data)
     stepPatternLoad() -- 背景讀樣板，每次只做一步
     publishReport()
     if meInterface() ~= nil then
+        -- 同一個 ME 網路只有一台負責下單；待命時仍追蹤自己先前下的單
+        local canOrder = lease.update(currentNetwork())
         -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
         checkFinishedTasks()
-        if cpuTimeout == 0 and config.enabled then
+        if canOrder and cpuTimeout == 0 and config.enabled then
             doCraftingTasks()
         end
     end

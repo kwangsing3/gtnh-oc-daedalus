@@ -95,6 +95,14 @@ local function save()
     settings.save("enabledModules", configurationData)
 end
 
+--A module's own status (getStatus, e.g. autostocker "待命"): short text and explanation, or nil.
+local function moduleStatusText(process)
+    if process == nil or process.func == nil or process.func.getStatus == nil then return nil end
+    local ok, text, detail = pcall(process.func.getStatus)
+    if ok and type(text) == "string" then return text, detail end
+    return nil
+end
+
 --Status shown in the list and on the 說明 tab: text, color.
 local function moduleStatus(entry)
     if entry.planned then return "規劃中", gui.borderColor() end
@@ -102,7 +110,11 @@ local function moduleStatus(entry)
     if runtime.loadError(entry.module) then return "錯誤", colors.red end
     if process == nil then return "停用", gui.borderColor() end
     if process.errorAt and computer.uptime() - process.errorAt < errorShownSeconds then return "錯誤", colors.red end
-    if running then return "執行中", gui.primaryColor() end
+    if running then
+        local text = moduleStatusText(process)
+        if text then return text, gui.accentColor() end
+        return "執行中", gui.primaryColor()
+    end
     return "暫停", gui.accentColor()
 end
 
@@ -537,7 +549,8 @@ local function drawInfo(force)
     local status, statusColor = moduleStatus(entry)
     local process = findProcess(entry.module)
     local errorText = runtime.loadError(entry.module) or (process and process.error)
-    local signature = status .. tostring(errorText) .. tostring(detail.notice)
+    local _, statusDetail = moduleStatusText(process)
+    local signature = status .. tostring(errorText) .. tostring(detail.notice) .. tostring(statusDetail)
     if not force and signature == detail.signature then return false end
     detail.signature = signature
     clearBuffer(detail.content)
@@ -558,6 +571,12 @@ local function drawInfo(force)
     bufferText(3, row, "狀態：", gui.borderColor())
     bufferText(9, row, status, statusColor)
     row = row + 1
+    if statusDetail then
+        for _, line in ipairs(gui.wrapText(statusDetail, width - 4)) do
+            bufferText(3, row, line, gui.accentColor())
+            row = row + 1
+        end
+    end
     if errorText then
         local label = runtime.loadError(entry.module) and "啟用失敗：" or "最後一次錯誤："
         if process and process.errorAt then
