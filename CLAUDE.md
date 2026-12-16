@@ -74,9 +74,12 @@
   - 封包上限 8 個參數、8192 位元組：一律經 `lib/utils/modems.lua` 送，送前檢查，超過就不送並回傳 false（不要讓 pcall 默默吞掉）。大的表先用 `report.chunkTable()` 分段（機器狀態已分段）。
   - 網卡：`component.modem` 只是主要網卡，不一定是無線的。所有網卡都開 port、廣播時每張都送，回覆用收到訊息的那張（事件第 2 個參數），上層用聽到它回覆的那張。T1 無線網卡範圍只有 16 格。
   - 找上層：廣播 `uplink_probe`，Main 與已連上的子主機回 `uplink_offer`（depth、path、Main 開機編號）；設定頁「指定上層主機」（`enabledModules` 的 `uplinkParent`）有回應就用它，否則選 depth 最小的；path 含自己的不採用。
-  - 手動「搜尋 Main」（主伺服器設定頁的按鈕，只有非 Main 才有）：`uplink.search()` 廣播 `uplink_probe`，3 秒後在 `uplink.update()` 決定：還沒連上就接上最好的回覆（指定的上層，否則跳數最少）；已連上時只換到指定的上層或跳數更少的，否則維持；`uplink.searchStatus()` 給畫面顯示結果。主伺服器要在執行中（`update()` 有跑）才會完成。
+  - 手動「搜尋 Main」（主伺服器設定頁的按鈕，只有非 Main 才有）：`uplink.search()` 廣播 `uplink_probe`，3 秒後在 `uplink.update()` 決定：還沒連上就接上最好的回覆（指定的上層，否則跳數最少）；已連上時只換到指定的上層或跳數更少的，否則維持；`uplink.searchStatus()` 給畫面顯示結果。暫停時主選單每秒呼叫 `server.networkUpdate()`（找上層、心跳與回報、主機狀態、往下傳送；不讀機器、電力），搜尋照樣會完成（使用者決定：暫停只停模組動作）。
   - 每 15 秒 `uplink_ping`，上層回 `uplink_pong` 或 `uplink_lost`；連續 2 次沒回就重新找。中間主機不拆內容，記住 id（120 秒）防重複，hops 到上限（8）丟掉。
 - 區網連線每輪更新的每一步（找上層、回報、主機狀態、讀機器、送機器狀態、讀電力）各自 `pcall`（`server/init.lua` 的 `step`），心跳與模組回報排在讀機器之前；錯誤記在 `namespace.stepErrors`，經 `server.getProblem()` 顯示在主選單，也放進主機狀態回報的 `errors`（`server:<步驟>`）。
+- 兩台 Main：Main 每 30 秒廣播 `main_hello`（名稱），另一台 Main 收到就由 `server.getProblem()` 標錯誤「網路上還有另一台 Main」（`uplink.otherMain()`，90 秒內）。舊版自動當 Main 存下的 `isMain = true` 靠這個找出來。
+- 耗時：`core/runtime.lua` 記每個模組每輪 `update` 的耗時（`runtime.timing(id)` = 上次與 60 秒內最長，`computer.uptime()`，含非 direct 呼叫等的 tick），說明分頁顯示；模組有 `getTimings()` 時接在後面（區網連線：各步驟上次耗時，`namespace.stepTimes`）。一個模組耗時超過 0.05 秒，接下一個之前先 `os.sleep(0)` 處理排隊的點擊。
+- 數字輸入框（`gui.numberInput`）：Enter、Tab 或點框外都套用目前的數字（使用者要求）；輸入時 `renderer.setFocus()` 不處理其他點擊，結束輸入的那一下點擊之後重新 push，按鈕拿得到新數字。
 - 沒設定過 `isMain`（nil）的主機一律當子主機並存檔（使用者決定）：舊版廣播 `are_you_the_main_server`、沒人回就自動當 Main，輪流重開時會多出一台 Main。要當 Main 只能勾設定頁的勾選框。
 - 連線診斷：手動搜尋的結果帶「回應：名稱（Main／N 跳，經網卡前 4 碼）」與 `modems.describeText()`（每張網卡前 4 碼、無線／有線、強度）；子主機設定頁顯示網卡、最後送出與最後收到上層回覆的秒數（`uplink.status()` 的 `sentAgo`、`heardAgo`）；Main 收到 `uplink_probe` 都記進 `uplink.probeLog()`（最多 5 筆：名稱、網卡、有沒有回覆與原因），設定頁顯示最近一筆。主機狀態畫面逾時／離線標「N 秒前／N 分前」（10 秒一格），只有心跳來源的主機標「只收過心跳」。
 - 往下傳送（`server/downlink.lua`）：上行只到 Main，Main 往下送靠路徑表：每台依「原始主機名稱」記住訊息從哪個鄰居來（`relay_report` 的最後一個參數、直送回報的最後一個名稱參數），300 秒沒更新就丟。Main 送 `down`（target, kind, id, part, total, chunk；6 個參數），序列化後每 6000 位元組一段，不是目標的中間主機照路徑往下轉，目標組好後呼叫 `downlink.on(kind)` 的處理。顯示端：非 Main 的 `server.feed(keys)` 自己的模組回報用本機的，其他 key 用 Main 送來的；畫面要的 key 每 5 秒以 `display_request`（{id, keys}）經 uplink 向 Main 要，Main 回 kind `display` = `feed.build(keys)`；沒有畫面要就不送。「開始監控」的主機狀態在非 Main 上也用 Main 的資料。
@@ -126,6 +129,7 @@
 - 回報（`modules.tools.autostocker`）另帶 `power`（ME 控制器電力，AE/t：`injection` 產、`usage` 耗、`idle` 待機、`stored`、`maxStored`，每 10 秒讀、方法不在就略過，未 dump 核對）與 `history`（最近 30 筆補貨紀錄 `[序號] = {time = os.time(), item, result, amount}`，result 存英文：`done`、`failed`、`canceled`、`timeout`、`timeoutKept`、`lost`）。ME 容量與物品種類數 OC 讀不到，不做。
 - 跨主機設定：回報另帶補貨清單，每項一個頂層鍵 `item:<物品鍵>` = `{n 名稱, t 目標量, s 上次查到的庫存, c 製作中}`（頂層分開，report 才能依頂層鍵切段）。Main 的自動補貨設定頁下方列出其他主機（非本機來源、有回報自動補貨的），可看清單、改目標量（0 = 不補）、開關自動下單；改動經 `server.downlink.send(主機, "autostocker_set", {label, target} 或 {enabled})` 送回那台，由它存檔並照自己的租約下單，Main 不替它補。子主機在 `update()` 登記處理（需要區網連線）。
 - 樣板清單（只給編輯畫面用）漸進讀取（使用者要求：讀到哪些先顯示、邊讀邊存）：不用 `getItemsInNetwork`（AE2 在伺服器主執行緒轉換整個 ME 網路，大網路會卡住整台伺服器，Main 也跟著停）；OC 的 AE2 驅動沒有分頁呼叫，折衷是 `getCraftables()` 一次，再每 0.5 秒 `getStack` 5 個。讀到的立刻加進清單，畫面最多每 10 秒刷新；每 30 秒存清單與進度（`settings/autostockerPatternLoad` = `{index, total, fromStart}`，讀完為 `{done = true}`）。開機有未完成的進度就在背景接著讀，總數沒變從存的位置繼續；只有從頭讀完的一輪才取代整份清單。
+- 目標量（`settings/stockingLevels`）只在開機讀一次、讀進同一個表；任何改動每秒比對後立刻存檔，關畫面也存。舊版只在按「加入補貨清單」時存、每次開畫面又從存檔讀回，沒按就離開會被蓋掉。
 - 下單失敗後進入冷卻。
 - 每輪限制下單數量（節流）。
 - 所有 ME 呼叫一律包在 `pcall` 裡。

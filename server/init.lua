@@ -201,6 +201,10 @@ server.getProbeLog = uplink.probeLog
 function server.getProblem()
     local problem = namespace.problem
     if problem and computer.uptime() - problem.at < 30 then return problem.message end
+    local other = uplink.otherMain and uplink.otherMain()
+    if other then
+        return "網路上還有另一台 Main：" .. tostring(other) .. "。只能有一台勾「宣告自己是 Main」，請到那台取消勾選"
+    end
     for name, entry in pairs(namespace.stepErrors or {}) do
         if computer.uptime() - entry.at < 30 then return "區網連線「" .. name .. "」出錯：" .. entry.message end
     end
@@ -255,8 +259,11 @@ local savingCounter = savingInterval
 --每一步各自 pcall：任何一步出錯，其他步驟（尤其心跳與回報）照跑；錯誤記在 namespace.stepErrors，
 --由 server.getProblem() 給主選單顯示（標「錯誤」、說明分頁寫訊息），也會進主機狀態回報的 errors。
 namespace.stepErrors = {}
+namespace.stepTimes = {} --[步驟] = 上次耗時（秒），給說明分頁找最慢的一步
 local function step(name, fn, ...)
+    local started = computer.uptime()
     local results = table.pack(pcall(fn, ...))
+    namespace.stepTimes[name] = computer.uptime() - started
     if results[1] then
         namespace.stepErrors[name] = nil
         return table.unpack(results, 2, results.n)
@@ -266,6 +273,30 @@ local function step(name, fn, ...)
     namespace.stepErrors[name] = {message = message, at = computer.uptime()}
     if flags.debug then print("區網連線 " .. name .. " 失敗：" .. message) end
     return nil
+end
+
+--暫停時（主選單按了「暫停」）只跑連線的部分：找上層、心跳與回報、主機狀態、往下傳送，
+--不讀機器、不讀電力（使用者決定：暫停只停各模組的動作，區網連線一直在背景跑）。
+--說明分頁：各步驟上次耗時，慢的在前，例如「讀機器 0.40、讀電力 0.05」（0.05 秒以下不列）。
+function server.getTimings()
+    local list = {}
+    for name, took in pairs(namespace.stepTimes) do
+        if took >= 0.05 then table.insert(list, {name = name, took = took}) end
+    end
+    table.sort(list, function(a, b) return a.took > b.took end)
+    local parts = {}
+    for _, item in ipairs(list) do table.insert(parts, string.format("%s %.2f", item.name, item.took)) end
+    if #parts == 0 then return nil end
+    return "各步驟（秒）：" .. table.concat(parts, "、")
+end
+
+function server.networkUpdate()
+    local isMain = namespace.serverData.isMain and true or false
+    step("找上層", uplink.update)
+    step("回報", net.update, isMain)
+    step("主機狀態", publishServerReport)
+    if isMain then namespace.statuses.moduleReports = namespace.moduleReportStore.getModuleReports() end
+    pcall(downlink.update)
 end
 
 function server.update()

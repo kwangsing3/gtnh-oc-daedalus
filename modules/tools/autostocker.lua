@@ -35,17 +35,33 @@ end
 local function saveConfig()
     settings.save(configName, config)
 end
-local function save()
-    settings.save("stockingLevels", stockingLevels)
-    windowRefresh(searchKey.keyword)
+--目標量：記憶體裡的表就是準的，任何改動（輸入框、其他主機送來的）都立刻存檔（autoSave 每秒比對）。
+--以前只有按「加入補貨清單」才存，而每次開畫面又從存檔讀回，沒按就離開的改動因此被蓋掉。
+local savedLevels = nil
+local lastSaveCheck = 0
+local function saveLevels()
+    local text = serialization.serialize(stockingLevels)
+    if text ~= savedLevels and settings.save("stockingLevels", stockingLevels) ~= false then savedLevels = text end
+end
+local function autoSave()
+    if computer.uptime() - lastSaveCheck < 1 then return end
+    lastSaveCheck = computer.uptime()
+    saveLevels()
 end
 
-local function load(quiet)
+local function save()
+    saveLevels()
+    if windowRefresh then windowRefresh(searchKey.keyword) end
+end
+
+--只在開機讀一次，讀進同一個表（輸入框與下單邏輯拿的都是這個表）。
+local function load()
     local saved = settings.load("stockingLevels", nil)
     if type(saved) == "table" then
-        stockingLevels = saved
-        if not quiet then renderer.update() end
+        for key in pairs(stockingLevels) do stockingLevels[key] = nil end
+        for key, value in pairs(saved) do stockingLevels[key] = value end
     end
+    savedLevels = serialization.serialize(stockingLevels)
 end
 
 local x = 18
@@ -476,6 +492,8 @@ end
 
 local function returnToMenu()
     inView = false
+    renderedPattern = "" --下次開畫面重建補貨編輯（物件隨視窗清掉了）
+    saveLevels()
     renderer.switchWindow("main")
     renderer.clearWindow("autostocker")
     renderer.update()
@@ -485,7 +503,6 @@ end
 local function displayView(refresh)
     inView = true
     loadingScreen = false
-    load()
     local context = graphics.context()
     renderer.switchWindow("autostocker")
     gui.smallButton(1, (context.height), "< < < 返回", returnToMenu, {}, nil, gui.primaryColor())
@@ -633,7 +650,7 @@ local function configureRemote(x, y, page, bottom, refresh)
         graphics.text(34, 2*row-1, stored .. " / ", low and colors.red or gui.borderColor())
         table.insert(currentConfigWindow, gui.smallButton(x + 34 + gui.textWidth(stored .. " / "), row, tostring(math.floor(item.t or 0)), function()
             local value = gui.numberInput(x + 35 + gui.textWidth(stored .. " / "), row, 12, item.t or 0, true, "", 0)
-            if value ~= nil then
+            if value ~= nil and value ~= (item.t or 0) then
                 local ok, reason = sendRemote(selected.name, {label = entry.label, target = value})
                 remoteNotice = ok and ("已送出：" .. tostring(item.n) .. " 目標 " .. tostring(value) .. "（0 = 不補）") or ("送出失敗：" .. tostring(reason))
             end
@@ -728,9 +745,10 @@ function autostocker.update(data)
     stepPatternLoad() -- 背景讀樣板，每次只做一步
     crafting.update()
     stockingEditor()
+    autoSave()
 end
 
 loadConfig()
-load(true) -- 開機就讀目標量，不必先開畫面
+load() -- 開機就讀目標量，不必先開畫面
 
 return autostocker

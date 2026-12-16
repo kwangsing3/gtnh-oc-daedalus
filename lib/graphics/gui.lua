@@ -302,7 +302,10 @@ end
 --Creates an undecorated number input box at x, y, with optional max width.
 --The start value of the number box is passed in startValue. Defaults to 0.
 --The number can either expand right or left, depending on startLeft. True = Number grows to the right, False = Number grows to the left. Defaults to false.
---Returns the value inserted when pressing ENTER, or nil if focus is lost (touch signal not in box).
+--Returns the value inserted when pressing ENTER or TAB, or when focus is lost (touch outside the box): the
+--number typed so far is kept (使用者要求：點別處就套用). While typing, other clicks are not handled; the
+--click that ends typing is pushed again afterwards, so a button clicked right away (e.g. 加入補貨清單)
+--sees the new value.
 function gui.numberInput(x, y, maxWidth, startValue, startLeft, delim, minValue, maxValue)
     x = x or 1
     y = y or 1
@@ -322,11 +325,15 @@ function gui.numberInput(x, y, maxWidth, startValue, startLeft, delim, minValue,
     graphics.text(x, -1+2*y, padded, accentColor)
     renderer.multicast()
     local value = 0
-    local function checkExit(_, _, X, Y)
+    local pendingTouch = nil
+    local function checkExit(_, screen, X, Y, button, player)
         if X < x or X > x+maxWidth or Y ~= y then
             value = -1
+            pendingTouch = {screen, X, Y, button, player}
         end
     end
+    local wasFocused = renderer.focused()
+    renderer.setFocus()
     local focusListener = event.listen("touch", checkExit)
     while value ~= 13 and value ~= -1 and value ~= 9 do
         local _, _, key, _, _ = event.pull(0.05, "key_down")
@@ -363,6 +370,11 @@ function gui.numberInput(x, y, maxWidth, startValue, startLeft, delim, minValue,
         renderer.multicast()
     end
     event.cancel(focusListener)
+    if not wasFocused then renderer.leaveFocus() end
+    if value == -1 then
+        value = 13 --點別處：照 Enter 套用
+        if pendingTouch then event.push("touch", table.unpack(pendingTouch, 1, 5)) end
+    end
     if value == 13 or value == 9 then
         padded = parser.splitNumber(tonumber(number), delim)
         if not startLeft then

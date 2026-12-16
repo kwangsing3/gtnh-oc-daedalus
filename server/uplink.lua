@@ -58,6 +58,8 @@ local function setUplink(server)
     --診斷：最後一次成功送出、最後一次收到上層回覆（computer.uptime()）；Main 記最近收到的搜尋（最多 5 筆）。
     local lastSent, lastHeard = nil, nil
     local probeLog = {}
+    --兩台都勾了「宣告自己是 Main」時互相看得到：Main 每 30 秒廣播 main_hello，收到別台的就記下來。
+    local otherMain, lastHello = nil, -math.huge
 
     local function isMain()
         return server.serverData.isMain == true
@@ -245,7 +247,13 @@ local function setUplink(server)
             end
             lastSeenCleanup = now
         end
-        if isMain() then return end
+        if isMain() then
+            if now - lastHello >= 30 then
+                lastHello = now
+                pcall(modems.broadcast, portNumber, "main_hello", hostname.get())
+            end
+            return
+        end
         --手動搜尋結束：選回覆裡最好的（指定的上層，否則跳數最少）。還沒連上就接上它；已連上時只換到
         --指定的上層或跳數更少的，否則維持原上層。
         if manual ~= nil and now >= manual["until"] then
@@ -343,6 +351,12 @@ local function setUplink(server)
 
     local function onMessage(_, localAddress, sender, port, _, messageName, a, b, c, d, e, f)
         if port ~= portNumber then return end
+        if messageName == "main_hello" then
+            if type(a) == "string" and a ~= hostname.get() and isMain() then
+                otherMain = {name = a, at = computer.uptime()}
+            end
+            return
+        end
         if messageName == "uplink_probe" then
             if type(a) == "string" and a ~= hostname.get() then
                 local entry = {name = a, at = computer.uptime(), card = tostring(localAddress):sub(1, 4), replied = false}
@@ -416,6 +430,12 @@ local function setUplink(server)
     end
     modems.openAll(portNumber)
     event.listen("modem_message", onMessage)
+
+    --另一台也當 Main 的名稱（90 秒內聽到過），沒有時 nil。
+    function uplink.otherMain()
+        if otherMain and isMain() and computer.uptime() - otherMain.at < 90 then return otherMain.name end
+        return nil
+    end
 
     return uplink
 end

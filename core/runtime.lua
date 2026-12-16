@@ -232,7 +232,14 @@ function runtime.tick()
             local interval = record.impl.interval or 0
             if record.lastRun == nil or now - record.lastRun >= interval then
                 record.lastRun = now
+                local started = computer.uptime()
                 local ok, result = protect(record, record.impl.update, record.ctx, now)
+                --耗時（秒，computer.uptime()；元件的非 direct 呼叫每次等 1 tick 也算在內）：上次與 60 秒內最長
+                local took = computer.uptime() - started
+                record.lastDuration = took
+                if record.maxDuration == nil or took >= record.maxDuration or computer.uptime() - (record.maxAt or 0) > 60 then
+                    record.maxDuration, record.maxAt = took, computer.uptime()
+                end
                 if ok then
                     record.returnValue = result
                     if record.func.getProblem then
@@ -240,9 +247,18 @@ function runtime.tick()
                         if okProblem and problem then fail(record, problem) end
                     end
                 end
+                --模組之間先處理排隊的事件（點擊等），點擊不必等整輪跑完才有反應。
+                if took > 0.05 then os.sleep(0) end
             end
         end
     end
+end
+
+--給說明分頁：這個模組每輪 update 的耗時，{last, max}（秒），還沒跑過時 nil。
+function runtime.timing(id)
+    local record = runtime.get(id)
+    if record == nil or record.lastDuration == nil then return nil end
+    return {last = record.lastDuration, max = record.maxDuration or record.lastDuration}
 end
 
 return runtime

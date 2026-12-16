@@ -352,6 +352,7 @@ local breathTimer = nil
 local breathFrame = 0
 local breathColors = nil
 local lastLoopAt = 0          --set by every round of the main loop
+local lastNetworkTick = 0     --paused: last networkUpdate of 區網連線
 
 --One 1.5 s period at 0.25 s per step: magenta to dark magenta and back. GPUs below 8-bit color
 --(tier 1 and 2) cannot show the shades, so they get a bright half and a dark half.
@@ -613,7 +614,17 @@ local function drawInfo(force)
     local process = findProcess(entry.module)
     local errorText = runtime.loadError(entry.module) or (process and process.error)
     local _, statusDetail = moduleStatusText(process)
-    local signature = status .. tostring(errorText) .. tostring(detail.notice) .. tostring(statusDetail)
+    --每輪耗時（找畫面變慢的原因）：0.1 秒一格，免得說明分頁一直重畫
+    local timingText = nil
+    local timing = process and runtime.timing(process.id)
+    if timing then
+        timingText = string.format("每輪耗時：上次 %.1f 秒，60 秒內最長 %.1f 秒", math.floor(timing.last * 10) / 10, math.floor(timing.max * 10) / 10)
+        if process.func and process.func.getTimings then
+            local okTimings, extra = pcall(process.func.getTimings)
+            if okTimings and extra then timingText = timingText .. "；" .. tostring(extra):gsub("(%d+%.%d)%d", "%1") end
+        end
+    end
+    local signature = status .. tostring(errorText) .. tostring(detail.notice) .. tostring(statusDetail) .. tostring(timingText)
     if not force and signature == detail.signature then return false end
     detail.signature = signature
     clearBuffer(detail.content)
@@ -637,6 +648,12 @@ local function drawInfo(force)
     if statusDetail then
         for _, line in ipairs(gui.wrapText(statusDetail, width - 4)) do
             bufferText(3, row, line, gui.accentColor())
+            row = row + 1
+        end
+    end
+    if timingText then
+        for _, line in ipairs(gui.wrapText(timingText, width - 4)) do
+            bufferText(3, row, line, gui.borderColor())
             row = row + 1
         end
     end
@@ -1210,7 +1227,17 @@ local function main()
     lastLoopAt = computer.uptime()
     pcall(screens.tick)
     --Modules run in core/runtime.lua, each in pcall: an error only marks that module as 錯誤.
-    if running then runtime.tick() end
+    if running then
+        runtime.tick()
+    elseif computer.uptime() - lastNetworkTick >= 1 then
+        --暫停時區網連線照跑（心跳、回覆搜尋、收送回報），只停各模組的動作。
+        lastNetworkTick = computer.uptime()
+        local record = findProcess("server")
+        if record and type(record.func) == "table" and record.func.networkUpdate then
+            local ok, message = pcall(record.func.networkUpdate)
+            if not ok and tostring(message):find("interrupted") then error(message, 0) end
+        end
+    end
     if computer.uptime() - lastRefresh >= statusRefreshSeconds then
         lastRefresh = computer.uptime()
         local ok, message = pcall(refreshMenu)
