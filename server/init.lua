@@ -1,5 +1,6 @@
 -- Import section
 
+local flags = require("core.flags")
 local component = require("component")
 if not component.isAvailable("modem") then
     error("找不到網卡：主伺服器需要插入網卡或無線網卡才能執行。", 0)
@@ -168,7 +169,7 @@ local readQueue = {}
 --Machine statuses can be many: send them in pieces that fit a network packet (see report.chunkTable).
 local function sendStatuses(statuses)
     for _, text in ipairs(report.chunkTable(statuses)) do
-        if not uplink.send("local_multiblock_statuses", text) and DEBUG then
+        if not uplink.send("local_multiblock_statuses", text) and flags.debug then
             print("機器狀態未送出（未連上或超過封包上限）")
         end
     end
@@ -245,7 +246,7 @@ function server.update()
             if tostring(multiblockStatus):find("偵測到沒有介面", 1, true) then
                 namespace.problem = {message = tostring(machine.name) .. "：" .. tostring(multiblockStatus), at = computer.uptime()}
             end
-            if DEBUG then print("讀取機器失敗 " .. tostring(machine.name) .. "：" .. tostring(multiblockStatus)) end
+            if flags.debug then print("讀取機器失敗 " .. tostring(machine.name) .. "：" .. tostring(multiblockStatus)) end
             multiblockStatus = namespace.statuses.multiblocks[address] or {state = states.MISSING}
         end
         namespace.statuses.multiblocks[address] = namespace.statuses.multiblocks[address] or {}
@@ -278,7 +279,7 @@ function server.update()
         if okPower and type(power) == "table" then
             localPower = power
         else
-            if DEBUG then print("讀取電力緩衝失敗：" .. tostring(power)) end
+            if flags.debug then print("讀取電力緩衝失敗：" .. tostring(power)) end
             localPower = {state = states.MISSING}
         end
         if not namespace.serverData.isMain and computer.uptime() - lastPowerReport >= constants.powerReportInterval then

@@ -1,5 +1,6 @@
 -- Import section
 
+local flags = require("core.flags")
 local component = require("component")
 
 local findMatchingPattern = require("modules.infusion.find-matching-pattern")
@@ -11,7 +12,7 @@ local me = require("lib.utils.me")
 --
 
 local function printIfDebug(...)
-    if DEBUG then
+    if flags.debug then
         print(...)
     end
 end

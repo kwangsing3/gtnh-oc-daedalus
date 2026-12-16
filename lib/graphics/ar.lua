@@ -1,3 +1,4 @@
+local flags = require("core.flags")
 local screen = require("lib.utils.screen")
 local colors = require("lib.graphics.colors")
 
@@ -59,7 +60,7 @@ function arGraphics.text(glasses, string, v1, color, scale, alpha)
     text.setAlpha(alpha)
     text.setPosition(v1[1], v1[2])
     text.setColor(RGB(color))
-    if legacyScaling then
+    if flags.legacyScaling then
         if scale == 1 then
             text.setScale(scale)
         else

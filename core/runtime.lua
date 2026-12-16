@@ -1,0 +1,209 @@
+--Module runtime: loads, starts, schedules and stops the enabled modules, and keeps any module error from
+--stopping the program. The menu (configuration/menu.lua) only draws; it asks the runtime what runs.
+--
+--A module is the table its file returns. Two kinds:
+--
+--  New interface (module.interface == 2):
+--    module.interval        seconds between updates (0 or nil: every main loop pass)
+--    module.init(ctx)       once, when enabled (optional)
+--    module.update(ctx, now) every interval; now = computer.uptime()
+--    module.stop(ctx)       once, when disabled or the program stops (optional)
+--    ctx.id                 the module path, e.g. "modules.tools.autostocker"
+--    ctx:on(event, fn)      event.listen that is undone when the module stops; errors mark the module
+--    ctx:every(seconds, fn) event.timer that is cancelled when the module stops; errors mark the module
+--    ctx:data()             the main server's last good data (nil until it has run)
+--    ctx.flags              core.flags
+--
+--  Old interface (everything written before core/): module.update(serverData) returns anything; the main
+--  server's module.update() takes no argument and returns the data the others get. The runtime wraps it.
+--  Either kind may have getProblem() (a problem to show without failing, e.g. a wiring hint), configure(),
+--  windowButton() and other functions the menu calls directly through record.func.
+--
+--Every call into a module (require, init, update, stop, getProblem, listeners, timers) runs in pcall: an
+--error marks only that module (record.error, record.errorAt) and the others keep running. An error whose
+--text contains "interrupted" (Ctrl+Alt+C) is passed on, so the program can still be stopped.
+local computer = require("computer")
+local event = require("event")
+local flags = require("core.flags")
+
+local runtime = {}
+
+local serverId = "server"
+local records = {}    --enabled modules in run order, the main server first
+local loadErrors = {} --[id] = message when the module could not be enabled
+local serverData = nil
+
+local function isInterrupt(message)
+    return tostring(message):find("interrupted", 1, true) ~= nil
+end
+
+local function fail(record, message)
+    record.error = tostring(message)
+    record.errorAt = computer.uptime()
+end
+
+--Runs fn(...) in pcall for record; returns ok, result. Interrupts are passed on.
+local function protect(record, fn, ...)
+    local result = table.pack(pcall(fn, ...))
+    if not result[1] then
+        if isInterrupt(result[2]) then error(result[2], 0) end
+        fail(record, result[2])
+        return false, result[2]
+    end
+    return true, table.unpack(result, 2, result.n)
+end
+
+local function makeContext(record)
+    local ctx = {id = record.id, flags = flags}
+    function ctx:on(name, fn)
+        local function handler(...)
+            local ok, message = pcall(fn, ...)
+            if not ok and not isInterrupt(message) then fail(record, message) end
+        end
+        event.listen(name, handler)
+        table.insert(record.listeners, {name, handler})
+        return handler
+    end
+    function ctx:every(seconds, fn)
+        local id = event.timer(seconds, function()
+            local ok, message = pcall(fn)
+            if not ok and not isInterrupt(message) then fail(record, message) end
+        end, math.huge)
+        table.insert(record.timers, id)
+        return id
+    end
+    function ctx:data()
+        return serverData
+    end
+    return ctx
+end
+
+--The old interface, as the new one.
+local function adapt(id, module)
+    local adapter = {interface = 2, interval = module.interval}
+    if id == serverId then
+        function adapter.update()
+            local data = module.update()
+            if data ~= nil then serverData = data end
+            return data
+        end
+    else
+        function adapter.update()
+            return module.update(serverData)
+        end
+    end
+    return adapter
+end
+
+local function indexOf(id)
+    for i = 1, #records do
+        if records[i].id == id then return i end
+    end
+    return nil
+end
+
+--Enabled module's record, or nil: {id, name, desc, func (the module table), error, errorAt, returnValue}.
+function runtime.get(id)
+    local i = indexOf(id)
+    return i and records[i] or nil
+end
+
+--Enabled module paths, in run order.
+function runtime.list()
+    local list = {}
+    for i = 1, #records do table.insert(list, records[i].id) end
+    return list
+end
+
+--Why the module could not be enabled, or nil.
+function runtime.loadError(id)
+    return loadErrors[id]
+end
+
+--Marks an enabled module as failed (e.g. the menu could not open its screen).
+function runtime.markError(id, message)
+    local record = runtime.get(id)
+    if record then fail(record, message) end
+end
+
+--The main server's last good data.
+function runtime.serverData()
+    return serverData
+end
+
+--Loads and starts a module. info = {name, desc} for the menu. Returns true, or false and the reason.
+function runtime.enable(id, info)
+    if runtime.get(id) then return true end
+    info = info or {}
+    local ok, module = pcall(require, id)
+    if ok and (type(module) ~= "table" or type(module.update) ~= "function") then
+        ok, module = false, "模組沒有 update 函式（require 回傳 " .. type(module) .. "）"
+    end
+    if not ok then
+        if isInterrupt(module) then error(module, 0) end
+        loadErrors[id] = tostring(module)
+        return false, loadErrors[id]
+    end
+    local impl = module.interface == 2 and module or adapt(id, module)
+    local record = {
+        id = id, module = id, name = info.name or id, desc = info.desc,
+        func = module, impl = impl, listeners = {}, timers = {}, lastRun = nil
+    }
+    record.ctx = makeContext(record)
+    if impl.init then
+        local okInit, message = protect(record, impl.init, record.ctx)
+        if not okInit then
+            loadErrors[id] = "啟動失敗：" .. tostring(message)
+            return false, loadErrors[id]
+        end
+    end
+    loadErrors[id] = nil
+    if id == serverId then table.insert(records, 1, record) else table.insert(records, record) end
+    return true
+end
+
+local function release(record)
+    if record.impl.stop then protect(record, record.impl.stop, record.ctx) end
+    for _, listener in ipairs(record.listeners) do event.ignore(listener[1], listener[2]) end
+    for _, timer in ipairs(record.timers) do event.cancel(timer) end
+    record.listeners, record.timers = {}, {}
+end
+
+--Stops a module and forgets it (and its load error).
+function runtime.disable(id)
+    loadErrors[id] = nil
+    local i = indexOf(id)
+    if i == nil then return end
+    local record = table.remove(records, i)
+    release(record)
+    if id == serverId then serverData = nil end
+end
+
+--Stops every module (program exit); they stay listed as enabled for saving.
+function runtime.stopAll()
+    for i = 1, #records do release(records[i]) end
+end
+
+--One main loop pass: runs each module whose interval has passed, the main server first.
+function runtime.tick()
+    local now = computer.uptime()
+    for i = 1, #records do
+        local record = records[i]
+        if record then
+            local interval = record.impl.interval or 0
+            if record.lastRun == nil or now - record.lastRun >= interval then
+                record.lastRun = now
+                local ok, result = protect(record, record.impl.update, record.ctx, now)
+                if ok then
+                    record.returnValue = result
+                    if record.func.getProblem then
+                        local okProblem, problem = protect(record, record.func.getProblem)
+                        if okProblem and problem then fail(record, problem) end
+                    end
+                end
+            end
+        end
+    end
+end
+
+return runtime

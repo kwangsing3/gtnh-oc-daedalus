@@ -1,5 +1,6 @@
 -- Import section
 
+local flags = require("core.flags")
 local event = require("event")
 local addRobotMachine = require("server.usecases.add-robot-machine")
 local serialization = require("serialization")
@@ -139,7 +140,7 @@ local function listen(server)
         if type(name) ~= "string" or name == "" then name = hostname.fromAddress(sender) end
         server.sources[name] = {address = sender, lastSeen = computer.uptime()}
         local ok, err = pcall(handler, sender, name, ...)
-        if not ok and DEBUG then print("回報處理失敗：" .. tostring(err)) end
+        if not ok and flags.debug then print("回報處理失敗：" .. tostring(err)) end
     end
 
     -- Parameters before the source name, per message. source_heartbeat: (name) from older versions,

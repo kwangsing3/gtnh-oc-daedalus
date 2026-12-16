@@ -1,3 +1,4 @@
+local flags = require("core.flags")
 local graphics = require("lib.graphics.graphics")
 local component = require("component")
 local event = require("event")
@@ -243,7 +244,7 @@ function renderer.update(pages)
         gpu.bitblt(0, o.x, o.y, o.width, o.height, o.page, o.sourceX or 1, o.sourceY or 1)
     end
     renderer.multicast()
-    if DEBUG then
+    if flags.debug then
         local str = ""
         local bufferSum = 0
         for i = 1, #objects do
@@ -272,7 +273,7 @@ function renderer.getScreen() return clickScreen end
 local function checkClick(_, screen, X, Y)
     if not focused then
         clickScreen = screen
-        if DEBUG then
+        if flags.debug then
             local _, y = graphics.context().gpu.getResolution()
             graphics.text(45, y*2-3, "點擊位置："..X.." "..Y.."      ")
         end

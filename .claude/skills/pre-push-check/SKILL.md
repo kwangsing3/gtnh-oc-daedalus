@@ -41,7 +41,7 @@ lua53 .claude/skills/pre-push-check/check.lua [base]
 1. 把要推的本機 commit 推到檢查用分支，不推 `master`、不打 tag：
 
    ```bash
-   git push -u origin HEAD:refs/heads/check-<日期或主題>
+   git push origin HEAD:refs/heads/check-<日期或主題>   # 不加 -u，本機 master 仍追蹤 origin/master
    ```
 
    分支名不要用斜線（CI-test 會發 `auto-release-<分支名>` 預先發行版，遊戲內更新會略過 `auto-release-*`）。

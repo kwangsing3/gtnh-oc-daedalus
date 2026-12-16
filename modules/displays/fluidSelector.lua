@@ -1,3 +1,4 @@
+local flags = require("core.flags")
 local component = require("component")
 local serialization = require("serialization")
 local transforms = require("transforms")
@@ -209,7 +210,7 @@ local function displayPatterns(filterString)
                     args = {{id=fluidID, name=fluidName}}
                 }
             }
-            if DEBUG then fluidName = fluidName .. " (" .. fluidID .. ")" end
+            if flags.debug then fluidName = fluidName .. " (" .. fluidID .. ")" end
             table.insert(
                 buttons,
                 {name = fluidName, func = gui.selectionBox, args = {x + 10, y + i, onActivation}}

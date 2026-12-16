@@ -8,6 +8,8 @@ local hostname = require("lib.utils.hostname")
 local report = require("lib.utils.report")
 local logo = require("lib.graphics.logo")
 local event = require("event")
+local runtime = require("core.runtime")
+local flags = require("core.flags")
 
 local component = require("component")
 local computer = require("computer")
@@ -58,23 +60,13 @@ local function catalogEntry(module)
     return nil
 end
 
---Enabled modules in run order; the server (or "local") is always #1.
---{func, name, module, desc, error, errorAt}
-local processes = {}
-local activationErrors = {} --[module] = message when require() failed
-
-local function findProcess(module)
-    for i = 1, #processes do
-        if processes[i].module == module then return processes[i], i end
-    end
-    return nil
-end
+--Enabled modules live in core/runtime.lua (loading, scheduling, errors); a record is
+--{id, module, name, desc, func (the module table), error, errorAt}.
+local findProcess = runtime.get
 
 --Enabled modules, sent to the main server with every heartbeat (see lib/utils/report.lua).
 local function updateEnabledModules()
-    local list = {}
-    for i = 1, #processes do table.insert(list, processes[i].module) end
-    report.setEnabledModules(list)
+    report.setEnabledModules(runtime.list())
 end
 
 local running = false
@@ -93,11 +85,9 @@ local function save()
             end
         end
     end
-    for i = 1, #processes do
-        table.insert(
-            configurationData.processes,
-            {name = processes[i].name, module = processes[i].module, desc = processes[i].desc}
-        )
+    for _, id in ipairs(runtime.list()) do
+        local record = runtime.get(id)
+        table.insert(configurationData.processes, {name = record.name, module = record.module, desc = record.desc})
     end
     local file = io.open("/home/NIDAS/settings/enabledModules", "w")
     file:write(serialization.serialize(configurationData))
@@ -108,7 +98,7 @@ end
 local function moduleStatus(entry)
     if entry.planned then return "規劃中", gui.borderColor() end
     local process = findProcess(entry.module)
-    if activationErrors[entry.module] then return "錯誤", colors.red end
+    if runtime.loadError(entry.module) then return "錯誤", colors.red end
     if process == nil then return "停用", gui.borderColor() end
     if process.errorAt and computer.uptime() - process.errorAt < errorShownSeconds then return "錯誤", colors.red end
     if running then return "執行中", gui.primaryColor() end
@@ -171,30 +161,13 @@ end
 --------------------------------------------------------------------------------------------------
 
 local function activate(entry, skipRendering)
-    if entry.planned or findProcess(entry.module) ~= nil then return end
-    local ok, functions = pcall(require, entry.module)
-    if ok and (type(functions) ~= "table" or type(functions.update) ~= "function") then
-        ok, functions = false, "模組沒有 update 函式（require 回傳 " .. type(functions) .. "）"
-    end
-    if not ok then
-        activationErrors[entry.module] = tostring(functions)
-    else
-        activationErrors[entry.module] = nil
-        local process = {func = functions, name = entry.name, module = entry.module, desc = entry.desc}
-        if entry.module == "server" or entry.module == "local" then
-            table.insert(processes, 1, process)
-        else
-            table.insert(processes, process)
-        end
-        updateEnabledModules()
-    end
+    if entry.planned then return end
+    if runtime.enable(entry.module, {name = entry.name, desc = entry.desc}) then updateEnabledModules() end
     if not skipRendering then refreshMenu(true) end
 end
 
 local function deactivate(entry)
-    local _, index = findProcess(entry.module)
-    if index ~= nil then table.remove(processes, index) end
-    activationErrors[entry.module] = nil
+    runtime.disable(entry.module)
     updateEnabledModules()
     refreshMenu(true)
 end
@@ -566,7 +539,7 @@ local function drawInfo(force)
     if detail.content == nil or entry == nil or entry.settings then return false end
     local status, statusColor = moduleStatus(entry)
     local process = findProcess(entry.module)
-    local errorText = activationErrors[entry.module] or (process and process.error)
+    local errorText = runtime.loadError(entry.module) or (process and process.error)
     local signature = status .. tostring(errorText) .. tostring(detail.notice)
     if not force and signature == detail.signature then return false end
     detail.signature = signature
@@ -589,7 +562,7 @@ local function drawInfo(force)
     bufferText(9, row, status, statusColor)
     row = row + 1
     if errorText then
-        local label = activationErrors[entry.module] and "啟用失敗：" or "最後一次錯誤："
+        local label = runtime.loadError(entry.module) and "啟用失敗：" or "最後一次錯誤："
         if process and process.errorAt then
             label = label .. math.floor(computer.uptime() - process.errorAt) .. " 秒前"
         end
@@ -729,7 +702,7 @@ local function buildScrollBar(x, top, bottom)
     table.insert(detail.pages, bar)
 end
 
-buildSettingsContent = function(data, contentX, y, contentWidth, height)
+buildSettingsContent = function(data, contentX, y, contentWidth, height, emptyText)
     local gpu = graphics.context().gpu
     local scroll = detail.scroll
     local configureY = y + 1 - scroll
@@ -743,7 +716,7 @@ buildSettingsContent = function(data, contentX, y, contentWidth, height)
     table.insert(detail.pages, detail.content)
     if data == nil or data.configure == nil then
         gpu.setActiveBuffer(detail.content)
-        bufferText(2, y + 3, "這個模組沒有設定。", gui.borderColor())
+        bufferText(2, y + 3, emptyText or "這個模組沒有設定。", gui.borderColor())
         gpu.setActiveBuffer(0)
         renderer.update()
         return
@@ -858,12 +831,13 @@ selectModule = function(entry, tab)
     local contentX = x + 1
     local contentWidth = width - 2
     if detail.tab == "config" then
-        local data = entry.settings and menu or nil
+        --Disabled modules are not loaded just to show their settings (loading runs their file).
+        local data, emptyText = entry.settings and menu or nil, "這個模組沒有設定。"
         if not entry.settings then
-            local ok, functions = pcall(require, entry.module)
-            if ok and type(functions) == "table" then data = functions end
+            local record = runtime.get(entry.module)
+            if record then data = record.func else emptyText = "請先點左側燈號啟用這個模組，再來設定。" end
         end
-        buildSettingsContent(data, contentX, y, contentWidth, height)
+        buildSettingsContent(data, contentX, y, contentWidth, height, emptyText)
     else
         detail.content = renderer.createObject(contentX, y + 2, contentWidth, height - 3)
         table.insert(detail.pages, detail.content)
@@ -1049,7 +1023,8 @@ local function saveSettings()
     local primaryScreen = configurationData.primaryScreen or component.screen.address
     component.gpu.bind(primaryScreen, false)
     renderer.setPrimaryScreen(primaryScreen)
-    DEBUG = configurationData.debug or false
+    flags.debug = configurationData.debug or false
+    flags.legacyScaling = configurationData.legacyScaling or false
     renderer.setMulticasting(configurationData.multicasting and true)
     detail.entry = settingsEntry
     detail.tab = "config"
@@ -1135,8 +1110,8 @@ local function load(onStep)
                 {gpu = component.gpu, width = configurationData.xRes or 125, height = configurationData.yRes or 35}
             )
             renderer.setPrimaryScreen(primaryScreen)
-            DEBUG = configurationData.debug or false
-            legacyScaling = configurationData.legacyScaling or false
+            flags.debug = configurationData.debug or false
+            flags.legacyScaling = configurationData.legacyScaling or false
             renderer.setMulticasting(configurationData.multicasting and true)
         else
             configurationData = {}
@@ -1145,38 +1120,11 @@ local function load(onStep)
     end
 end
 
-local serverData = nil
 local lastRefresh = 0
 local function main()
     lastLoopAt = computer.uptime()
-    if #processes > 0 and running then
-        --Every module runs in pcall, the server (processes[1]) too: an error only marks that module as
-        --錯誤 (message on its 說明 tab); the menu and the other modules keep running. When the server
-        --fails, the others get its last good data.
-        for i = 1, #processes do
-            local p = processes[i]
-            if p ~= nil then
-                local ok, result = pcall(function()
-                    if i == 1 then return p.func.update() end
-                    return p.func.update(serverData, table.unpack(p.args or {}))
-                end)
-                if ok then
-                    p.returnValue = result
-                    if i == 1 and result ~= nil then serverData = result end
-                    --Problems a module reports without failing (the server's wiring hints)
-                    local okProblem, problem = pcall(function() return p.func.getProblem and p.func.getProblem() end)
-                    if okProblem and problem then
-                        p.error = tostring(problem)
-                        p.errorAt = computer.uptime()
-                    end
-                else
-                    if tostring(result):find("interrupted") then error(result, 0) end
-                    p.error = tostring(result)
-                    p.errorAt = computer.uptime()
-                end
-            end
-        end
-    end
+    --Modules run in core/runtime.lua, each in pcall: an error only marks that module as 錯誤.
+    if running then runtime.tick() end
     if computer.uptime() - lastRefresh >= statusRefreshSeconds then
         lastRefresh = computer.uptime()
         local ok, message = pcall(refreshMenu)
@@ -1205,10 +1153,12 @@ local function start()
         local ok, message = pcall(main)
         if not ok then
             event.ignore("scroll", onScroll)
+            runtime.stopAll()
             error(message, 0)
         end
     end
     event.ignore("scroll", onScroll)
+    runtime.stopAll() --their listeners and timers must not outlive the program (命令列)
 end
 
 return start
