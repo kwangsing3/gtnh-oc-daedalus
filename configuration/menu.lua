@@ -6,6 +6,8 @@ local colors = require("lib.graphics.colors")
 local descriptions = require("configuration.descriptions")
 local hostname = require("lib.utils.hostname")
 local report = require("lib.utils.report")
+local logo = require("lib.graphics.logo")
+local event = require("event")
 
 local component = require("component")
 local computer = require("computer")
@@ -323,6 +325,62 @@ local function solidButton(x, y, label, onClick)
 end
 
 --------------------------------------------------------------------------------------------------
+--Logo (bottom of the module list) and the breathing wing
+--------------------------------------------------------------------------------------------------
+
+--The wing's 3 cells are redrawn every breathSeconds by an event.timer, foreground color only; nothing
+--else is redrawn. The timer runs only while the menu is in front: entering the monitor, opening a module
+--screen, 命令列, 重新開機 and 全域設定's 儲存設定 stop it, and refreshMenu() (once a second, menu in
+--front only) starts it again. As a fallback the timer stops itself when the menu is not in front or the
+--main loop has not run for 3 seconds (program stopped by an error).
+local breathSeconds = 0.25
+local logoPage = nil          --logo object, nil when it does not fit under the list
+local logoX, logoY = nil, nil --screen cell of the maze's top-left cell
+local breathTimer = nil
+local breathFrame = 0
+local breathColors = nil
+local lastLoopAt = 0          --set by every round of the main loop
+
+--One 1.5 s period at 0.25 s per step: magenta to dark magenta and back. GPUs below 8-bit color
+--(tier 1 and 2) cannot show the shades, so they get a bright half and a dark half.
+local function breathPattern()
+    if graphics.context().gpu.getDepth() >= 8 then
+        return {0xFF00FF, 0xC000C0, 0x900090, 0x660066, 0x900090, 0xC000C0}
+    end
+    return {0xFF00FF, 0xFF00FF, 0xFF00FF, 0x660066, 0x660066, 0x660066}
+end
+
+local function stopBreathing()
+    if breathTimer ~= nil then event.cancel(breathTimer) end
+    breathTimer = nil
+end
+
+local function breathe()
+    if logoPage == nil or monitoring or interrupted or renderer.activeWindow() ~= "main"
+        or computer.uptime() - lastLoopAt > 3 then
+        stopBreathing()
+        return
+    end
+    if renderer.focused() then return end --a pop-up menu may be covering the logo
+    breathFrame = breathFrame % #breathColors + 1
+    local color = breathColors[breathFrame]
+    local gpu = graphics.context().gpu
+    local previous = gpu.getActiveBuffer()
+    --The logo's own buffer too, so a full redraw shows the current shade
+    gpu.setActiveBuffer(logoPage)
+    logo.drawWing(gpu, 1, 1, color)
+    gpu.setActiveBuffer(0)
+    logo.drawWing(gpu, logoX, logoY, color)
+    gpu.setActiveBuffer(previous)
+end
+
+local function startBreathing()
+    if breathTimer ~= nil or logoPage == nil then return end
+    breathColors = breathPattern()
+    breathTimer = event.timer(breathSeconds, breathe, math.huge)
+end
+
+--------------------------------------------------------------------------------------------------
 --Monitor (開始監控)
 --------------------------------------------------------------------------------------------------
 
@@ -349,6 +407,7 @@ local function startMonitor()
             "監控畫面目前沿用「機器顯示」：請先點左側燈號啟用機器顯示，再按「開始監控」。")
         return
     end
+    stopBreathing()
     running = true
     buildRunButton()
     monitorRestore = {primary = renderer.getPrimaryScreen(), multicasting = renderer.getMulticasting()}
@@ -434,6 +493,25 @@ local function buildList(context)
         elseif useBlanks then
             y = y + 1
         end
+    end
+    --Logo under the list when there is room: the maze (7 rows) with DAEDALUS and the installed tag to
+    --its right, and the credit line under it, ending on the last row inside the frame.
+    logoPage = nil
+    local logoTop = lastRow - logo.mazeHeight
+    if logoTop >= y then
+        local width = listWidth - 2
+        logoX, logoY = 2, logoTop
+        logoPage = renderer.createObject(logoX, logoY, width, logo.mazeHeight + 1)
+        local gpu = context.gpu
+        gpu.setActiveBuffer(logoPage)
+        logo.drawMaze(gpu, 1, 1)
+        logo.drawWing(gpu, 1, 1)
+        gpu.setForeground(logo.colors.brass)
+        gpu.set(logo.mazeWidth + 3, 3, "DAEDALUS")
+        gpu.setForeground(gui.accentColor())
+        gpu.set(logo.mazeWidth + 3, 5, gui.truncate(installedTag(), width - logo.mazeWidth - 2))
+        gpu.setForeground(logo.colors.credit)
+        gpu.set(width - gui.textWidth(logo.credit) + 1, logo.mazeHeight + 1, logo.credit)
     end
     context.gpu.setActiveBuffer(0)
 end
@@ -613,7 +691,11 @@ selectModule = function(entry, tab)
     if process and type(process.func) == "table" and process.func.windowButton then
         local window = process.func.windowButton()
         local label = "開啟畫面"
-        table.insert(detail.pages, gui.smallButton(x + width - gui.textWidth(label) - 4, y + 1, label, window.func, {}, nil, gui.primaryColor()))
+        local function openWindow()
+            stopBreathing()
+            window.func()
+        end
+        table.insert(detail.pages, gui.smallButton(x + width - gui.textWidth(label) - 4, y + 1, label, openWindow, {}, nil, gui.primaryColor()))
     end
     --Content below the tabs: screen rows y+2 .. y+height-2
     local contentX = x + 1
@@ -668,11 +750,13 @@ end
 --------------------------------------------------------------------------------------------------
 
 local function interrupt()
+    stopBreathing()
     graphics.rectangle(1, 1, graphics.context().width, 2 * graphics.context().height, 0x000000)
     interrupted = true
 end
 
 local function reboot()
+    stopBreathing()
     graphics.context().gpu.fill(1, 1, 160, 50, " ")
     renderer.multicast()
     computer.shutdown(true)
@@ -733,9 +817,10 @@ local function buildBottomBar(context)
     memoryPage = renderer.createObject(context.width - memoryWidth, context.height, memoryWidth, 1)
     memorySignature = nil
     drawMemory(true)
+    --The credit is under the logo; here only when the logo did not fit.
     local credit = gui.smallLogoCredit
     local creditX = context.width - memoryWidth - gui.textWidth(credit) - 2
-    if creditX > x + 2 then
+    if logoPage == nil and creditX > x + 2 then
         local page = renderer.createObject(creditX, context.height, gui.textWidth(credit), 1)
         context.gpu.setActiveBuffer(page)
         bufferText(1, 1, credit, gui.borderColor())
@@ -747,11 +832,14 @@ end
 --Whole menu
 --------------------------------------------------------------------------------------------------
 
+local updateFound = nil --result of the update check, made once during boot (and again after 儲存設定)
+
 local function buildStatusBar(context)
     local startX = context.width - (gui.textWidth("開始監控") + 4) + 1
     solidButton(startX, 1, "開始監控", startMonitor)
     local right = startX - 1
-    if updateAvailable() then
+    if updateFound == nil then updateFound = updateAvailable() end
+    if updateFound then
         local label = "有可用更新！"
         right = startX - (gui.textWidth(label) + 2) - 1
         gui.smallButton(right, 1, label, installUpdate, nil, nil, gui.accentColor())
@@ -780,6 +868,7 @@ end
 --Redraws whatever changed (statuses, uplink, memory, the 說明／回報來源 tab). force redraws everything.
 refreshMenu = function(force)
     if monitoring or renderer.activeWindow() ~= "main" then return end
+    startBreathing()
     local pages = {}
     if drawStatusBar(force) then table.insert(pages, statusPage) end
     if drawMemory(force) then table.insert(pages, memoryPage) end
@@ -814,6 +903,8 @@ end
 --------------------------------------------------------------------------------------------------
 
 local function saveSettings()
+    stopBreathing()
+    updateFound = nil
     save()
     gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)
     renderer.clear()
@@ -876,7 +967,8 @@ end
 --Load and main loop
 --------------------------------------------------------------------------------------------------
 
-local function load()
+--onStep (optional) is called after each module is loaded: the boot animation catches up there.
+local function load(onStep)
     local file = io.open("/home/NIDAS/settings/enabledModules", "r")
     graphics.setContext({gpu = component.gpu, width = 125, height = 35})
     if file ~= nil then
@@ -901,6 +993,7 @@ local function load()
                     table.insert(others.modules, entry)
                 end
                 activate(entry, true)
+                if onStep then onStep() end
             end
             local primaryScreen = configurationData.primaryScreen or component.screen.address
             gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)
@@ -921,6 +1014,7 @@ end
 local serverData = nil
 local lastRefresh = 0
 local function main()
+    lastLoopAt = computer.uptime()
     if #processes > 0 and running then
         --processes[1] (the server) runs unprotected: its wiring errors ("偵測到沒有介面") stop the program.
         serverData = processes[1].func.update()
@@ -945,12 +1039,21 @@ local function main()
     os.sleep()
 end
 
+--Boot: the animation (lib/graphics/logo.lua, about 2.6 s) is driven by the clock and stepped between
+--the loading steps, so loading does not wait for it. Modules start running (autorun) while it finishes;
+--the menu is drawn once it is done.
 local function start()
-    load()
-    buildMenu()
-    if configurationData.autorun then
-        switchRunStatus()
+    local boot = logo.bootAnimation(component.gpu)
+    boot.step()
+    load(boot.step)
+    boot.step()
+    updateFound = updateAvailable() --network request; the animation catches up afterwards
+    if configurationData.autorun then running = true end
+    while not boot.done() and not interrupted do
+        main()
+        boot.step()
     end
+    buildMenu()
     while not interrupted do
         main()
     end

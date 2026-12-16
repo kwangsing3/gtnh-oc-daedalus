@@ -82,6 +82,9 @@
 - 模組的設定頁（`configure(x, y, gui, graphics, renderer, page)`）是照「面板在第 1 列」寫的，混用緩衝區列與螢幕列。詳情面板因此讓設定頁的緩衝區列等於螢幕列，只顯示面板內那段（`renderer.setSourceOffset`），傳入的 `y` 是分頁列；設定頁的文字列一律寫成相對於 `y`，不要寫死列號。
 - 非主伺服器的模組 `update` 包在 `pcall` 裡，錯誤記在該模組（清單顯示「錯誤」）；`processes[1]`（主伺服器）不包，接線錯誤照舊中斷程式。
 - 「開始監控」在監控牆完成前沿用 `machineDisplay.monitorView(onExit)`：唯讀、無按鈕，點畫面才出現「返回選單」。按的那塊螢幕（`renderer.getScreen()`）暫時當主螢幕，監控期間停用多螢幕同步。
+- LOGO（`lib/graphics/logo.lua`）：13×7 格的三圈迷宮（每格只含一圈的像素，用 ▀▄█ 畫、黑底），中心 3 格品紅翅膀 `◢█◣`。主選單放在左側清單框內最下方 8 列（迷宮 7 列、credit 1 列，第 2 格起），放不下就不畫，credit 改放底部列。
+  - 呼吸燈：`event.timer` 每 0.25 秒只重畫翅膀 3 格的前景色（同時寫進 LOGO 自己的緩衝區），8 位元色深 6 步來回，以下亮暗各半。進入監控、開啟模組畫面、命令列、重新開機、儲存設定時 `stopBreathing()`；`refreshMenu()` 在主選單在前景時重新啟動。計時器發現主選單不在前景、或主迴圈超過 3 秒沒跑時自己停掉。彈出選單開著（`renderer.focused()`）時跳過。不做多螢幕同步。
+  - 開機動畫：`logo.bootAnimation(gpu)` 依時間排好每一格，`step()` 畫出到期的；`start()` 在載入每個模組後、更新檢查前後呼叫，載完後主迴圈照常跑模組、邊跑邊 `step()`，播完才 `buildMenu()`。`nidas_boot.lua` 的大字 LOGO（OS 開機階段）沒有改。
 - 模組的畫面狀態（`inView`、`initialized` 等）一律用模組內的 `local`，不要用全域變數（自動補貨與流體選擇曾共用而互相干擾）。
 
 ## 自動補貨
