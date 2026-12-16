@@ -46,6 +46,9 @@
 - 每台主機只跑一支主程式：用計時器輪流執行各模組、用事件接收訊息，不開多支程序。
 - 發電主機與各規劃區蘭波頓旁的 OC 主動回報（push）給 ME 主機的固定 port，使用同一種回報格式。
 - ME 主機記錄每個來源最後收到的時間，逾時就標成「過時」。
+  - 來源名稱是各主機在主選單「設定」填的「主機名稱」（`settings/enabledModules` 的 `hostname`，由 `lib/utils/hostname.lua` 取用）；沒填時用 `computer.address()` 前 8 碼。
+  - 回報訊息的最後一個參數帶來源名稱（`local_multiblock_statuses`、`local_power_status`、`source_heartbeat`）；舊版沒帶名稱時，Main 改用對方網卡位址前 8 碼。
+  - 非主伺服器每 30 秒送 `source_heartbeat`，Main 超過 90 秒沒收到就標成過時（`configuration/constants.lua`）。Main 的紀錄用 `computer.uptime()`，不存檔；`server.getSources()` 給總覽與日後的平板使用。
 
 ## 自動補貨
 

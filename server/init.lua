@@ -7,6 +7,8 @@ end
 local modem = component.modem
 local serialization = require("serialization")
 local event = require("event")
+local computer = require("computer")
+local hostname = require("lib.utils.hostname")
 
 local getMultiblockStatus = require("server.usecases.get-multiblock-status")
 local getPowerStatus = require("server.usecases.get-lsc-status")
@@ -19,6 +21,9 @@ local namespace = {
     serverData = {},
     knownMachines = {},
     statuses = {multiblocks = {}, power = {}},
+    --Main server only: reporting computers by source name -> {address = modem address, lastSeen = computer.uptime()}.
+    --Not saved: uptime restarts at every boot.
+    sources = {},
     powerHistory = {}
 }
 for _, scale in ipairs(timeScales) do
@@ -90,10 +95,28 @@ end
 
 server.getPowerHistory = require("server.usecases.get-power-history")(namespace)
 
+--Reporting computers seen by the main server, for the overview (and tablets later).
+--Returns a list sorted by name: {name, address, secondsAgo, stale}.
+function namespace.getSources()
+    local list = {}
+    local now = computer.uptime()
+    for name, source in pairs(namespace.sources) do
+        local secondsAgo = now - source.lastSeen
+        table.insert(
+            list,
+            {name = name, address = source.address, secondsAgo = secondsAgo, stale = secondsAgo > constants.sourceStaleTime}
+        )
+    end
+    table.sort(list, function(a, b) return a.name < b.name end)
+    return list
+end
+server.getSources = namespace.getSources
+
 local savePowerHistory = require("server.usecases.save-power-history")(namespace)
 
 local savingInterval = 500
 local savingCounter = savingInterval
+local lastHeartbeat = -math.huge
 function server.update()
     local shouldBroadcastStatuses = false
     local statusesToBroadcast = {}
@@ -118,14 +141,14 @@ function server.update()
         if namespace.serverData.isMain then
             event.push("notification", serialization.serialize(statusesToBroadcast))
         else
-            modem.broadcast(portNumber, "local_multiblock_statuses", serialization.serialize(statusesToBroadcast))
+            modem.broadcast(portNumber, "local_multiblock_statuses", serialization.serialize(statusesToBroadcast), hostname.get())
         end
     end
 
     if namespace.serverData.powerAddress then
         local powerStatus = getPowerStatus(namespace.serverData.powerAddress, "Lapotronic Supercapacitor")
         if namespace.statuses.power ~= powerStatus then
-            modem.broadcast(portNumber, "local_power_status", serialization.serialize(powerStatus))
+            modem.broadcast(portNumber, "local_power_status", serialization.serialize(powerStatus), hostname.get())
         end
         if powerStatus.storedEU then
             savePowerHistory(powerStatus.storedEU / powerStatus.EUCapacity)
@@ -133,6 +156,11 @@ function server.update()
         namespace.statuses.power = powerStatus
     else
         namespace.statuses.power = nil
+    end
+    --Statuses are only sent when they change, so also tell the main server regularly that this computer is alive.
+    if not namespace.serverData.isMain and computer.uptime() - lastHeartbeat >= constants.sourceHeartbeatInterval then
+        modem.broadcast(portNumber, "source_heartbeat", hostname.get())
+        lastHeartbeat = computer.uptime()
     end
     if savingCounter == savingInterval then
         namespace.save()

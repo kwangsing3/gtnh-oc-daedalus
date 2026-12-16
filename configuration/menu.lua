@@ -4,6 +4,7 @@ local renderer = require("lib.graphics.renderer")
 local serialization = require("serialization")
 local colors = require("lib.graphics.colors")
 local descriptions = require("configuration.descriptions")
+local hostname = require("lib.utils.hostname")
 
 local component = require("component")
 
@@ -29,6 +30,7 @@ local selector = nil
 local deselector = nil
 
 local function save()
+    hostname.set(configurationData.hostname)
     configurationData.modules = {}
     configurationData.processes = {}
     for i = 1, #modules do
@@ -161,6 +163,8 @@ local function load()
     if file ~= nil then
         configurationData = serialization.unserialize(file:read("*a"))
         if configurationData ~= nil then
+            --Set before the modules start, so the first report already carries the name.
+            hostname.set(configurationData.hostname)
             for i = 1, #configurationData.processes do
                 local saved = configurationData.processes[i]
                 --Use the current (translated) name and description when the module is known;
@@ -301,6 +305,8 @@ function menu.configure(x, y, _, _, _, page)
     graphics.context().gpu.setActiveBuffer(page)
     local currentConfigWindow = {}
     local attributeChangeList = {
+        --Source name when reporting to the main server; left unset, the first characters of the computer address are used.
+        {name = "主機名稱", attribute = "hostname", type = "string", defaultValue = hostname.default()},
         {
             name = "主螢幕",
             attribute = "primaryScreen",

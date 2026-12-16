@@ -3,6 +3,8 @@
 local event = require("event")
 local addRobotMachine = require("server.usecases.add-robot-machine")
 local serialization = require("serialization")
+local computer = require("computer")
+local hostname = require("lib.utils.hostname")
 
 local component = require("component")
 if not component.isAvailable("modem") then
@@ -47,14 +49,37 @@ local function listen(server)
         end
         event.listen("modem_message", identifyAsMainServer)
 
+        -- Remembers when each reporting computer was last heard from, by its source name.
+        -- Older versions send no name: the first characters of their modem address are used instead.
+        local reportMessages = {
+            local_multiblock_statuses = 2,
+            local_power_status = 2,
+            source_heartbeat = 1
+        }
+        local function recordSource(_, _, sender, port, _, messageName, ...)
+            local nameIndex = reportMessages[messageName]
+            if port ~= portNumber or not nameIndex then
+                return
+            end
+            local name = select(nameIndex, ...)
+            if type(name) ~= "string" or name == "" then
+                name = hostname.fromAddress(sender)
+            end
+            server.sources[name] = {address = sender, lastSeen = computer.uptime()}
+        end
+        event.listen("modem_message", recordSource)
+
         -- Gets other server statuses
-        local function updateMachineStatuses(_, _, _, port, _, messageName, arg)
+        local function updateMachineStatuses(_, _, sender, port, _, messageName, arg, name)
             if port == portNumber and messageName == "local_multiblock_statuses" then
-                for address, status in pairs(serialization.unserialize(arg)) do
+                local statuses = serialization.unserialize(arg) or {}
+                local source = (type(name) == "string" and name ~= "") and name or hostname.fromAddress(sender)
+                for address, status in pairs(statuses) do
+                    status.source = source
                     server.statuses.multiblocks[address] = status
                 end
+                event.push("notification", arg)
             end
-            event.push("notification", arg)
         end
         event.listen("modem_message", updateMachineStatuses)
         modem.broadcast(portNumber, "get_status")
@@ -93,10 +118,16 @@ local function listen(server)
         local function sendStatuses(_, _, sender, port, _, messageName)
             if port == portNumber and messageName == "get_status" then
                 local updatedStatuses = {}
-                for address, status in server.statuses.multiblocks do
+                for address, status in pairs(server.statuses.multiblocks) do
                     updatedStatuses[address] = {state = status.state, problems = status.problems}
                 end
-                modem.send(sender, portNumber, "local_multiblock_statuses", serialization.serialize(updatedStatuses))
+                modem.send(
+                    sender,
+                    portNumber,
+                    "local_multiblock_statuses",
+                    serialization.serialize(updatedStatuses),
+                    hostname.get()
+                )
             end
         end
         event.listen("modem_message", sendStatuses)

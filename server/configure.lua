@@ -63,6 +63,38 @@ local function setConfigure(server)
             )
         end
 
+        --Overview of the computers reporting to this main server, by source name.
+        if server.serverData.isMain and server.getSources then
+            local top = y + 10
+            graphics.text(3, 2 * top - 1, "回報來源", gui.primaryColor())
+            local function refresh()
+                renderer.removeObject(currentConfigWindow)
+                graphics.context().gpu.setActiveBuffer(page)
+                graphics.context().gpu.fill(1, top, 200, math.max(1, tonumber(ySize) - 5 - top), " ")
+                configure(x, y, page)
+            end
+            table.insert(currentConfigWindow, gui.smallButton(x + 12, top, "重新整理", refresh))
+            local sources = server.getSources()
+            local maxRows = tonumber(ySize) - 6 - top
+            if #sources == 0 then
+                graphics.text(3, 2 * (top + 1) - 1, "尚未收到其他主機的回報", gui.borderColor())
+            end
+            for i, source in ipairs(sources) do
+                if i > maxRows then
+                    graphics.text(3, 2 * (top + i) - 1, "……還有 " .. (#sources - i + 1) .. " 台", gui.borderColor())
+                    break
+                end
+                local name = gui.truncate(source.name, 20)
+                local padding = string.rep(" ", 21 - gui.textWidth(name))
+                local age = math.floor(source.secondsAgo) .. " 秒前"
+                if source.stale then
+                    graphics.text(3, 2 * (top + i) - 1, name .. padding .. age .. "  過時", 0xFF0000)
+                else
+                    graphics.text(3, 2 * (top + i) - 1, name .. padding .. age)
+                end
+            end
+        end
+
         renderer.update()
         return currentConfigWindow
     end

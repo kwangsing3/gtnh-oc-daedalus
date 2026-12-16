@@ -4,6 +4,8 @@ local constants = {
     tabletInputTimeout = 10, -- seconds
     tabletBootUpTime = 4, -- seconds
     networkResponseTime = 3, -- seconds
+    sourceHeartbeatInterval = 30, -- seconds between "source_heartbeat" messages from non-main servers
+    sourceStaleTime = 90, -- seconds without any message before the main server marks a source as stale
     addressesConfigFile = "configuration.addresses",
     scalesInSeconds = {
         0,
