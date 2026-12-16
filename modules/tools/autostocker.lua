@@ -247,36 +247,21 @@ local function loadPatternCache()
     return next(craftablesList) ~= nil
 end
 
--- 快速讀法：getItemsInNetwork({isCraftable = true}) 一次拿回所有可合成物品的 label 和 damage。
--- 這版 OC 回傳的物品有沒有 isCraftable 欄位還沒在遊戲內確認，所以每一項都要有
--- isCraftable == true 才採用；出錯、回傳空表或欄位不對時回傳 nil，改用慢速讀法。
-local function readCraftablesFast()
-    local net = meLib.get("getItemsInNetwork")
-    if net == nil then return nil end
-    local ok, items = pcall(net.getItemsInNetwork, {isCraftable = true})
-    if not ok or type(items) ~= "table" or items[1] == nil then return nil end
-    local found, total = {}, 0
-    for _, item in ipairs(items) do
-        if type(item) ~= "table" or item.isCraftable ~= true then return nil end
-        if item.label ~= nil then
-            local key = item.label.."|"..tostring(item.damage or 0)
-            if not found[key] then
-                found[key] = true
-                total = total + 1
-            end
-        end
-    end
-    if total == 0 then return nil end
-    return found, total
-end
-
--- 讀 ME 裡全部樣板，只給編輯畫面列清單用，在背景分批進行，不卡主程式：
--- 每次 update 做一步。先試上面的快速讀法；不行就改用 getCraftables() 後逐個 getStack
--- （每個至少 1 tick），每次 update 只處理 slowBatch 個。
--- 讀完才更新清單並存到 settings/autostockerPatterns；使用者還在畫面上就直接刷新。
+-- 讀 ME 裡全部樣板，只給編輯畫面列清單用，在背景漸進進行（使用者要求：讀到哪些先顯示、邊讀邊存）：
+-- - 不用 getItemsInNetwork（AE2 會在伺服器主執行緒把整個 ME 網路的物品轉一遍，大網路會卡住整台伺服器，
+--   連 Main 都停）。OC 的 AE2 驅動沒有分頁呼叫，折衷是 getCraftables() 一次（只轉樣板，不碰物品），
+--   再每 batchSeconds 秒逐個 getStack slowBatch 個（每個 1 tick），批與批之間主程式照常跑、照常送回報。
+-- - 每批讀到的樣板立刻加進清單（craftablesList），畫面最多每 viewRefreshSeconds 秒刷新一次；
+--   每 saveSeconds 秒存一次清單與進度（settings/autostockerPatterns、autostockerPatternLoad）。
+-- - 中斷或重開機：開機發現有未完成的進度，就在背景接著讀；樣板總數沒變就從存的位置繼續，變了才從頭
+--   （從頭時已讀到的照樣保留）。只有從第 1 個讀到最後的完整一輪，才用新清單取代（拿掉已刪除的樣板）。
 -- 不等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
 local patternLoad = nil -- 讀取中的狀態；nil 表示沒有在讀
 local patternLoadFailed = false
+local progressName = "autostockerPatternLoad"
+local batchSeconds = 0.5
+local saveSeconds = 30
+local viewRefreshSeconds = 10
 local slowBatch = 5
 local refreshView -- 在 displayView 之後定義
 local statusX = 34 -- 底部狀態列的起點，在「返回」「重新讀取樣板」兩個按鈕右邊
@@ -299,7 +284,7 @@ local function drawLoadBar(gpu, x, y, width, state)
         local t = math.floor(computer.uptime() * 4) % (span * 2 + 1)
         offset = t <= span and t or span * 2 - t
         filled = block
-        label = "準備中：正在向 ME 要樣板清單"
+        label = "準備中：正在向 ME 要樣板清單（只有這一步會一次讀完）"
     end
     gpu.setBackground(0x000000)
     gpu.setForeground(0x333333)
@@ -333,30 +318,42 @@ local function drawLoadStatus()
     pcall(drawLoadStatusUnsafe)
 end
 
-local function startPatternLoad()
+local function saveProgress(state)
+    settings.save(progressName, {index = state.index, total = state.total, fromStart = state.fromStart})
+end
+
+local function startPatternLoad(quiet)
     if patternLoad ~= nil then
-        printLog("樣板已在背景讀取中", gui.accentColor())
+        if not quiet then printLog("樣板已在背景讀取中", gui.accentColor()) end
         return false
     end
     if meInterface() == nil then return false end
-    patternLoad = {index = 0}
+    patternLoad = {index = 0, found = {}, lastBatch = -math.huge, lastSave = computer.uptime(),
+        lastView = computer.uptime(), added = 0}
     patternLoadFailed = false
-    printLog("開始在背景讀取樣板", gui.primaryColor())
+    printLog("開始在背景讀取樣板（讀到的會先顯示）", gui.primaryColor())
     drawLoadStatus()
     return true
 end
 
-local function finishPatternLoad(found, total)
-    craftablesList = found
+local function finishPatternLoad(state)
+    if state.fromStart then
+        craftablesList = state.found -- 完整一輪：拿掉已刪除的樣板
+    end
     savePatternCache()
-    initialized = true
+    settings.save(progressName, {done = true})
+    initialized = next(craftablesList) ~= nil
     patternLoad = nil
     loadingScreen = false
-    printLog("已讀取 "..tostring(total).." 個樣板", gui.primaryColor())
+    printLog("已讀取 "..tostring(state.total).." 個樣板", gui.primaryColor())
     if inView then refreshView() end
 end
 
 local function failPatternLoad(message)
+    if patternLoad ~= nil then
+        pcall(savePatternCache)
+        pcall(saveProgress, patternLoad)
+    end
     patternLoad = nil
     loadingScreen = false
     patternLoadFailed = true
@@ -364,21 +361,18 @@ local function failPatternLoad(message)
     if inView then refreshView() end
 end
 
-local function stepPatternLoad()
+local function stepPatternLoadUnsafe()
     local state = patternLoad
     if state == nil then return end
+    local now = computer.uptime()
+    if now - state.lastBatch < batchSeconds then return end
+    state.lastBatch = now
     local me = meInterface()
     if me == nil then
-        failPatternLoad("讀取樣板中斷：找不到 ME")
+        failPatternLoad("讀取樣板中斷：找不到 ME（已讀到的已存檔，接上後會接著讀）")
         return
     end
     if state.craftables == nil then
-        local found, total = readCraftablesFast()
-        if found ~= nil then
-            finishPatternLoad(found, total)
-            return
-        end
-        printLog("無法一次讀取可合成物品，改用逐個讀取（較慢）", gui.accentColor())
         local ok, craftables = pcall(me.getCraftables)
         if not ok or type(craftables) ~= "table" then
             failPatternLoad("讀取樣板失敗："..tostring(craftables))
@@ -386,10 +380,21 @@ local function stepPatternLoad()
         end
         state.craftables = craftables
         state.total = #craftables
-        state.found = {}
+        -- 上次沒讀完、總數也沒變：從存的位置接著讀
+        local saved = settings.load(progressName, nil)
+        if type(saved) == "table" and not saved.done and saved.total == state.total and tonumber(saved.index) then
+            state.index = math.min(tonumber(saved.index), state.total)
+            state.fromStart = saved.fromStart and true or false
+            for key in pairs(craftablesList) do state.found[key] = true end
+            if state.index > 0 then printLog("接著上次讀到的第 "..tostring(state.index).." 個繼續", gui.primaryColor()) end
+        else
+            state.fromStart = true
+        end
+        saveProgress(state)
         drawLoadStatus()
         return
     end
+    local before = next(craftablesList) ~= nil
     for _ = 1, slowBatch do
         local i = state.index + 1
         local craftable = state.craftables[i]
@@ -397,13 +402,48 @@ local function stepPatternLoad()
         state.index = i
         local itemStack = craftableStack(craftable)
         if itemStack ~= nil and itemStack.label ~= nil then
-            state.found[itemStack.label.."|"..tostring(itemStack.damage or 0)] = true
+            local key = itemStack.label.."|"..tostring(itemStack.damage or 0)
+            state.found[key] = true
+            if not craftablesList[key] then
+                craftablesList[key] = true -- 讀到就先加進清單
+                state.added = state.added + 1
+            end
         end
     end
     if state.index >= state.total then
-        finishPatternLoad(state.found, state.total)
+        finishPatternLoad(state)
+        return
+    end
+    if now - state.lastSave >= saveSeconds then
+        state.lastSave = now
+        savePatternCache()
+        saveProgress(state)
+    end
+    initialized = next(craftablesList) ~= nil
+    -- 清單從無到有時立刻換成清單畫面；之後最多每 viewRefreshSeconds 秒刷新一次（有新樣板才刷）
+    if inView and initialized and ((not before) or (state.added > 0 and now - state.lastView >= viewRefreshSeconds)) then
+        state.lastView, state.added = now, 0
+        refreshView()
     else
         drawLoadStatus()
+    end
+end
+
+-- 讀取出錯只記在紀錄，不打斷主程式
+local function stepPatternLoad()
+    local ok, message = pcall(stepPatternLoadUnsafe)
+    if not ok then failPatternLoad("讀取樣板出錯："..tostring(message)) end
+end
+
+-- 開機時有未完成的讀取就在背景接著讀（ME 要接得上）；每次開機只試一次。
+local resumeChecked = false
+local function resumePatternLoad()
+    if resumeChecked or patternLoad ~= nil then return end
+    resumeChecked = true
+    local saved = settings.load(progressName, nil)
+    if type(saved) == "table" and not saved.done and meLib.get("getCraftables") ~= nil then
+        if next(craftablesList) == nil then loadPatternCache() end
+        startPatternLoad(true)
     end
 end
 
@@ -469,7 +509,7 @@ local function displayView(refresh)
             lines = {
                 "樣板正在背景讀取，第一次需要一些時間。",
                 "可以先離開這個畫面，主程式和補貨照常運作，",
-                "晚點再回來看；讀完會自動顯示清單。"
+                "讀到第一批就會先顯示清單，之後邊讀邊加、邊存檔。"
             }
         else
             lines = {
@@ -684,6 +724,7 @@ function autostocker.update(data)
         lastKeyword = searchKey.keyword
     end
     pcall(registerRemoteHandler)
+    pcall(resumePatternLoad)
     stepPatternLoad() -- 背景讀樣板，每次只做一步
     crafting.update()
     stockingEditor()
