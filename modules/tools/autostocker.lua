@@ -1,5 +1,3 @@
-local cpuLib = require("lib.utils.cpus")
-local lease = require("modules.tools.autostockerLease")
 local settings = require("core.settings")
 local component = require("component")
 local computer = require("computer")
@@ -12,15 +10,11 @@ local autostocker = {}
 local gui = require("lib.graphics.gui")
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
-local report = require("lib.utils.report")
 
 local craftablesList = {}
 local stockingLevels = {}
-local currentlyCrafting = {}
-local requestTrackers = {}
 local windowRefresh = nil
 local currentConfigWindow = {}
-local failures = {}
 local searchKey = {keyword = ""}
 -- inView：是否正在顯示補貨編輯畫面；initialized：編輯畫面的樣板清單是否已讀好（自動補貨本身不需要它）。
 -- 兩者都是這個模組自己的 local，不和流體選擇共用。
@@ -479,212 +473,20 @@ function autostocker.configure(x, y, _, _, _, page)
     return currentConfigWindow
 end
 
--- 選一台空閒的 CPU，下單時指定它，之後才知道要取消哪一台。
--- 保留 CPU（設定裡逗號分隔）一律不用。有設定保留 CPU 時只用有名字的 CPU：
--- 不指定名稱會交給 AE 自己挑，可能挑到保留的那台。規則在 lib/utils/cpus.lua，注魔也用同一套。
-local function pickFreeCpu()
-    local me = meInterface()
-    if me == nil then return false, nil end
-    local list, reason = cpuLib.list(me)
-    if list == nil then
-        printLog("讀取 CPU 失敗："..tostring(reason), colors.red)
-        return false, nil
-    end
-    local found, name = cpuLib.pickFree(list, (cpuLib.reservedSet(config.reservedCpus)))
-    return found, name
-end
-
--- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
-local function storedAmount(pattern)
-    local entry = resolvePattern(pattern)
-    local name = entry and entry.name
-    if name == nil then return nil end
-    local damage = tonumber(string.match(pattern, "|(%-?%d+)$")) or 0
-    local me = meInterface()
-    if me == nil then return nil end
-    local ok, item = pcall(me.getItemInNetwork, {name = name, damage = damage})
-    if not ok then
-        printLog("查詢庫存失敗："..getName(pattern), colors.red)
-        return nil
-    end
-    if type(item) == "table" and item.size ~= nil then
-        return item.size
-    end
-    return 0
-end
-
--- 取消卡住的單：只取消這台下單時指定名稱的 CPU。
--- 沒有指定 CPU 的單不取消：用物品名稱找 CPU 可能取消到別台主機或玩家手動下的同一物品的單。
-local function cancelStuckJob(tracker)
-    if tracker.cpuName == nil then return false end
-    local me = meInterface()
-    if me == nil then return false end
-    local ok, cpus = pcall(me.getCpus)
-    if not ok or type(cpus) ~= "table" then return false end
-    for i = 1, #cpus do
-        local entry = cpus[i]
-        if entry.busy and entry.cpu ~= nil then
-            if entry.name == tracker.cpuName then
-                local okCancel, canceled = pcall(entry.cpu.cancel)
-                return okCancel and canceled
-            end
-        end
-    end
-    return false
-end
-
-local cpuTimeout = 0
-local function requestCraft(pattern, amount)
-    local hasFreeCpu, cpuName = pickFreeCpu()
-    if hasFreeCpu then
-        local entry = resolvePattern(pattern)
-        if entry ~= nil then
-            local ok, tracker
-            if cpuName ~= nil then
-                ok, tracker = pcall(entry.request, amount, true, cpuName)
-            else
-                ok, tracker = pcall(entry.request, amount)
-            end
-            -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
-            if not ok or tracker == nil then resolved[pattern] = nil end
-            local okStatus, canceled = false, true
-            if ok and tracker ~= nil then
-                okStatus, canceled = pcall(tracker.isCanceled)
-            end
-            if not okStatus or canceled then
-                if not failures[pattern] then
-                    --printLog("Ordering "..tostring(math.floor(amount)).."x failed:", 0xFFFFFF)
-                    printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern), colors.red)
-                end
-                failures[pattern] = true
-            else
-                table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName, startTime = computer.uptime()})
-                currentlyCrafting[pattern] = amount
-                --printLog("Ordered "..tostring(math.floor(amount)).."x of:", 0xFFFFFF)
-                printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern), colors.green)
-                if failures[pattern] then
-                    failures[pattern] = false
-                end
-            end
-        end
-    else
-        if cpuTimeout == 0 then
-            printLog("沒有空閒的 CPU 可下單！")
-            cpuTimeout = 5000
-        end
-    end
-end
-
-local hysteresis = 0.05
-local itemsPerCycle = 10
-local itemIterator = nil
--- 只查有設定目標量的項目，每輪查 itemsPerCycle 項，不掃整個 ME
-local pendingChecks = {}
-local function doCraftingTasks()
-    if #pendingChecks == 0 then
-        for label, level in pairs(stockingLevels) do
-            if type(level) == "number" and level > 0 then
-                table.insert(pendingChecks, label)
-            end
-        end
-        if #pendingChecks == 0 then return end
-    end
-    for i = 1, itemsPerCycle do
-        local label = table.remove(pendingChecks)
-        if label == nil then break end
-        local stockingLevel = stockingLevels[label] or 0
-        if stockingLevel > 0 and resolvePattern(label) ~= nil then
-            local stocked = storedAmount(label)
-            if stocked ~= nil then
-                local ordered = currentlyCrafting[label] or 0
-                if stocked + ordered < (math.ceil(stockingLevel*(1-hysteresis))) then
-                    requestCraft(label, stockingLevel - stocked - ordered)
-                end
-            end
-        end
-    end
-end
-
-local function checkFinishedTasks()
-    -- 由後往前，移除項目時才不會跳過下一筆
-    for i = #requestTrackers, 1, -1 do
-        local tracker = requestTrackers[i]
-        if tracker ~= nil then
-            local okCanceled, canceled = pcall(tracker.tracker.isCanceled)
-            local okDone, done = pcall(tracker.tracker.isDone)
-            local elapsed = computer.uptime() - (tracker.startTime or computer.uptime())
-            local timeoutSeconds = (tonumber(config.timeoutMinutes) or 50) * 60
-            if not okCanceled or not okDone then
-                printLog("追蹤失敗，移除："..getName(tracker.pattern), colors.red)
-                currentlyCrafting[tracker.pattern] = 0
-                table.remove(requestTrackers, i)
-            elseif canceled then
-                printLog("- "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.accentColor())
-                currentlyCrafting[tracker.pattern] = 0
-                table.remove(requestTrackers, i)
-            elseif done then
-                printLog("R "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.primaryColor())
-                currentlyCrafting[tracker.pattern] = 0
-                table.remove(requestTrackers, i)
-            elseif timeoutSeconds > 0 and elapsed > timeoutSeconds and not tracker.timedOut then
-                if cancelStuckJob(tracker) then
-                    printLog("逾時取消 "..getName(tracker.pattern), colors.red)
-                    currentlyCrafting[tracker.pattern] = 0
-                    table.remove(requestTrackers, i)
-                else
-                    -- 沒指定 CPU 或找不到對應的 CPU：只提示一次，不重複取消
-                    if tracker.cpuName == nil then
-                        printLog("逾時（未指定CPU，不自動取消）"..getName(tracker.pattern), colors.red)
-                    else
-                        printLog("逾時但無法取消 "..getName(tracker.pattern), colors.red)
-                    end
-                    tracker.timedOut = true
-                end
-            end
-        end
-    end
-end
-
-
--- 回報給 Main：追蹤中的單數、失敗中的項目數（數字沒變就不會送出）
-local lastPublish = -math.huge
-local function publishReport()
-    local now = computer.uptime()
-    if now - lastPublish < 1 then return end
-    lastPublish = now
-    local failed = 0
-    for _, value in pairs(failures) do
-        if value then failed = failed + 1 end
-    end
-    report.publish("modules.tools.autostocker", {
-        enabled = config.enabled and true or false,
-        role = lease.role(),
-        owner = lease.owner(),
-        tracking = #requestTrackers,
-        failed = failed
-    })
-end
-
--- 這台所在 ME 網路的 CPU 指紋（每 10 秒重讀一次）；讀不到 CPU 清單時為 nil（這段時間不下單）
-local networkId, networkReadAt = nil, -math.huge
-local function currentNetwork()
-    local now = computer.uptime()
-    if now - networkReadAt >= 10 then
-        networkReadAt = now
-        local list = cpuLib.list(meInterface())
-        networkId = list and lease.networkFromCpus(list) or nil
-    end
-    return networkId
-end
+-- 下單邏輯在 modules/tools/autostocker/crafting.lua
+local crafting = require("modules.tools.autostocker.crafting")({
+    config = config,
+    stockingLevels = function() return stockingLevels end,
+    meInterface = meInterface,
+    resolvePattern = resolvePattern,
+    forgetPattern = function(pattern) resolved[pattern] = nil end,
+    printLog = printLog,
+    getName = getName
+})
 
 -- 主選單：待命或確認中時顯示在模組清單與說明分頁（見 core/runtime.lua 的 getStatus）
-function autostocker.getStatus()
-    return lease.status()
-end
-
-function autostocker.stop()
-    lease.stop()
-end
+autostocker.getStatus = crafting.getStatus
+autostocker.stop = crafting.stop
 
 local lastKeyword = searchKey.keyword
 function autostocker.update(data)
@@ -696,19 +498,7 @@ function autostocker.update(data)
         lastKeyword = searchKey.keyword
     end
     stepPatternLoad() -- 背景讀樣板，每次只做一步
-    publishReport()
-    if meInterface() ~= nil then
-        -- 同一個 ME 網路只有一台負責下單；待命時仍追蹤自己先前下的單
-        local canOrder = lease.update(currentNetwork())
-        -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
-        checkFinishedTasks()
-        if canOrder and cpuTimeout == 0 and config.enabled then
-            doCraftingTasks()
-        end
-    end
-    if cpuTimeout ~= 0 then
-        cpuTimeout = cpuTimeout - 1
-    end
+    crafting.update()
     stockingEditor()
 end
 
