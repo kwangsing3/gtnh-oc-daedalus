@@ -105,39 +105,6 @@ function drawers.power(gpu, width, height, data)
     require("lib.graphics.powerPanel").draw(gpu, width, height, data.power)
 end
 
-local resultLabels = {done = {"補完", green}, failed = {"缺料", red}, canceled = {"取消", yellow},
-    timeout = {"逾時取消", red}, timeoutKept = {"逾時", yellow}, lost = {"追蹤失敗", red}}
-local function drawAutostocker(gpu, width, height, data, host)
-    data = data or {}
-    local role = data.role == "standby" and ("待命（負責：" .. tostring(data.owner or "?") .. "）") or (data.enabled and "負責下單" or "關閉")
-    title(gpu, width, "自動補貨（" .. host .. "）", role)
-    put(gpu, 2, 3, "追蹤中 " .. tostring(data.tracking or 0) .. "　下單失敗 " .. tostring(data.failed or 0))
-    local p = data.power or {}
-    local row = 4
-    if next(p) then
-        put(gpu, 2, row, "ME 電力：產 " .. number(p.injection) .. "　耗 " .. number(p.usage) .. "　待機 " .. number(p.idle) .. " AE/t", gray)
-        row = row + 1
-        if tonumber(p.stored) and tonumber(p.maxStored) and tonumber(p.maxStored) > 0 then
-            bar(gpu, 2, row, math.min(40, width - 3), tonumber(p.stored) / tonumber(p.maxStored), gui.accentColor())
-            row = row + 1
-        end
-    end
-    row = row + 1
-    put(gpu, 2, row, "最近補貨", gui.primaryColor())
-    local entries = {}
-    for seq, entry in pairs(data.history or {}) do
-        if type(seq) == "number" and type(entry) == "table" then table.insert(entries, {seq = seq, entry = entry}) end
-    end
-    table.sort(entries, function(a, b) return a.seq > b.seq end)
-    local items = {}
-    for _, e in ipairs(entries) do
-        local label = resultLabels[e.entry.result] or {tostring(e.entry.result), white}
-        table.insert(items, {string.format("%-4s", label[1]) .. " " .. tostring(e.entry.amount or "") .. "x " .. tostring(e.entry.item), label[2]})
-    end
-    if #items == 0 then items = {{"還沒有紀錄", gray}} end
-    columns(gpu, width, height, row + 1, items, 44)
-end
-
 local kindOrder = {"ore", "rawOre", "crushed", "crushedPurified", "crushedCentrifuged", "dustImpure", "dustPure"}
 local kindLabels = {ore = "礦石", rawOre = "粗礦", crushed = "粉碎礦石", crushedPurified = "洗淨礦石",
     crushedCentrifuged = "離心礦石", dustImpure = "含雜粉", dustPure = "洗淨粉"}
@@ -178,7 +145,10 @@ local function drawGeneric(gpu, width, height, data, host, module)
 end
 
 local reportDrawers = {
-    ["modules.tools.autostocker"] = drawAutostocker,
+    --自動補貨：和自動補貨模組的「補貨監控」同一個面板
+    ["modules.tools.autostocker"] = function(gpu, width, height, data, host)
+        require("lib.graphics.stockPanel").draw(gpu, width, height, data, host)
+    end,
     ["modules.tools.OreProcessing"] = drawOre
 }
 

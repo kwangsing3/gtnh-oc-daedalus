@@ -132,6 +132,7 @@
 - 樣板清單（只給編輯畫面用）漸進讀取（使用者要求：讀到哪些先顯示、邊讀邊存）：不用 `getItemsInNetwork`（AE2 在伺服器主執行緒轉換整個 ME 網路，大網路會卡住整台伺服器，Main 也跟著停）；OC 的 AE2 驅動沒有分頁呼叫，折衷是 `getCraftables()` 一次，再每 0.5 秒 `getStack` 5 個。讀到的立刻加進清單，畫面最多每 10 秒刷新；每 30 秒存清單與進度（`settings/autostockerPatternLoad` = `{index, total, fromStart}`，讀完為 `{done = true}`）。開機有未完成的進度就在背景接著讀，總數沒變從存的位置繼續；只有從頭讀完的一輪才取代整份清單。
 - 目標量（`settings/stockingLevels`）只在開機讀一次、讀進同一個表；任何改動每秒比對後立刻存檔，關畫面也存。舊版只在按「加入補貨清單」時存、每次開畫面又從存檔讀回，沒按就離開會被蓋掉。
 - 中文名稱：`lib/utils/itemNames.lua` 查 `data/item-names.txt`（`docs/item-names.py` 從 GTNH-Translations 產生，流程在 `docs/development.md`）；只查樣板清單與目標量裡的名稱（每 10 秒看清單數量有沒有變），`update` 裡每次讀 300 行，讀完一輪刷新畫面。顯示用 `itemNames.display`，搜尋用 `itemNames.matches`（英文不分大小寫或中文）。存檔與鍵仍是英文。搜尋框（`gui.textInput`）收中文字元與貼上（`clipboard` 事件）。
+- 補貨監控（`lib/graphics/stockPanel.lua`）：一台主機的自動補貨回報畫成一整頁：標題與角色（負責／待命／關閉）、總覽（項目、不足、製作中、追蹤中的單、失敗、ME 電力）、補貨清單（庫存比例最低的在前：燈號 綠足夠／紅不足／黃製作中／灰未查、名稱（中文）、長條、庫存／目標、%）、最近補貨（寬 ≥ 110 在右邊，否則在清單下面）。只用回報資料：自動補貨畫面底部「補貨監控」用本機最近一次回報（`crafting.reportData()`），每 2 秒檢查、有變才重畫；多螢幕的「自動補貨（主機）」面板用 feed 的回報。中文名稱只有跑自動補貨的主機查得到（其他主機顯示英文）。
 - 下單失敗後進入冷卻。
 - 每輪限制下單數量（節流）。
 - 所有 ME 呼叫一律包在 `pcall` 裡。

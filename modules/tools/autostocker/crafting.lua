@@ -254,6 +254,7 @@ end
 
 -- 回報給 Main：追蹤中的單數、失敗中的項目數（數字沒變就不會送出）
 local lastPublish = -math.huge
+local lastReport = nil
 local function publishReport()
     local now = computer.uptime()
     if now - lastPublish < 1 then return end
@@ -279,7 +280,13 @@ local function publishReport()
                 c = (currentlyCrafting[label] or 0) > 0 or nil}
         end
     end
+    lastReport = data
     report.publish("modules.tools.autostocker", data)
+end
+
+-- 補貨監控畫面（lib/graphics/stockPanel.lua）用：最近一次回報的內容
+function crafting.reportData()
+    return lastReport
 end
 
 -- 這台所在 ME 網路的 CPU 指紋（每 10 秒重讀一次）；讀不到 CPU 清單時為 nil（這段時間不下單）

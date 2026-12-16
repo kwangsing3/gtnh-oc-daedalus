@@ -529,12 +529,56 @@ local function returnToMenu()
 end
 
 -- refresh：讀完樣板後刷新畫面用，這時不自動再開始讀取（避免讀取失敗後一直重試）
+-- 補貨監控：本機的補貨回報畫成一整頁（lib/graphics/stockPanel.lua，和多螢幕的自動補貨面板同一個），
+-- 從自動補貨畫面底部的「補貨監控」開啟；每 2 秒檢查，內容有變才重畫。
+local stockPanel = require("lib.graphics.stockPanel")
+local crafting --下單邏輯，檔案後面載入（modules/tools/autostocker/crafting.lua）
+local monitorOpen, monitorSignature, lastMonitorDraw = false, nil, -math.huge
+local function drawMonitor(force)
+    local context = graphics.context()
+    local gpu, w, h = context.gpu, context.width, context.height
+    local data = crafting.reportData()
+    local okSig, signature = pcall(serialization.serialize, data)
+    signature = w .. "x" .. h .. (okSig and signature or tostring(computer.uptime()))
+    if not force and signature == monitorSignature then return end
+    monitorSignature = signature
+    local ok, message = pcall(stockPanel.draw, gpu, w, h - 1, data or {}, require("lib.utils.hostname").get())
+    if not ok then
+        pcall(gpu.setActiveBuffer, 0)
+        gpu.setBackground(0x000000)
+        gpu.fill(1, 1, w, h - 1, " ")
+        gpu.setForeground(colors.red)
+        gpu.set(2, 2, gui.truncate("補貨監控：" .. tostring(message), w - 3))
+        monitorSignature = nil
+    end
+end
+local displayViewRef = nil
+local function closeMonitor()
+    monitorOpen, monitorSignature = false, nil
+    renderer.switchWindow("main")
+    renderer.clearWindow("autostockerMonitor")
+    if displayViewRef then displayViewRef() else renderer.update() end
+end
+local function openMonitor()
+    inView = false
+    renderer.switchWindow("main")
+    renderer.clearWindow("autostocker")
+    renderedPattern = ""
+    monitorOpen, monitorSignature = true, nil
+    renderer.switchWindow("autostockerMonitor")
+    gui.smallButton(1, graphics.context().height, "< < < 返回", closeMonitor, {}, nil, gui.primaryColor())
+    renderer.update()
+    pcall(drawMonitor, true)
+    lastMonitorDraw = computer.uptime()
+end
+
 local function displayView(refresh)
     inView = true
     loadingScreen = false
     local context = graphics.context()
     renderer.switchWindow("autostocker")
     gui.smallButton(1, (context.height), "< < < 返回", returnToMenu, {}, nil, gui.primaryColor())
+    gui.smallButton(33, (context.height), "補貨監控", openMonitor, {}, nil, gui.primaryColor())
     local divider = renderer.createObject(1, context.height - 1, context.width, 1)
     context.gpu.setActiveBuffer(divider)
     local bar = ""
@@ -579,6 +623,7 @@ local function displayView(refresh)
     drawLoadStatus()
 end
 
+displayViewRef = function() displayView(true) end
 refreshView = function()
     renderer.switchWindow("main")
     renderer.clearWindow("autostocker")
@@ -747,7 +792,7 @@ local function registerRemoteHandler()
 end
 
 -- 下單邏輯在 modules/tools/autostocker/crafting.lua
-local crafting = require("modules.tools.autostocker.crafting")({
+crafting = require("modules.tools.autostocker.crafting")({
     config = config,
     stockingLevels = function() return stockingLevels end,
     meInterface = meInterface,
@@ -771,6 +816,10 @@ function autostocker.update(data)
     if inView and (lastKeyword ~= searchKey.keyword) then
         displayPatterns(searchKey.keyword)
         lastKeyword = searchKey.keyword
+    end
+    if monitorOpen and computer.uptime() - lastMonitorDraw >= 2 then
+        lastMonitorDraw = computer.uptime()
+        pcall(drawMonitor, false)
     end
     pcall(registerRemoteHandler)
     pcall(resumePatternLoad)
