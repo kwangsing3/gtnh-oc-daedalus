@@ -26,14 +26,14 @@
 ## 發佈
 
 - 發佈方式：推 tag（`auto-release*` 以外）才產生正式 Release（`NIDAS.tar`），由 `CI-master` 執行；推 `master` 不會發佈。`CI-master` 的觸發條件（只寫 `tags-ignore: auto-release*`）就是為此，不要改。
-- 發佈前先在 `master` 上調高 `nidas_version.lua` 的版本號並推上去，再推 tag；遊戲內的更新檢查讀的是 `master` 上的 `nidas_version.lua`。
+- 發佈前先在 `master` 上調高 `nidas_version.lua` 的版本號（主選單顯示用）並推上去，再推 tag。
+- 正式版 tag 用 `v1.67` 這種；開發版用 `dev-` 開頭（`dev-1.67`）。`CI-master` 把 `dev-` tag 發成預先發行版且 `make_latest: false`，其他 tag 發成正式版並標 latest。
+- 遊戲內更新檢查與安裝都用 `setup.lua` 的同一套查法（releases API，`setup query [dev]` 回傳 tag，主選單再執行 `setup <tag>`）：開發者模式（`enabledModules` 的 `debug`）關閉時只看非 `dev-`、非預先發行的 tag，打開時也看 `dev-` tag；略過草稿與 `auto-release-*`。版本依 tag 裡的數字逐段比，數字相同時一般 tag 較新。裝好的 tag 記在 `settings/installedTag`，沒有時用 `"v" .. nidas_version`。
 - 推 `master` 以外的分支，由 `CI-test` 產生 `auto-release-<分支名>` 預先發行版。
 - 刪除分支時 `CI-delete` 會用 runner 內建的 `gh release delete --cleanup-tag` 刪除對應的 Release 與 tag。
 - 建立 Release 用 `softprops/action-gh-release@v3`，checkout 用 `actions/checkout@v6`（兩者都以 Node 24 執行）；升級 action 時先確認 `action.yml` 的 `runs.using` 不是已淘汰的 Node 版本。
 - 打包、安裝與開發循環的細節寫在 `README.md` 的「建置方式」「開發循環」。
-- `setup.lua` 的下載網址與 `configuration/menu.lua` 的版本檢查網址都要指向 `kwangsing3/gtnh-oc-daedalus`：
-  - Release：`https://github.com/kwangsing3/gtnh-oc-daedalus/releases/latest/download/NIDAS.tar`
-  - raw 檔：`https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/nidas_version.lua`
+- `setup.lua` 的 repo（`local repo`）要指向 `kwangsing3/gtnh-oc-daedalus`：releases API、`releases/download/<tag>/NIDAS.tar`、退路 `releases/latest/download/NIDAS.tar` 都從它組出來。
 - 權杖使用 repo secret `RELEASE_SECRET`（已設定），或內建 `GITHUB_TOKEN`（workflow 需加 `permissions: contents: write`）。權杖不得寫進程式或提交。
 
 ## 範圍

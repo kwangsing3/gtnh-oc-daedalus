@@ -60,12 +60,16 @@ Daedalus 是給 **GregTech: New Horizons 2.9.2** 用的 OpenComputers（OC）基
 wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup.lua && setup
 ```
 
-`setup` 會從本 repo 最新的 [Release](https://github.com/kwangsing3/gtnh-oc-daedalus/releases) 下載 `NIDAS.tar` 並安裝到 `/home/NIDAS`，完成後自動重新開機進入主選單。安裝的細節見「[遊戲內安裝（`setup.lua`）](#遊戲內安裝setuplua)」。
+`setup` 會從本 repo 最新的正式 [Release](https://github.com/kwangsing3/gtnh-oc-daedalus/releases)（最新的一般 tag）下載 `NIDAS.tar` 並安裝到 `/home/NIDAS`，完成後自動重新開機進入主選單。安裝的細節見「[遊戲內安裝（`setup.lua`）](#遊戲內安裝setuplua)」。
 
 # **更新**
 
-- 開機時主選單會比對 GitHub `master` 上的 `nidas_version.lua`。有新版時，右下角會出現「有可用更新！」，點下去就會執行 `setup` 重新安裝。`settings/` 裡的設定會保留。
-- 也可以在 shell 直接執行 `setup`。
+- 開機時（以及按「儲存設定」後）主選單會向 GitHub 查最新的 Release，和這台裝的版本比。有新版時，右下角會出現「有可用更新！」，點下去就會用 `setup` 安裝查到的那一版。`settings/` 裡的設定會保留。
+  - 一般情況只看正式版：最新的一般 tag（例如 `v1.66`），不看 `dev-` 開頭的 tag。
+  - 「設定」裡打開「開發者模式」時，在一般 tag 與 `dev-` 開頭的 tag 中找最新的一版。
+  - 檢查與安裝用同一套查法（`setup query`），查到哪一版就裝哪一版。只會往新版更新：關掉開發者模式不會自動降回較舊的正式版。
+  - 裝的是哪個 tag 記在 `settings/installedTag`；之前的安裝沒有這個檔，改用 `nidas_version.lua` 的版本號比。
+- 也可以在 shell 直接執行 `setup`（正式版）或 `setup dev`（含 dev 版）。
 
 > **從 v1.61 更新，要手動做一次。**
 > v1.61 的 `setup.lua` 從主選單執行時，會出現 `attempt to index a nil value (global 'unicode')` 錯誤。這個問題在 v1.62 修好了，但機器上執行的是舊的 `/home/setup.lua`，所以要先手動換掉一次：
@@ -214,7 +218,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 - 主螢幕：選擇連接到電腦的螢幕中，哪一台作為主螢幕。
 - 自動執行：電腦開機後是否立即執行程式。
 - 多重投放（Multicasting）：是否讓所有連接的螢幕顯示相同畫面。
-- 開發者模式：顯示除錯資訊，例如已配置的記憶體。
+- 開發者模式：顯示除錯資訊，例如已配置的記憶體；檢查更新時也會看 `dev-` 開頭的開發版 tag（見「[更新](#更新)」）。
 
 ## **主伺服器**
 
@@ -295,10 +299,12 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 - **推 tag（`auto-release*` 以外）才會產生正式 Release**，由 `CI-master` 執行。它的觸發條件只寫了 `tags-ignore: auto-release*`，沒有寫 `branches`，所以推 `master` 不會發佈。
 - 發佈步驟：
-  1. 在 `master` 上調高 `nidas_version.lua` 的版本號，並推上去。
-  2. 再推 tag，例如 `v1.62`。
+  1. 在 `master` 上調高 `nidas_version.lua` 的版本號（主選單顯示用），並推上去。
+  2. 再推 tag：正式版用 `v1.67` 這種一般 tag；開發版用 `dev-` 開頭，例如 `dev-1.67`、`dev-1.67.1`。
 
-  遊戲內的更新檢查，是拿 `master` 上的 `nidas_version.lua` 跟本機版本比較，所以版本號要先推。
+  遊戲內的更新檢查查的是 Release 的 tag，不是 `master` 上的 `nidas_version.lua`。
+- `dev-` 開頭的 tag 會發成**預先發行版**，也不會被標成 latest，所以正式版使用者（`setup`、`releases/latest`）不會裝到。其他 tag 發成正式版並標成 latest。
+- 版本依 tag 裡的數字逐段比較：`1.66` 比 `1.65` 新，`1.66.1` 比 `1.66` 新；但 `1.7` 會被當成比 `1.66` 舊（7 < 66），小版號請維持兩位數。數字相同時，一般 tag 比 `dev-` tag 新（`v1.67` 比 `dev-1.67` 新）。
 - `CI-test` 在推 `master` 以外的分支時執行。
 - 三個 workflow 都使用 repo secret `RELEASE_SECRET`。
 
@@ -306,11 +312,14 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 在 OC shell 執行 `setup`，可以加參數：
 
-| 參數 | 下載來源 |
+| 參數 | 安裝的版本 |
 |---|---|
-| 無 | `releases/latest/download/NIDAS.tar` |
-| `test` 或 `latest` | `releases/download/v-1/NIDAS.tar` |
-| `dev` 或 `staging` | `releases/download/v0/NIDAS.tar` |
+| 無或 `latest` | 最新的正式版（一般 tag）；查不到時（例如 GitHub API 次數用完）退回 `releases/latest` |
+| `dev` 或 `staging` | 一般 tag 與 `dev-` tag 中最新的一版；查不到時停下並顯示原因 |
+| 其他（例如 `v1.66`、`dev-1.67`） | 指定的 tag：`releases/download/<tag>/NIDAS.tar` |
+| `query`、`query dev` | 不安裝，只回傳查到的 tag（主選單檢查更新用） |
+
+tag 從 GitHub 的 releases API 查（未登入每小時 60 次，以 IP 計），略過草稿與 `auto-release-*`。需要網際網路卡。
 
 安裝流程。任何一步失敗都會停下、在畫面上顯示原因，而且**不會**重新開機：
 
@@ -329,7 +338,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
    - 任何一步失敗都從備份還原；profile 失敗時，開機檔也一併還原。
 7. 全部成功才刪除 `/home/NIDAS_old/`，然後重新開機。
 
-> `test`／`dev` 對應的是 `v-1`、`v0` 這兩個 tag（沿用原作者的命名）。本 repo 沒有這兩個 tag，它們也不是 `CI-test` 產生的 `auto-release-<分支名>`，這兩個參數要怎麼對應還待決定。
+> 原作者的 `test`／`dev` 參數對應 `v-1`、`v0` 兩個 tag，本 repo 沒有，已改成上表的查法；`test` 不再有特別意義，會被當成 tag 名稱。
 
 # **開發循環**
 
