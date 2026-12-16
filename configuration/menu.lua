@@ -413,10 +413,16 @@ local function stopMonitor()
 end
 
 local function startMonitor()
-    local display = findProcess("modules.displays.machineDisplay")
+    --主機狀態畫面（主伺服器）優先；沒啟用主伺服器時沿用機器顯示的監控畫面。
+    local display = findProcess("server")
+    local owner = "server"
     if display == nil or type(display.func) ~= "table" or display.func.monitorView == nil then
-        showNotice(catalogEntry("modules.displays.machineDisplay"),
-            "監控畫面目前沿用「機器顯示」：請先點左側燈號啟用機器顯示，再按「開始監控」。")
+        display = findProcess("modules.displays.machineDisplay")
+        owner = "modules.displays.machineDisplay"
+    end
+    if display == nil or type(display.func) ~= "table" or display.func.monitorView == nil then
+        showNotice(catalogEntry("server"),
+            "監控畫面要先啟用「主伺服器」（主機狀態）或「機器顯示」，再按「開始監控」。")
         return
     end
     stopBreathing()
@@ -432,7 +438,7 @@ local function startMonitor()
         monitoring = false
         renderer.switchWindow("main")
         stopMonitor()
-        showNotice(catalogEntry("modules.displays.machineDisplay"), "無法進入監控畫面：" .. tostring(message))
+        showNotice(catalogEntry(owner), "無法進入監控畫面：" .. tostring(message))
     end
 end
 

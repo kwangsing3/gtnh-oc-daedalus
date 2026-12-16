@@ -122,6 +122,12 @@ local net = require("core.net")(namespace, uplink)
 local machines = require("server.machines")(namespace)
 local power = require("server.power")(namespace, uplink, net)
 local remoteMachines = require("server.remote-machines")(namespace)
+local componentsLimitLib = require("lib.utils.components-limit")
+--主機狀態畫面（「開始監控」與說明分頁的「開啟畫面」），見 server/topology-view.lua
+local topology = require("server.topology-view")(namespace, {
+    getReports = function() return namespace.moduleReportStore.getModuleReports() end,
+    components = function() return componentsLimitLib.get(state.get("componentBus")) end
+})
 
 --Module report "server" (every 5 seconds; only changes are sent): this computer's machines [address] = name,
 --plus "_host" with what the main server's host status needs (addresses never start with "_"):
@@ -171,6 +177,10 @@ function server.getProblem()
     return nil
 end
 
+--主機狀態畫面：monitorView(onExit) 給「開始監控」，windowButton 給說明分頁的「開啟畫面」。
+function server.monitorView(onExit) topology.monitor(onExit) end
+function server.windowButton() return {name = "主機狀態", func = topology.window} end
+
 --For the menu's status bar and 回報來源 tab.
 function server.isMain()
     return namespace.serverData.isMain == true
@@ -203,6 +213,8 @@ function server.update()
     else
         namespace.statuses.moduleReports = nil
     end
+    local okView, viewError = pcall(topology.update)
+    if not okView and flags.debug then print("主機狀態畫面更新失敗：" .. tostring(viewError)) end
     if savingCounter == savingInterval then
         namespace.save()
         savingCounter = 0
