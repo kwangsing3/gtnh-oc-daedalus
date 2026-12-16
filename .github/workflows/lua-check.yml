@@ -1,9 +1,8 @@
-# Lua 5.3 檢查：luac5.3 -p 全部 .lua，加上 OC SDK 呼叫規則（.claude/skills/pre-push-check/check.lua）。
-# 發 release 時由 CI-master 先跑（沒過就不發），也可以在 Actions 頁手動執行。push master 不會觸發。
+# 手動執行的 Lua 5.3 檢查（Actions 頁「Run workflow」），不發 release。
+# 發 release 時 CI-master 自己的 lua job 跑同一支 .github/scripts/lua-check.sh。push master 不會觸發。
 name: Lua-check
 
 on:
-  workflow_call:
   workflow_dispatch:
 
 jobs:
@@ -14,12 +13,5 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Install Lua 5.3
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.3
-      - name: Check
-        shell: bash
-        run: |
-          # SDK 規則只看上一個發佈 tag 之後新增的呼叫；找不到 tag 時從第一個提交起算
-          base=$(git describe --tags --abbrev=0 --exclude 'auto-release*' "${GITHUB_SHA}^" 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1)
-          echo "比較起點：$base"
-          lua5.3 .claude/skills/pre-push-check/check.lua "$base"
+      - name: Lua 5.3 編譯與 SDK 呼叫檢查
+        run: bash .github/scripts/lua-check.sh

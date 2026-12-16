@@ -22,3 +22,4 @@
 *.holo binary
 *.scr binary
 *.hol3 binary
+*.sh text eol=lf

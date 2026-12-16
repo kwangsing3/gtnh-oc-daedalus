@@ -12,16 +12,21 @@ on:
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # Lua 5.3 編譯與 SDK 呼叫檢查（lua-check.yml），沒過就不發 release
-  lua-check:
-    uses: ./.github/workflows/lua-check.yml
-
-  build:
-    needs: lua-check
-    # The type of runner that the job will run on
+  # 先跑 Lua 5.3 編譯與 SDK 呼叫檢查（.github/scripts/lua-check.sh），沒過就不發 release。
+  # Actions 頁的圖：lua → release
+  lua:
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Lua 5.3 編譯與 SDK 呼叫檢查
+        run: bash .github/scripts/lua-check.sh
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
+  release:
+    needs: lua
+    runs-on: ubuntu-latest
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Checkout

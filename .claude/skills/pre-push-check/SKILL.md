@@ -1,6 +1,6 @@
 ---
 name: pre-push-check
-description: Daedalus（gtnh-oc-daedalus）的推送與發佈檢查流程：推 master 前人工核對新增的 OC 元件呼叫；推 release tag 時由 GitHub Actions（Lua-check）跑 Lua 5.3 編譯與 OC SDK 呼叫檢查，沒過就不發 release。推送或打 tag 前後都照這份做。
+description: Daedalus（gtnh-oc-daedalus）的推送與發佈檢查流程：推 master 前人工核對新增的 OC 元件呼叫；推 release tag 時由 GitHub Actions（CI-master 的 lua job）跑 Lua 5.3 編譯與 OC SDK 呼叫檢查，沒過就不發 release。推送或打 tag 前後都照這份做。
 ---
 
 # 推送與發佈檢查（pre-push-check）
@@ -10,17 +10,17 @@ description: Daedalus（gtnh-oc-daedalus）的推送與發佈檢查流程：推 
 ## 推 master
 
 1. 直接推 `master`（不跑 Lua、不推 `check-*` 分支）。
-2. 推之前，新增的元件呼叫要先對照 `reference/oc-gtnh-2.9.2.md` 與 `reference/api-methods.txt`；用到清單沒有的方法，先確認遊戲裡真的有（遊戲內 dump、官方原始碼），補進兩份 reference 再推。發 release 時 `Lua-check` 會照下面的規則再擋一次。
+2. 推之前，新增的元件呼叫要先對照 `reference/oc-gtnh-2.9.2.md` 與 `reference/api-methods.txt`；用到清單沒有的方法，先確認遊戲裡真的有（遊戲內 dump、官方原始碼），補進兩份 reference 再推。發 release 時 `lua` job 會照下面的規則再擋一次。
 
 ## 發 release（推 tag）
 
-1. 推 tag（`v1.xx` 或 `dev-1.xx`）後，`CI-master` 先跑 `Lua-check`（`.github/workflows/lua-check.yml`），通過才打包、發 Release。
+1. 推 tag（`v1.xx` 或 `dev-1.xx`）後，`CI-master` 先跑 `lua` job（`.github/scripts/lua-check.sh`），通過才跑 `release` job 打包、發 Release（Actions 圖：lua → release）。
 2. 推完 tag 要去看結果（`gh run list --workflow CI-master`、`gh run view <id> --log-failed`）：
    - 通過：Release 已發佈，回報給使用者。
    - 沒過：沒有發 Release。照 log 裡的 `檔案:行號` 修好、推 master，再打**下一個** tag（不要改寫或重推已推的 tag），並回報使用者。
 3. 想在不發 release 的情況下先跑一次：`gh workflow run Lua-check --ref master`，再看結果。
 
-`Lua-check` 在 Ubuntu 上裝 `lua5.3`，執行：
+`lua` job（與手動的 `Lua-check`）在 Ubuntu 上裝 `lua5.3`，執行：
 
 ```bash
 lua5.3 .claude/skills/pre-push-check/check.lua <上一個發佈 tag>
@@ -39,7 +39,7 @@ lua5.3 .claude/skills/pre-push-check/check.lua <上一個發佈 tag>
      - Craftable 用 `getStack()`，`getItemStack()` 只能當退路（出現在 `{"getStack", "getItemStack"}` 這種退路清單以外就警告）。
      - `getSensorInformation()` 用關鍵字解析（`lib/utils/sensor.lua`），不可用固定行號：`sensorInformation[數字]` 或 `getSensorInformation()[` 就失敗；唯一例外是 `server/usecases/get-lsc-status.lua` 目前還用行號的那幾個欄位（只警告）。
      - `me_interface`、`fluid_interface` 沒有網路方法（`getItemsInNetwork`、`getCraftables`、`getCpus` 等只在 `me_controller`）：ME 網路一律經 `lib/utils/me.lua` 的 `me.get(方法)`。直接 `component.me_interface` 或 `component.list("me_interface")` 取網路方法就失敗。`getInterfacePattern` 只在 `me_interface` 有，出現時列警告，人工確認呼叫對象。
-3. 任一項失敗，`Lua-check` 就失敗、這次不發 release；警告不擋，但要在回報裡列出。
+3. 任一項失敗，`lua` job 就失敗、這次不發 release；警告不擋，但要在回報裡列出。
 
 ## 維護
 
