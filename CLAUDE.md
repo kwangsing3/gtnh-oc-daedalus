@@ -32,7 +32,7 @@
 - 推 `master` 以外的分支，由 `CI-test` 產生 `auto-release-<分支名>` 預先發行版。
 - 刪除分支時 `CI-delete` 會用 runner 內建的 `gh release delete --cleanup-tag` 刪除對應的 Release 與 tag。
 - 建立 Release 用 `softprops/action-gh-release@v3`，checkout 用 `actions/checkout@v6`（兩者都以 Node 24 執行）；升級 action 時先確認 `action.yml` 的 `runs.using` 不是已淘汰的 Node 版本。
-- 打包、安裝與開發循環的細節寫在 `README.md` 的「建置方式」「開發循環」。
+- 打包、安裝與開發循環的細節寫在 `docs/development.md`。`README.md` 只給玩家讀（需要什麼、安裝、第一次開機、模組各一句、常見問題）；開發者與內部細節一律寫進 `docs/development.md` 或這份檔案。
 - `setup.lua` 的 repo（`local repo`）要指向 `kwangsing3/gtnh-oc-daedalus`：releases API、`releases/download/<tag>/NIDAS.tar`、退路 `releases/latest/download/NIDAS.tar` 都從它組出來。
 - 權杖使用 repo secret `RELEASE_SECRET`（已設定），或內建 `GITHUB_TOKEN`（workflow 需加 `permissions: contents: write`）。權杖不得寫進程式或提交。
 
