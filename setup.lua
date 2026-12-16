@@ -1,5 +1,90 @@
 -- Paste this into OpenComputer terminal to download and set up NIDAS
 -- wget https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup.lua -f
+--
+-- 用法：
+--   setup              安裝最新的正式版（最新的一般 tag，例如 v1.66）
+--   setup dev          安裝一般 tag 與 dev- tag 中最新的一版（開發者模式）
+--   setup <tag>        安裝指定的 tag（例如 setup v1.66、setup dev-1.67）
+--   setup query [dev]  不安裝、不畫畫面，只回傳查到的 tag（主選單檢查更新用，和安裝用同一套查法）
+--
+-- tag 從 GitHub 的 releases API 查（只有發了 Release、附 NIDAS.tar 的 tag 才裝得了）：
+-- 略過草稿與 auto-release-*（分支預先發行版）；一般模式只看非 dev- 且非預先發行的 tag，
+-- dev 模式再加上 dev- 開頭的 tag。版本依 tag 裡的數字逐段比大小（1.66 > 1.65，1.66.1 > 1.66），
+-- 數字相同時一般 tag 比 dev- tag 新。裝好後把 tag 記在 /home/NIDAS/settings/installedTag。
+
+local repo = "kwangsing3/gtnh-oc-daedalus"
+local releasesApi = "https://api.github.com/repos/" .. repo .. "/releases?per_page=30"
+local downloadBase = "https://github.com/" .. repo .. "/releases/download/"
+local latestDownload = "https://github.com/" .. repo .. "/releases/latest/download/NIDAS.tar"
+
+local function isDevTag(tag)
+    return tag:sub(1, 4) == "dev-"
+end
+
+local function versionParts(tag)
+    local parts = {}
+    for number in tag:gmatch("%d+") do table.insert(parts, tonumber(number)) end
+    return parts
+end
+
+--a 比 b 新時回傳 true。
+local function newerTag(a, b)
+    if b == nil then return true end
+    local pa, pb = versionParts(a), versionParts(b)
+    for i = 1, math.max(#pa, #pb) do
+        local x, y = pa[i] or 0, pb[i] or 0
+        if x ~= y then return x > y end
+    end
+    -- 數字相同：一般 tag 比 dev- tag 新
+    return isDevTag(b) and not isDevTag(a)
+end
+
+local function fetch(url)
+    local internet = require("internet")
+    local chunks = {}
+    local ok, err = pcall(function()
+        for chunk in internet.request(url, nil, {["User-Agent"] = "Daedalus-OC", ["Accept"] = "application/vnd.github+json"}) do
+            table.insert(chunks, chunk)
+        end
+    end)
+    if not ok then return nil, tostring(err) end
+    return table.concat(chunks)
+end
+
+--查最新可安裝的 tag；dev 為 true 時也看 dev- tag。失敗回傳 nil, 原因。
+local function latestTag(dev)
+    if not require("component").isAvailable("internet") then return nil, "沒有網際網路卡" end
+    local body, err = fetch(releasesApi)
+    if body == nil then return nil, "查詢 Release 失敗：" .. tostring(err) end
+    local best = nil
+    -- 每個 Release 物件裡 tag_name 之後才是 draft、prerelease；以 "tag_name" 切段逐筆看
+    local position = 1
+    while true do
+        local start, finish, tag = body:find('"tag_name"%s*:%s*"([^"]+)"', position)
+        if start == nil then break end
+        local nextStart = body:find('"tag_name"%s*:', finish + 1) or (#body + 1)
+        local segment = body:sub(finish + 1, nextStart - 1)
+        local draft = segment:match('"draft"%s*:%s*(%a+)') == "true"
+        local prerelease = segment:match('"prerelease"%s*:%s*(%a+)') == "true"
+        local usable = not draft and tag:sub(1, 13) ~= "auto-release-" and tag:match("%d") ~= nil
+        if usable then
+            if isDevTag(tag) then
+                usable = dev
+            else
+                usable = dev or not prerelease
+            end
+        end
+        if usable and newerTag(tag, best) then best = tag end
+        position = nextStart
+    end
+    if best == nil then return nil, "找不到可安裝的 Release" end
+    return best
+end
+
+local arg = {...}
+if arg[1] == "query" then
+    return latestTag(arg[2] == "dev")
+end
 
 -- 從主選單「有可用更新！」執行時沒有全域 unicode，一律用 require 取得
 local unicode = require("unicode")
@@ -48,14 +133,29 @@ end
 gpu.setForeground(colorA)
 showLine(-2, "更新 Daedalus")
 
+-- 要安裝的 tag：沒給參數（或 latest）查最新正式版，dev（或 staging）查含 dev- 的最新版，其他參數當成 tag
 local NIDAS
-local arg = {...}
-if arg[1] == "test" or arg[1] == "latest" then
-    NIDAS = "https://github.com/kwangsing3/gtnh-oc-daedalus/releases/download/v-1/NIDAS.tar"
+local installTag = nil
+local lookupError = nil
+if arg[1] == nil or arg[1] == "latest" then
+    installTag, lookupError = latestTag(false)
 elseif arg[1] == "dev" or arg[1] == "staging" then
-    NIDAS = "https://github.com/kwangsing3/gtnh-oc-daedalus/releases/download/v0/NIDAS.tar"
+    installTag, lookupError = latestTag(true)
+    if installTag == nil then
+        gpu.setForeground(colorError)
+        showLine(0, "更新失敗！")
+        showDetail(4, tostring(lookupError))
+        showDetail(5, "沒有重新開機；可修正後再執行 setup dev")
+        return
+    end
 else
-    NIDAS = "https://github.com/kwangsing3/gtnh-oc-daedalus/releases/latest/download/NIDAS.tar"
+    installTag = arg[1]
+end
+if installTag ~= nil then
+    NIDAS = downloadBase .. installTag .. "/NIDAS.tar"
+else
+    -- 查不到 tag（例如 API 次數用完）時，正式版退回 releases/latest（dev- 不會被標成 latest）
+    NIDAS = latestDownload
 end
 
 local workDir = "/home/NIDAS/"
@@ -169,6 +269,16 @@ local successful, failReason =
             end
         end
         filesystem.makeDirectory(newDir .. "settings")
+        -- 記下裝的是哪個 tag，主選單檢查更新時和查到的 tag 比；不知道 tag 時刪掉舊紀錄，改用 nidas_version.lua
+        local tagPath = newDir .. "settings/installedTag"
+        filesystem.remove(tagPath)
+        if installTag ~= nil then
+            local file = io.open(tagPath, "w")
+            if file then
+                file:write(installTag)
+                file:close()
+            end
+        end
 
         -- 換上新版：舊版先改名暫放，新版改名失敗就換回來
         shell.setWorkingDirectory("/home")

@@ -365,21 +365,56 @@ local function interrupt()
     interrupted = true
 end
 
+--Update check and install use the same lookup, in setup.lua ("setup query [dev]"), so the version found
+--is the version installed. Developer mode (configurationData.debug) also looks at "dev-" tags;
+--otherwise only the newest normal tag (the latest release) counts.
+local availableTag = nil
+
 local function update()
     require("shell").execute("cd /home")
-    require("shell").execute("setup")
+    if availableTag ~= nil then
+        require("shell").execute("setup " .. availableTag)
+    else
+        require("shell").execute("setup" .. (configurationData.debug and " dev" or ""))
+    end
+end
+
+--Tag of this installation: written by setup.lua; older installs fall back to "v" .. nidas_version.
+local function installedTag()
+    local file = io.open("/home/NIDAS/settings/installedTag", "r")
+    if file then
+        local tag = file:read("*l")
+        file:close()
+        if tag and tag ~= "" then return tag end
+    end
+    return "v" .. tostring(require("nidas_version"))
 end
 
 local function updateAvailable()
-    local version = require("nidas_version")
-    require("shell").execute(
-        "wget https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/nidas_version.lua /home/NIDAS/available_version.lua -f -q"
-    )
-    local availableVersion = require("available_version")
-    if tonumber(version) < tonumber(availableVersion) then
-        return true
+    availableTag = nil
+    local script = loadfile("/home/NIDAS/setup.lua") or loadfile("/home/setup.lua")
+    if script == nil then return false end
+    local ok, tag = pcall(script, "query", configurationData.debug and "dev" or nil)
+    if not ok or type(tag) ~= "string" then return false end
+    --Same comparison as setup.lua: by number parts; on equal numbers a normal tag is newer than a dev- tag.
+    local function parts(text)
+        local list = {}
+        for number in text:gmatch("%d+") do table.insert(list, tonumber(number)) end
+        return list
     end
-    return false
+    local current = installedTag()
+    if tag == current then return false end
+    local a, b = parts(tag), parts(current)
+    for i = 1, math.max(#a, #b) do
+        local x, y = a[i] or 0, b[i] or 0
+        if x ~= y then
+            if x > y then availableTag = tag end
+            return x > y
+        end
+    end
+    local newer = current:sub(1, 4) == "dev-" and tag:sub(1, 4) ~= "dev-"
+    if newer then availableTag = tag end
+    return newer
 end
 
 local function reboot()
