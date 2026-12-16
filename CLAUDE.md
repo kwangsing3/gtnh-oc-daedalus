@@ -106,7 +106,7 @@
 - 用任何空閒 CPU，但不用保留給玩家下單的 CPU（設定 `reservedCpus`，逗號分隔的名稱）；有設定保留 CPU 時只用有名字且不在清單的 CPU，沒有可用的就跳過本輪。
 - 開機就讀目標量與樣板並開始補貨，不必先開畫面；設定 `enabled` 關閉時不下單。
 - 記錄追蹤中的製作物件，防止重複下單。
-- 同一個 ME 網路只有一台主機下單（`modules/tools/autostockerLease.lua`）：負責的主機每 10 秒在 `constants.autostockerLeasePort`（0xA57）廣播 `autostocker_claim`（網路代號, 主機名稱）；新啟用的先聽 21 秒，聽到就待命，35 秒沒聽到就接手，同時負責時名稱小的留下。網路代號用設定 `network`（ME網路名稱），空白時用 CPU 清單（台數與名稱）。待命時 `autostocker.getStatus()` 回傳「待命」與負責主機，主選單顯示在清單與說明分頁（runtime 支援模組的 `getStatus()`、舊介面的 `stop()`）。
+- 同一個 ME 網路只有一台主機下單（`modules/tools/autostockerLease.lua`）：負責的主機每 10 秒在 `constants.autostockerLeasePort`（0xA57）廣播 `autostocker_claim`（網路代號, 主機名稱）；新啟用的先聽 21 秒，聽到就待命，35 秒沒聽到就接手，同時負責時名稱小的留下。網路代號是 CPU 指紋（`getCpus()` 每台的名稱、容量、並行處理器數排序後串起來；使用者選定，不加手動名稱欄；`storage`、`coprocessors` 欄位名稱待遊戲內核對）。待命時 `autostocker.getStatus()` 回傳「待命」與負責主機，主選單顯示在清單與說明分頁（runtime 支援模組的 `getStatus()`、舊介面的 `stop()`）。
 - 逾時取消只取消下單時指定名稱的 CPU（`tracker.cpuName`）；沒指定的單只提示逾時，不用物品名稱猜（會取消到別台或玩家的單）。
 - 下單失敗後進入冷卻。
 - 每輪限制下單數量（節流）。

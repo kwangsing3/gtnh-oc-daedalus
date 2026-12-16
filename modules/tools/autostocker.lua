@@ -28,8 +28,7 @@ local inView = false
 local initialized = false
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
 -- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
--- network：ME 網路名稱，同一個 ME 的主機填一樣的；空白時由 CPU 清單自動判斷（見 autostockerLease.lua）
-local config = {enabled = true, timeoutMinutes = 50, reservedCpus = "", network = ""}
+local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
 local configName = "autostockerConfig"
 
 local function loadConfig()
@@ -474,7 +473,6 @@ function autostocker.configure(x, y, _, _, _, page)
         {name = "自動下單", attribute = "enabled", type = "boolean", defaultValue = true},
         {name = "卡住取消(分)", attribute = "timeoutMinutes", type = "number", defaultValue = 50},
         {name = "保留CPU", attribute = "reservedCpus", type = "string", defaultValue = ""},
-        {name = "ME網路名稱", attribute = "network", type = "string", defaultValue = ""},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     renderer.update()
@@ -667,11 +665,9 @@ local function publishReport()
     })
 end
 
--- 這台所在 ME 網路的代號：設定的名稱，或 CPU 清單（每 10 秒重讀一次）；讀不到 ME 時為 nil
+-- 這台所在 ME 網路的 CPU 指紋（每 10 秒重讀一次）；讀不到 CPU 清單時為 nil（這段時間不下單）
 local networkId, networkReadAt = nil, -math.huge
 local function currentNetwork()
-    local name = string.match(tostring(config.network or ""), "^%s*(.-)%s*$")
-    if name ~= "" then return "name:" .. name end
     local now = computer.uptime()
     if now - networkReadAt >= 10 then
         networkReadAt = now

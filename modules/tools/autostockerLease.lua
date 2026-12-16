@@ -6,8 +6,10 @@
 -- 待命的主機 staleSeconds 秒沒聽到負責主機的廣播，就接手。
 -- 兩台同時負責（同時開機、網路斷開後接回）時，主機名稱比較小的留下，另一台改待命。
 --
--- 網路代號：設定頁的「ME網路名稱」（autostockerConfig 的 network）；沒填時用 ME 的 CPU 清單
--- （台數與名稱）自動算。CPU 都沒取名時，不同 ME 的 CPU 台數一樣就會被當成同一網路，這時請各自填名稱。
+-- 網路代號：OC 讀不到 ME 網路 ID，元件位址每台主機也不同，所以用 getCpus() 的 CPU 清單當指紋
+-- （每台的名稱、容量、並行處理器數，排序後串起來），指紋相同就當成同一個 ME 網路（使用者選定的做法）。
+-- CPU 都沒取名、規格又相同時，兩個不同的 ME 可能撞到同一個指紋。
+-- 容量（storage）與並行處理器數（coprocessors）的欄位名稱還沒在遊戲內 dump 核對；讀不到時當空字串。
 -- 廣播只到得了收得到的網卡（同一條有線網路，或無線網卡的範圍內），不經主伺服器轉送。
 local event = require("event")
 local computer = require("computer")
@@ -119,15 +121,20 @@ function lease.owner()
     return nil
 end
 
---由 CPU 清單算網路代號：台數加排序後的名稱。
+--由 CPU 清單算網路指紋：每台「名稱/容量/並行處理器數」，排序後串起來。
 function lease.networkFromCpus(list)
-    local names = {}
+    local parts = {}
     for i = 1, #list do
-        local name = list[i].name
-        if name ~= nil and name ~= "" then table.insert(names, tostring(name)) end
+        local cpu = list[i]
+        local function field(key)
+            local ok, value = pcall(function() return cpu[key] end)
+            if ok and value ~= nil then return tostring(value) end
+            return ""
+        end
+        table.insert(parts, field("name") .. "/" .. field("storage") .. "/" .. field("coprocessors"))
     end
-    table.sort(names)
-    return "cpu" .. #list .. ":" .. table.concat(names, ",")
+    table.sort(parts)
+    return table.concat(parts, ",")
 end
 
 return lease
