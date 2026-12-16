@@ -1,12 +1,10 @@
 -- Import section
-local parser = require "lib.utils.parser"
+local sensor = require("lib.utils.sensor")
 
 local states = require("server.entities.states")
 local uptime = require("computer").uptime
 
 local getMachine = require("server.usecases.get-machine")
-local getNumberOfProblems = require("server.usecases.get-number-of-problems")
-local getEfficiencyPercentage = require("server.usecases.get-efficiency-percentage")
 
 --
 
@@ -23,13 +21,12 @@ local function exec(address, name, location)
         error("\n-----------------------------------------------------\n偵測到沒有介面的 GT 方塊實體！\n請檢查轉接器旁是否有管線或線纜！\n-----------------------------------------------------")
     end
     if sensorInformation ~= nil then
-        local gtPlusPlus = string.match(sensorInformation[5] or "", "EU") and 7 or 5
-        if gtPlusPlus == 7 then gtPlusPlus = string.match(sensorInformation[18] or "", "Problems") and 18 or 7 end
-        local problems = getNumberOfProblems(sensorInformation[gtPlusPlus])
+        --Lines are found by keyword, not by line number: the 2.9.2 format differs from older versions
+        --and lines come and go (power use and efficiency only show when > 0), see lib/utils/sensor.lua.
+        local problems = sensor.problems(sensorInformation)
 
-        --Running or not: isMachineActive() when the component has it (GT machines), else hasWork() as before.
-        --One call either way, so the busy rate of the machine display needs no extra call.
-        --TODO: dump in game to confirm isMachineActive exists on gt_machine in GTNH 2.9.2.
+        --Running or not: isMachineActive() (from Computronics; for multiblocks GT sets it to mMaxProgresstime > 0,
+        --the same as hasWork()), else hasWork(). One call either way, so the busy rate needs no extra call.
         local active
         if multiblock.isMachineActive ~= nil then
             active = multiblock.isMachineActive() and true or false
@@ -57,8 +54,8 @@ local function exec(address, name, location)
             progress = multiblock.getWorkProgress(),
             maxProgress = multiblock.getWorkMaxProgress(),
             problems = problems,
-            probablyUses = multiblock.getWorkMaxProgress() and parser.getInteger(sensorInformation[3]) or 0,
-            efficiencyPercentage = getEfficiencyPercentage(sensorInformation[5]),
+            probablyUses = sensor.euPerTick(sensorInformation),
+            efficiencyPercentage = sensor.efficiency(sensorInformation),
             location = location,
             active = active,
             --When this reading was taken (computer.uptime()); machines are read in turns, see server.update().
