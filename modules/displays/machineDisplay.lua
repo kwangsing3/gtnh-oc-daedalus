@@ -127,8 +127,18 @@ local function genericMachine(savedX, savedY, skipRendering)
         if between(percentage, 15/17, 16/17) then fill(1, "│          ╭──") end
         if between(percentage, 16/17, 17/17) then fill(1, "│          ╭───") end
     end
+    local shownMissing = false
     local function update(x, y, data, address)
-        if data == nil or data.state == nil then return end
+        if data == nil or data.state == nil then
+            --沒有回報（子主機不再回報這台，或還沒讀到）：清掉舊畫面，只畫一次
+            if not shownMissing then
+                shownMissing = true
+                reset(x, y)
+                graphics.text(x+1, y*2+1, "未回報", gui.borderColor())
+            end
+            return
+        end
+        shownMissing = false
         if data.state.name == states.ON.name or data.state.name == states.BROKEN.name then
             local currentProgress = data.progress
             local maxProgress = data.maxProgress
@@ -155,7 +165,8 @@ local function genericMachine(savedX, savedY, skipRendering)
             graphics.text(x+1, y*2+1, "找不到", 0xFF0000)
         end
         -- 10 分鐘忙碌率；卡住時改顯示「卡住」（故障、停機、找不到時那一格已有文字，不蓋掉）
-        local util = config.utilization and machineDisplay.getUtilization(address)
+        local okUtil, util = pcall(function() return config.utilization and machineDisplay.getUtilization(address, data) end)
+        if not okUtil then util = nil end
         if util and (data.state.name == states.ON.name or data.state.name == states.IDLE.name) then
             if util.stuck then
                 graphics.text(x+2, y*2+1, "卡住    ", 0xFF0000)
@@ -177,7 +188,8 @@ local function genericMachine(savedX, savedY, skipRendering)
         end
     end
     local function setMachine(savedAddress, skipSaving)
-        local knownMachines = state.knownMachines()
+        --本機的機器加上子主機目前回報的機器（名稱後面帶主機名）
+        local knownMachines = state.allMachines()
         local values = {}
         local duplicate
         for address, machine in pairs(knownMachines) do
@@ -190,7 +202,7 @@ local function genericMachine(savedX, savedY, skipRendering)
             end
             if not duplicate then
                 table.insert(values,
-                {displayName = machine.name,
+                {displayName = machine.source and (tostring(machine.name) .. " @" .. machine.source) or tostring(machine.name),
                 value = address,
                 args = nil})
             end
@@ -198,7 +210,10 @@ local function genericMachine(savedX, savedY, skipRendering)
         local value = savedAddress or gui.selectionBox(xLoc, yLoc, values)
         if value then
             gpu.setActiveBuffer(page)
-            local name = knownMachines[value].name
+            --存檔裡的機器現在沒有回報（子主機拔掉或離線）時，框照樣留著、不畫狀態，回報回來就恢復
+            local machine = knownMachines[value]
+            local name = machine and tostring(machine.name) or "未回報"
+            if machine and machine.source then name = gui.truncate(name .. " @" .. machine.source, 16) end
             graphics.text(1, 1, "┎╴╶────────────────╮", border)
             graphics.text(3, 1, name, accent)
             graphics.text(3+gui.textWidth(name), 1, "╶", border)

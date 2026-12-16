@@ -7,6 +7,7 @@ local flags = require("core.flags")
 local states = require("server.entities.states")
 local report = require("lib.utils.report")
 local transposers = require("lib.utils.transposers")
+local state = require("core.state")
 
 return function(config, reportName)
 local utilizationLib = {}
@@ -103,9 +104,29 @@ function utilizationLib.track(data)
 end
 
 --給其他模組：這台的忙碌率 {m1, m10, h1}（0～1）與 stuck；沒有統計時回傳 nil。
-function utilizationLib.get(address)
+--status：這台的狀態（有 source 表示子主機的機器）；本機沒有統計時改讀那台子主機回報的忙碌率
+--（子主機要啟用機器顯示才會算；回報是整數百分比，這裡換回 0～1）。
+local function remoteUtilization(address, status)
+    local source = type(status) == "table" and status.source or nil
+    if source == nil then return nil end
+    local serverData = state.get("serverData")
+    local hosts = serverData and serverData.moduleReports
+    if type(hosts) ~= "table" then return nil end
+    for _, host in ipairs(hosts) do
+        if host.name == source and type(host.data) == "table" then
+            local reported = host.data[reportName]
+            local entry = type(reported) == "table" and reported[address] or nil
+            if type(entry) ~= "table" then return nil end
+            local function ratio(value) return value and (tonumber(value) or 0) / 100 or nil end
+            return {m1 = ratio(entry.m1), m10 = ratio(entry.m10), h1 = ratio(entry.h1), stuck = entry.stuck}
+        end
+    end
+    return nil
+end
+
+function utilizationLib.get(address, status)
     local entry = utilization[address]
-    if entry == nil or entry.lastSampleAt == nil then return nil end
+    if entry == nil or entry.lastSampleAt == nil then return remoteUtilization(address, status) end
     return {m1 = entry.ema.m1, m10 = entry.ema.m10, h1 = entry.ema.h1, stuck = entry.stuck}
 end
 

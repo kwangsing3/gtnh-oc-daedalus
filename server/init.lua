@@ -45,7 +45,12 @@ local server = {}
 function namespace.save()
     settings.save("serverData", namespace.serverData)
     --powerSources/powerTotal are rebuilt every update from live reports, so they are not saved.
-    settings.save("machineData", {multiblocks = namespace.statuses.multiblocks, power = namespace.statuses.power})
+    --Machines reported by sub-hosts (with source) are not saved: only what is reported now is shown.
+    local own = {}
+    for address, status in pairs(namespace.statuses.multiblocks) do
+        if type(status) == "table" and status.source == nil then own[address] = status end
+    end
+    settings.save("machineData", {multiblocks = own, power = namespace.statuses.power})
     settings.save("known-machines", namespace.knownMachines)
     settings.save("power-history", namespace.powerHistory)
 end
@@ -57,8 +62,10 @@ local function load()
         namespace.statuses = statuses
         namespace.statuses.multiblocks = namespace.statuses.multiblocks or {}
         --Read times are computer.uptime() of the previous boot: drop them so old readings are not taken as new samples.
-        for _, status in pairs(namespace.statuses.multiblocks) do
+        for address, status in pairs(namespace.statuses.multiblocks) do
             if type(status) == "table" then status.sampledAt = nil end
+            --Saved by older versions: sub-host machines are not kept between boots.
+            if type(status) ~= "table" or status.source ~= nil then namespace.statuses.multiblocks[address] = nil end
         end
     end
     namespace.knownMachines = settings.load("known-machines", namespace.knownMachines)
@@ -114,6 +121,7 @@ server.getSources = namespace.getSources
 local net = require("core.net")(namespace, uplink)
 local machines = require("server.machines")(namespace)
 local power = require("server.power")(namespace, uplink, net)
+local remoteMachines = require("server.remote-machines")(namespace)
 
 --Power per source on the main server, for the HUD power display, tablets and the web later.
 --server.getPowerSources(): list sorted by name {name, address, isLocal, secondsAgo, stale, status}
@@ -157,6 +165,8 @@ function server.update()
     net.update(isMain)
     if isMain then
         namespace.statuses.moduleReports = namespace.moduleReportStore.getModuleReports()
+        local okRemote, remoteError = pcall(remoteMachines.update)
+        if not okRemote and flags.debug then print("子主機機器清單更新失敗：" .. tostring(remoteError)) end
     else
         namespace.statuses.moduleReports = nil
     end
