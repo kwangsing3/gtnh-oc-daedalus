@@ -124,10 +124,11 @@ local power = require("server.power")(namespace, uplink, net)
 local remoteMachines = require("server.remote-machines")(namespace)
 local componentsLimitLib = require("lib.utils.components-limit")
 --主機狀態畫面（「開始監控」與說明分頁的「開啟畫面」），見 server/topology-view.lua
-local topology = require("server.topology-view")(namespace, {
+local topologyDeps = {
     getReports = function() return namespace.moduleReportStore.getModuleReports() end,
     components = function() return componentsLimitLib.get(state.get("componentBus")) end
-})
+}
+local topology = require("server.topology-view")(namespace, topologyDeps)
 
 --Module report "server" (every 5 seconds; only changes are sent): this computer's machines [address] = name,
 --plus "_host" with what the main server's host status needs (addresses never start with "_"):
@@ -181,7 +182,33 @@ end
 function server.monitorView(onExit) topology.monitor(onExit) end
 --其他螢幕的監控畫面資料（lib/graphics/screens.lua、lib/graphics/panels.lua），見 server/feed.lua。
 local feed = require("server.feed")(namespace, {topology = topology})
-function server.feed(keys) return feed.build(keys) end
+--Main 往下送資料（顯示端、遠端設定），見 server/downlink.lua。
+local downlink = require("server.downlink")(namespace, uplink, feed)
+server.downlink = downlink
+namespace.downlink = downlink
+--Main：全部自己算。其他主機（顯示端）：自己的模組回報用本機的，其他向 Main 要（每 5 秒，只要畫面要的）。
+function server.feed(keys)
+    local result = feed.build(keys)
+    if namespace.serverData.isMain then return result end
+    downlink.want(keys)
+    local own = "report|" .. hostname.get() .. "|"
+    for _, key in ipairs(keys or {}) do
+        if not (key:sub(1, #own) == own and result[key] ~= nil) then
+            local remote = downlink.get(key)
+            if remote ~= nil then result[key] = remote end
+        end
+    end
+    return result
+end
+--「開始監控」的主機狀態：非 Main 有 Main 送來的資料就用它。
+topologyDeps.ordered = function()
+    if not namespace.serverData.isMain then
+        downlink.want({"hosts"})
+        local remote = downlink.get("hosts")
+        if remote ~= nil then return remote end
+    end
+    return topology.collect()
+end
 function server.windowButton() return {name = "主機狀態", func = topology.window} end
 
 --For the menu's status bar and 回報來源 tab.
@@ -219,6 +246,8 @@ function server.update()
     else
         namespace.statuses.moduleReports = nil
     end
+    local okDown, downError = pcall(downlink.update)
+    if not okDown and flags.debug then print("往下傳送更新失敗：" .. tostring(downError)) end
     local okView, viewError = pcall(topology.update)
     if not okView and flags.debug then print("主機狀態畫面更新失敗：" .. tostring(viewError)) end
     if savingCounter == savingInterval then

@@ -301,7 +301,7 @@ return function(namespace, deps)
         local context = graphics.context()
         local gpu = context.gpu
         local width, height = context.width, context.height
-        local okCollect, ordered = pcall(collect)
+        local okCollect, ordered = pcall(deps.ordered or collect)
         local signature = width .. "x" .. height .. ":" .. (okCollect and signatureOf(ordered) or ("error" .. tostring(ordered)))
         if not force and signature == lastSignature then return end
         lastSignature = signature
@@ -312,7 +312,11 @@ return function(namespace, deps)
             return
         end
         local okMain, isMain = pcall(function() return namespace.serverData.isMain == true end)
-        render(gpu, width, height, ordered, not (okMain and isMain) and "本機不是 Main：只看得到自己" or nil)
+        local note = nil
+        if not (okMain and isMain) then
+            note = #ordered > 1 and "資料來自 Main" or "本機不是 Main：只看得到自己（還沒收到 Main 的資料）"
+        end
+        render(gpu, width, height, ordered, note)
     end
 
     --For other screens and display hosts (lib/graphics/panels.lua): the node list, its signature, drawing.
