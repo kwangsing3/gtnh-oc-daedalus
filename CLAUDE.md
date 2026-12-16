@@ -132,7 +132,7 @@
 
 - `lib/utils/transposers.lua`，設定存 `/home/NIDAS/settings/transposers`：`[轉運器位址] = {machine, input}`，`machine` 是主伺服器設定的機器名稱，面用 OC 的 sides 數字。清單列在機器顯示的設定頁（畫面在 `modules/displays/transposerSettings.lua`，`transposers.lua` 只管設定與讀取）。
 - 只讀不搬：清空輸入倉／輸出倉不由自動補貨（或任何現有模組）負責，之後交給另外規劃的巡檢模組（機器人）。
-- 控制器旁轉接器的 `gt_machine` 讀不到輸入倉內容，OC（GTNH）也沒有一般輸入匯流排的驅動，所以讀輸入倉一定要靠貼在輸入倉旁的轉運器。
+- 控制器旁適配器的 `gt_machine` 讀不到輸入倉內容，OC（GTNH）也沒有一般輸入匯流排的驅動，所以讀輸入倉一定要靠貼在輸入倉旁的轉運器。
 - 機器顯示的「卡住」：允許運作但不運轉（IDLE）、輸入倉有東西，持續 `stuckSeconds`（預設 60 秒）以上；只在 IDLE 時才呼叫轉運器。沒接轉運器時 `stuck = nil`（無法判斷）。
 - 不算「有東西」：編程電路板 `gregtech:gt.integrated_circuit`（輸入匯流排最後一格）；設定頁標成「ME庫存」的轉運器不讀（ME 庫存型匯流排／輸入倉只顯示幽靈物品），視為無法判斷。
 - `getAllStacks`、`getFluidInTank` 的實際回傳格式尚未在遊戲內 dump，程式都有退路且包 `pcall`；dump 後要回來核對。
@@ -164,6 +164,8 @@
 - 固定位置的標籤後面接按鈕時，確認中文標籤寬度不會蓋到按鈕。
 
 ## 用語
+
+- OC 方塊：Adapter =「適配器」（讀機器、ME、LSC 都用它），Transposer =「轉運器」（只用在讀輸入倉）；不要寫成「轉接器」，和轉運器太像，使用者會看錯。
 
 - GTNH 中文名照官方簡體中文轉繁體。
 - 硅系列保留「硅」（例如「硅岩」），不改成「矽」。

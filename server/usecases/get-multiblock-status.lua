@@ -18,7 +18,7 @@ local function exec(address, name, location)
     if multiblock.getSensorInformation then
         sensorInformation = multiblock:getSensorInformation()
     else
-        error("\n-----------------------------------------------------\n偵測到沒有介面的 GT 方塊實體！\n請檢查轉接器旁是否有管線或線纜！\n-----------------------------------------------------")
+        error("\n-----------------------------------------------------\n偵測到沒有介面的 GT 方塊實體！\n請檢查適配器旁是否有管線或線纜！\n-----------------------------------------------------")
     end
     if sensorInformation ~= nil then
         --Lines are found by keyword, not by line number: the 2.9.2 format differs from older versions
