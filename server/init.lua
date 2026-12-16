@@ -179,6 +179,9 @@ end
 
 --主機狀態畫面：monitorView(onExit) 給「開始監控」，windowButton 給說明分頁的「開啟畫面」。
 function server.monitorView(onExit) topology.monitor(onExit) end
+--其他螢幕的監控畫面資料（lib/graphics/screens.lua、lib/graphics/panels.lua），見 server/feed.lua。
+local feed = require("server.feed")(namespace, {topology = topology})
+function server.feed(keys) return feed.build(keys) end
 function server.windowButton() return {name = "主機狀態", func = topology.window} end
 
 --For the menu's status bar and 回報來源 tab.

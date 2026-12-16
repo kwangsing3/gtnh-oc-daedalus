@@ -258,31 +258,22 @@ return function(namespace, deps)
         end
     end
 
-    local function draw(force)
-        local context = graphics.context()
-        local gpu = context.gpu
-        local width, height = context.width, context.height
-        local okCollect, ordered = pcall(collect)
+    local function signatureOf(ordered)
         local lines = {}
-        if okCollect then
-            for _, item in ipairs(ordered) do
-                local n = item.node
-                table.insert(lines, table.concat({item.depth, n.name, n.label, tostring(n.count), tostring(n.limit),
-                    table.concat(n.modules, ","), tostring(n.error)}, "|"))
-            end
-        else
-            lines = {"error", tostring(ordered)}
+        for _, item in ipairs(ordered) do
+            local n = item.node
+            table.insert(lines, table.concat({item.depth, n.name, n.label, tostring(n.count), tostring(n.limit),
+                table.concat(n.modules or {}, ","), tostring(n.error)}, "|"))
         end
-        local signature = width .. "x" .. height .. ":" .. table.concat(lines, "\n")
-        if not force and signature == lastSignature then return end
-        lastSignature = signature
+        return table.concat(lines, "\n")
+    end
+
+    --Draws the whole view on gpu (buffer 0): rows 1 .. height - 1 (the last row is left for buttons).
+    --ordered: collect()'s list, also what the main server sends to display hosts. note: text after the title.
+    local function render(gpu, width, height, ordered, note)
         pcall(gpu.setActiveBuffer, 0)
         gpu.setBackground(0x000000)
         gpu.fill(1, 1, width, height - 1, " ")
-        if not okCollect then
-            put(gpu, 2, 2, gui.truncate("讀取主機狀態失敗：" .. tostring(ordered), width - 3), red)
-            return
-        end
         local counts = {ok = 0, warn = 0, bad = 0}
         for _, item in ipairs(ordered) do
             local color = item.node.color
@@ -293,10 +284,7 @@ return function(namespace, deps)
         put(gpu, 22, 1, "正常 " .. counts.ok, green)
         put(gpu, 31, 1, "逾時 " .. counts.warn, yellow)
         put(gpu, 40, 1, "離線／錯誤 " .. counts.bad, red)
-        local okMain, isMain = pcall(function() return namespace.serverData.isMain == true end)
-        if not (okMain and isMain) then
-            put(gpu, 56, 1, "本機不是 Main：只看得到自己", gray)
-        end
+        if note then put(gpu, 56, 1, gui.truncate(note, math.max(1, width - 57)), gray) end
         local top = 3
         local full = width >= 60 and #ordered * 5 - 1 <= height - top - 1
         local okDraw, drawError
@@ -308,6 +296,29 @@ return function(namespace, deps)
         if not okDraw then put(gpu, 2, height - 1, gui.truncate("畫面錯誤：" .. tostring(drawError), width - 3), red) end
         gpu.setForeground(0xFFFFFF)
     end
+
+    local function draw(force)
+        local context = graphics.context()
+        local gpu = context.gpu
+        local width, height = context.width, context.height
+        local okCollect, ordered = pcall(collect)
+        local signature = width .. "x" .. height .. ":" .. (okCollect and signatureOf(ordered) or ("error" .. tostring(ordered)))
+        if not force and signature == lastSignature then return end
+        lastSignature = signature
+        if not okCollect then
+            pcall(gpu.setActiveBuffer, 0)
+            gpu.fill(1, 1, width, height - 1, " ")
+            put(gpu, 2, 2, gui.truncate("讀取主機狀態失敗：" .. tostring(ordered), width - 3), red)
+            return
+        end
+        local okMain, isMain = pcall(function() return namespace.serverData.isMain == true end)
+        render(gpu, width, height, ordered, not (okMain and isMain) and "本機不是 Main：只看得到自己" or nil)
+    end
+
+    --For other screens and display hosts (lib/graphics/panels.lua): the node list, its signature, drawing.
+    view.collect = collect
+    view.signature = signatureOf
+    view.render = render
 
     local function close()
         if exitTimer then event.cancel(exitTimer) end

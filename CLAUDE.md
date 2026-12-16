@@ -103,6 +103,7 @@
   - 主選單：右下角（右側面板下方、底部操作列上方 6 列），主角是專案名稱：左邊 DAEDALUS 像素大字（第 2-5 列）、下面灰色 credit（第 6 列），右邊迷宮，底部對齊；右側面板因此短 6 列；狀態列不再有 DAEDALUS。螢幕小於 `cornerLogoFits`（寬 < 121 或高 < 30）時只在倒數第 2 列右邊放 DAEDALUS 一行字。
   - 呼吸燈：`event.timer` 每 0.25 秒只重畫翅膀 3 格的前景色（右下角那 3 格，同時寫進 LOGO 自己的緩衝區），8 位元色深 6 步來回，以下亮暗各半。進入監控、開啟模組畫面、命令列、重新開機、儲存設定時 `stopBreathing()`；`refreshMenu()` 在主選單在前景時重新啟動。計時器發現主選單不在前景、或主迴圈超過 3 秒沒跑時自己停掉。彈出選單開著（`renderer.focused()`）時跳過。不做多螢幕同步。
   - 開機流程（使用者決定）：先載模組並顯示讀取條（`menu.lua` 的 `loadingBar`，直接畫在螢幕，每載一個模組推進一格並標名稱，最後一格是檢查更新），全部載完才從頭完整播開機動畫（`logo.bootAnimation(gpu)`，依時間排好每一格，`step()` 畫出到期的；落後超過 0.1 秒就把時鐘往後挪、不一次補完；每次畫在螢幕緩衝區 0），動畫播放時模組已照常執行，播完才 `buildMenu()`。`nidas_boot.lua`（OS 開機階段）不畫 LOGO（使用者要求拿掉舊的開機 LOGO）。
+- 多螢幕（`lib/graphics/screens.lua`）：主 GPU（`component.gpu`）以外的每張 GPU 綁一塊沒被用的螢幕，當監控螢幕，各顯示一個面板（`lib/graphics/panels.lua`：主機狀態、機器狀態、電力、各主機各模組的回報）。點那塊螢幕出現選單：選面板，或「把主選單移到這塊螢幕」（兩張 GPU 交換螢幕）；選擇存 `settings/screenPanels`（[螢幕位址] = 面板代號）。renderer 不處理這些螢幕的點擊、多螢幕同步也跳過它們（`renderer.setOwnScreens`）。面板只用 feed 資料畫（`server/feed.lua`，`server.feed(keys)`），不讀模組自己的狀態，直接畫在螢幕、不開 GPU 緩衝區、資料沒變不重畫（每 2 秒檢查）；每塊螢幕的錯誤只顯示在那塊。只有一張 GPU 時不變。
 - 大模組的檔案分工：模組檔（啟用清單裡的路徑，不能改）留畫面、設定與存檔，邏輯放同名資料夾：`modules/tools/autostocker/crafting.lua`（下單、追蹤、逾時、回報、多主機協調）、`modules/displays/machineDisplay/utilization.lua`（忙碌率與卡住）、`modules/displays/transposerSettings.lua`（轉運器設定清單）。拆出去的檔案是 `require(路徑)(共用參數)` 的工廠函式，共用的表從參數傳入，不用全域變數。
 - 模組的畫面狀態（`inView`、`initialized` 等）一律用模組內的 `local`，不要用全域變數（自動補貨與流體選擇曾共用而互相干擾）。
 

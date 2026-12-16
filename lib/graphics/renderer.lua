@@ -21,6 +21,13 @@ function renderer.setPrimaryScreen(address)
     primaryScreen = address
 end
 
+--Screens driven by their own GPU (lib/graphics/screens.lua): touches there are not the menu's, and
+--multicasting does not copy the menu onto them.
+local ownScreens = {}
+function renderer.setOwnScreens(set)
+    ownScreens = type(set) == "table" and set or {}
+end
+
 function renderer.getPrimaryScreen()
     return primaryScreen
 end
@@ -85,7 +92,7 @@ function renderer.multicast()
             local screenBuffer = gpu.allocateBuffer(width, height)
             gpu.bitblt(screenBuffer, 1, 1, width, height, 0, 1, 1)
             for address, t in component.list() do
-                if t == "screen" and address ~= primaryScreen then
+                if t == "screen" and address ~= primaryScreen and not ownScreens[address] then
                     gpu.bind(address, false)
                     gpu.setResolution(width, height)
                     gpu.bitblt(0, 1, 1, width, width, screenBuffer, 1, 1)
@@ -271,6 +278,7 @@ function renderer.getY() return clickY end
 function renderer.getScreen() return clickScreen end
 
 local function checkClick(_, screen, X, Y)
+    if ownScreens[screen] then return end
     if not focused then
         clickScreen = screen
         clickX = X

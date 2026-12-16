@@ -1204,8 +1204,11 @@ local function load(onStep)
 end
 
 local lastRefresh = 0
+local screens = require("lib.graphics.screens")
+
 local function main()
     lastLoopAt = computer.uptime()
+    pcall(screens.tick)
     --Modules run in core/runtime.lua, each in pcall: an error only marks that module as 錯誤.
     if running then runtime.tick() end
     if computer.uptime() - lastRefresh >= statusRefreshSeconds then
@@ -1265,6 +1268,14 @@ local function start()
         boot.step()
     end
     buildMenu()
+    --Extra GPUs with their own screen show monitor panels; their data comes from 區網連線 (server.feed).
+    pcall(screens.init, function(keys)
+        local server = findProcess("server")
+        if server == nil or type(server.func) ~= "table" or server.func.feed == nil then
+            error("區網連線沒有啟用：其他螢幕沒有資料可顯示", 0)
+        end
+        return server.func.feed(keys)
+    end)
     event.listen("scroll", onScroll)
     while not interrupted do
         local ok, message = pcall(main)
@@ -1275,6 +1286,7 @@ local function start()
         end
     end
     event.ignore("scroll", onScroll)
+    pcall(screens.stop)
     runtime.stopAll() --their listeners and timers must not outlive the program (命令列)
 end
 
