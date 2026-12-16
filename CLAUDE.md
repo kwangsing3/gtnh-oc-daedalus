@@ -85,11 +85,11 @@
 
 ## 轉運器（輸入倉）
 
-- `lib/utils/transposers.lua`，設定存 `/home/NIDAS/settings/transposers`：`[轉運器位址] = {machine, input, output, autoClear}`，`machine` 是主伺服器設定的機器名稱，面用 OC 的 sides 數字。機器顯示與自動補貨的設定頁都列這份清單（共用）。
+- `lib/utils/transposers.lua`，設定存 `/home/NIDAS/settings/transposers`：`[轉運器位址] = {machine, input}`，`machine` 是主伺服器設定的機器名稱，面用 OC 的 sides 數字。清單列在機器顯示的設定頁。
+- 只讀不搬：清空輸入倉／輸出倉不由自動補貨（或任何現有模組）負責，之後交給另外規劃的巡檢模組（機器人）。
 - 控制器旁轉接器的 `gt_machine` 讀不到輸入倉內容，OC（GTNH）也沒有一般輸入匯流排的驅動，所以讀輸入倉一定要靠貼在輸入倉旁的轉運器。
 - 機器顯示的「卡住」：允許運作但不運轉（IDLE）、輸入倉有東西，持續 `stuckSeconds`（預設 60 秒）以上；只在 IDLE 時才呼叫轉運器。沒接轉運器時 `stuck = nil`（無法判斷）。
-- 自動補貨逾時取消：取消前讀 CPU 的 `activeItems()`／`pendingItems()`，取消後找輸入倉有這些材料的轉運器排入清空；讀不到材料時不猜。清空在 `transposers.step()` 每次搬 4 格。
-- `getAllStacks`、`getFluidInTank`、`activeItems`、`pendingItems` 的實際回傳格式尚未在遊戲內 dump，程式都有退路且包 `pcall`；dump 後要回來核對。
+- `getAllStacks`、`getFluidInTank` 的實際回傳格式尚未在遊戲內 dump，程式都有退路且包 `pcall`；dump 後要回來核對。
 
 ## 機器顯示忙碌率
 

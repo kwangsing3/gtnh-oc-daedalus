@@ -379,7 +379,7 @@ function machineDisplay.configure(x, y, _, _, _, page)
     }
     gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow, attributeChangeList, config)
     graphics.text(3, 2 * (y + 6) - 1, "卡住＝輸入倉有東西但機器不運轉；需在輸入倉旁接轉運器，", gui.borderColor())
-    graphics.text(3, 2 * (y + 7) - 1, "機器名稱填「主伺服器」設定裡的名稱（自動補貨也用這份設定清空輸入倉）。", gui.borderColor())
+    graphics.text(3, 2 * (y + 7) - 1, "機器名稱填「主伺服器」設定裡的名稱，再選輸入倉在哪一面。", gui.borderColor())
     transposers.configureRows(x, y + 9, page, currentConfigWindow, math.max(1, tonumber(ySize) - 16 - y), refresh)
     table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", saveConfig))
     renderer.update()

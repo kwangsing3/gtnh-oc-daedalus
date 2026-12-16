@@ -10,7 +10,6 @@ local gui = require("lib.graphics.gui")
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
 local report = require("lib.utils.report")
-local transposers = require("lib.utils.transposers")
 
 local craftablesList = {}
 local stockingLevels = {}
@@ -22,8 +21,7 @@ local failures = {}
 local searchKey = {keyword = ""}
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
 -- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用
--- clearInput：逾時取消後，自動清空卡住那台機器的輸入倉（轉運器設定見 lib/utils/transposers.lua）
-local config = {enabled = true, timeoutMinutes = 50, reservedCpus = "", clearInput = true}
+local config = {enabled = true, timeoutMinutes = 50, reservedCpus = ""}
 local configPath = "/home/NIDAS/settings/autostockerConfig"
 
 local function loadConfig()
@@ -43,7 +41,6 @@ local function saveConfig()
         file:write(serialization.serialize(config))
         file:close()
     end
-    transposers.save()
 end
 local function save()
     local file = io.open("/home/NIDAS/settings/stockingLevels", "w")
@@ -469,22 +466,13 @@ end
 function autostocker.configure(x, y, _, _, _, page)
     graphics.context().gpu.setActiveBuffer(page)
     local _, ySize = graphics.context().gpu.getBufferSize(page)
-    local function refresh()
-        renderer.removeObject(currentConfigWindow)
-        currentConfigWindow = {}
-        graphics.context().gpu.setActiveBuffer(page)
-        graphics.context().gpu.fill(1, 1, 200, math.max(1, tonumber(ySize) - 5), " ")
-        autostocker.configure(x, y, gui, graphics, renderer, page)
-    end
     table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", saveConfig))
     local attributeChangeList = {
         {name = "自動下單", attribute = "enabled", type = "boolean", defaultValue = true},
         {name = "卡住取消(分)", attribute = "timeoutMinutes", type = "number", defaultValue = 50},
         {name = "保留CPU", attribute = "reservedCpus", type = "string", defaultValue = ""},
-        {name = "取消後清空輸入倉", attribute = "clearInput", type = "boolean", defaultValue = true},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
-    transposers.configureRows(x, y + 9, page, currentConfigWindow, math.max(1, tonumber(ySize) - 15 - y), refresh)
     renderer.update()
     return currentConfigWindow
 end
@@ -549,56 +537,6 @@ local function storedAmount(pattern)
     return 0
 end
 
--- 卡住 CPU 正在處理／等待的材料（pendingItems、activeItems），回傳 "名稱|damage" 與 label 的集合；
--- 這兩個 API 的實際回傳格式尚待遊戲內 dump 確認，讀不到時回傳 nil。
-local function cpuMaterials(cpu)
-    local set, any = {}, false
-    for _, method in ipairs({"activeItems", "pendingItems"}) do
-        if cpu[method] ~= nil then
-            local ok, items = pcall(cpu[method])
-            if ok and type(items) == "table" then
-                any = true
-                for _, item in pairs(items) do
-                    if type(item) == "table" then
-                        if item.name then set[item.name .. "|" .. tostring(item.damage or 0)] = true end
-                        if item.label then set[item.label] = true end
-                    end
-                end
-            end
-        end
-    end
-    return any and set or nil
-end
-
--- 找輸入倉裡有這些材料的轉運器（就是可能卡住的機器），排入清空。
-local function clearStuckMachines(materials, pattern)
-    if not config.clearInput then return end
-    if materials == nil then
-        printLog("讀不到卡住 CPU 的材料，無法判斷是哪台機器：請手動清空", colors.red)
-        return
-    end
-    local queued = 0
-    for _, item in ipairs(transposers.list()) do
-        local entry = item.entry
-        if entry.input ~= nil and entry.output ~= nil and entry.autoClear ~= false then
-            local contents = transposers.readSide(item.address, entry.input)
-            local match = false
-            for _, stack in ipairs(contents and contents.items or {}) do
-                if materials[tostring(stack.name) .. "|" .. tostring(stack.damage or 0)] or materials[stack.label] then
-                    match = true
-                    break
-                end
-            end
-            if match and transposers.requestClear(item.address, pattern) then queued = queued + 1 end
-        end
-    end
-    if queued == 0 then
-        printLog("沒有找到輸入倉裡有卡住材料的機器", gui.accentColor())
-    else
-        printLog("排入清空 " .. queued .. " 台機器的輸入倉", gui.primaryColor())
-    end
-end
-
 -- 取消卡住的單：先找下單時指定的 CPU，沒有指定時找正在做這個物品的 CPU
 local function cancelStuckJob(tracker)
     local me = meInterface()
@@ -618,13 +556,7 @@ local function cancelStuckJob(tracker)
                 end
             end
             if match then
-                -- 取消前先記下材料，取消後 CPU 就清空了
-                local materials = config.clearInput and cpuMaterials(entry.cpu) or nil
                 local okCancel, canceled = pcall(entry.cpu.cancel)
-                if okCancel and canceled then
-                    local okClear, err = pcall(clearStuckMachines, materials, tracker.pattern)
-                    if not okClear then printLog("清空輸入倉出錯：" .. tostring(err), colors.red) end
-                end
                 return okCancel and canceled
             end
         end
@@ -740,7 +672,7 @@ local function checkFinishedTasks()
 end
 
 
--- 回報給 Main：追蹤中的單數、失敗中的項目數、清空佇列長度（數字沒變就不會送出）
+-- 回報給 Main：追蹤中的單數、失敗中的項目數（數字沒變就不會送出）
 local lastPublish = -math.huge
 local function publishReport()
     local now = computer.uptime()
@@ -753,8 +685,7 @@ local function publishReport()
     report.publish("modules.tools.autostocker", {
         enabled = config.enabled and true or false,
         tracking = #requestTrackers,
-        failed = failed,
-        clearing = transposers.clearing()
+        failed = failed
     })
 end
 
@@ -768,8 +699,6 @@ function autostocker.update(data)
         lastKeyword = searchKey.keyword
     end
     stepPatternLoad() -- 背景讀樣板，每次只做一步
-    local okStep, stepError = pcall(transposers.step, 4) -- 清空輸入倉，每次最多搬 4 格
-    if not okStep then printLog("清空輸入倉出錯：" .. tostring(stepError), colors.red) end
     publishReport()
     if meInterface() ~= nil then
         -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
@@ -785,7 +714,6 @@ function autostocker.update(data)
 end
 
 loadConfig()
-transposers.setLogger(function(message) printLog(message, gui.accentColor()) end)
 load(true) -- 開機就讀目標量，不必先開畫面
 
 return autostocker
