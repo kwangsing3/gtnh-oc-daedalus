@@ -39,8 +39,8 @@ local function getMaxEU()
     local maxValue = 10e5
     if file ~= nil then
         local data = serialization.unserialize(file:read("*a"))
-        if maxValue then
-            maxValue = data.maxCapacity
+        if data and tonumber(data.maxCapacity) then
+            maxValue = tonumber(data.maxCapacity)
         end
         file:close()
     end
@@ -49,24 +49,32 @@ end
 
 local updateInterval = 100
 
-local energyData = {
-    intervalCounter = 1,
-    readings = {},
-    hourData = {intervalCounter = 1, readings = {}, average = 0, startTime = 0, endTime = 0},
-    minuteData = {intervalCounter = 1, readings = {}, average = 0, startTime = 0, endTime = 0},
-    startTime = 0,
-    endTime = 0,
-    updateInterval = updateInterval,
-    energyPerTick = 0,
-    offset = 0,
-    highestInput = 1,
-    highestOutput= -1,
-    energyIn = getNewTable(updateInterval, 0),
-    energyOut = getNewTable(updateInterval, 0),
-    input = 0,
-    output = 0,
-    wirelessMode = false
-}
+--Rate and average tracking, one per power view ("All" or a source name), so switching views does not mix readings.
+local function newEnergyData()
+    return {
+        intervalCounter = 1,
+        readings = {},
+        hourData = {intervalCounter = 1, readings = {}, average = 0, startTime = 0, endTime = 0},
+        minuteData = {intervalCounter = 1, readings = {}, average = 0, startTime = 0, endTime = 0},
+        startTime = 0,
+        endTime = 0,
+        updateInterval = updateInterval,
+        energyPerTick = 0,
+        offset = 0,
+        highestInput = 1,
+        highestOutput= -1,
+        energyIn = getNewTable(updateInterval, 0),
+        energyOut = getNewTable(updateInterval, 0),
+        input = 0,
+        output = 0,
+        wirelessMode = false,
+        currentEU = 0,
+        maxEU = 1,
+        percentage = 0,
+        tick = 0
+    }
+end
+local energyStates = {}
 
 local energyUnit = "EU"
 
@@ -82,6 +90,7 @@ function powerDisplay.changeColor(glasses, backgroundColor, primaryColor, accent
                         end
                     end
                     if primaryColor ~= nil then
+                        hudObjects[i].primaryColor = primaryColor
                         hudObjects[i].dynamic.energyBar.setColor(screen.toRGB(primaryColor))
                         hudObjects[i].dynamic.currentEU.setColor(screen.toRGB(primaryColor))
                     end
@@ -95,101 +104,170 @@ function powerDisplay.changeColor(glasses, backgroundColor, primaryColor, accent
         end
     end
 end
---Scales: Small = 1, Normal = 2, Large = 3, Auto = 4x to 10x (Even)
---Glasses is a table of all glasses you want to dispaly the data on, with optional colour data.
---Glass table format {glassProxy, [{resolutionX, resolutionY}], [scale], [borderColor], [primaryColor], [accentColor], [width], [heigth]}
---Only the glass proxy is required, rest have default values.
-local currentEU = 0
-local maxEU = getMaxEU()
-local tick = 0
-function powerDisplay.widget(glasses, data)
-    if data ~= nil then
-    if data.state ~= states.MISSING then
+local wirelessMax = getMaxEU()
+local cycleSeconds = 10 --How long each view stays on screen when a pair of glasses is set to "Cycle"
 
+local function stateName(data)
+    return data and data.state and data.state.name
+end
+
+--Updates the rate tracking of one view with its latest reading.
+local function updateEnergy(e, data)
     --Wireless EU addition
-    if energyData.wirelessMode or data.wirelessEU > 10000000 then
-        energyData.wirelessMode = true
-        currentEU = data.wirelessEU
-        if currentEU > maxEU then
-            maxEU = maxEU * 10
-            updateMaxEU(maxEU)
+    local wirelessEU = tonumber(data.wirelessEU) or 0
+    if e.wirelessMode or wirelessEU > 10000000 then
+        if not e.wirelessMode then
+            e.maxEU = math.max(e.maxEU, wirelessMax)
+        end
+        e.wirelessMode = true
+        e.currentEU = wirelessEU
+        while e.currentEU > e.maxEU do
+            e.maxEU = e.maxEU * 10
+        end
+        if e.maxEU > wirelessMax then
+            wirelessMax = e.maxEU
+            updateMaxEU(wirelessMax)
         end
     else
-        currentEU = math.abs(math.floor(data.storedEU))
-        maxEU = math.abs(math.floor(data.EUCapacity))
+        e.currentEU = math.abs(math.floor(data.storedEU))
+        e.maxEU = math.abs(math.floor(data.EUCapacity))
     end
 
-    local percentage = math.min(currentEU/maxEU, 1.0)
-    if percentage >= 0.999 then
-        currentEU = maxEU
-        percentage = 1.0
+    if e.maxEU <= 0 then e.maxEU = 1 end
+    e.percentage = math.min(e.currentEU/e.maxEU, 1.0)
+    if e.percentage >= 0.999 then
+        e.currentEU = e.maxEU
+        e.percentage = 1.0
     end
 
-    tick = tick + 1
-    if tick > 72100 then tick = 0 end
+    e.tick = e.tick + 1
+    if e.tick > 72100 then e.tick = 0 end
     --Update I/O
-    if energyData.intervalCounter == 1 then
-        energyData.startTime = computer.uptime()
-        energyData.readings[1] = currentEU
+    if e.intervalCounter == 1 then
+        e.startTime = computer.uptime()
+        e.readings[1] = e.currentEU
     end
-    if energyData.intervalCounter < energyData.updateInterval then
-        energyData.intervalCounter = energyData.intervalCounter + 1
-        energyData.energyIn[energyData.intervalCounter] = data.EUIn
-        energyData.energyOut[energyData.intervalCounter] = data.EUOut
+    if e.intervalCounter < e.updateInterval then
+        e.intervalCounter = e.intervalCounter + 1
+        e.energyIn[e.intervalCounter] = data.EUIn
+        e.energyOut[e.intervalCounter] = data.EUOut
     end
-    if energyData.intervalCounter == energyData.updateInterval then
-        energyData.endTime = computer.uptime()
-        energyData.readings[2] = currentEU
+    if e.intervalCounter == e.updateInterval then
+        e.endTime = computer.uptime()
+        e.readings[2] = e.currentEU
 
-        energyData.input = getAverage(energyData.energyIn)
-        energyData.output = getAverage(energyData.energyOut)
+        e.input = getAverage(e.energyIn)
+        e.output = getAverage(e.energyOut)
 
-        local ticks = math.ceil((energyData.endTime - energyData.startTime) * 20)
-        energyData.energyPerTick = math.floor((energyData.readings[2] - energyData.readings[1])/ticks)
-        if energyData.energyPerTick >= 0 then
-            if energyData.energyPerTick > energyData.highestInput then
-                energyData.highestInput = energyData.energyPerTick
+        local ticks = math.ceil((e.endTime - e.startTime) * 20)
+        e.energyPerTick = math.floor((e.readings[2] - e.readings[1])/ticks)
+        if e.energyPerTick >= 0 then
+            if e.energyPerTick > e.highestInput then
+                e.highestInput = e.energyPerTick
             end
         else
-            if energyData.energyPerTick < energyData.highestOutput then
-                energyData.highestOutput = energyData.energyPerTick
+            if e.energyPerTick < e.highestOutput then
+                e.highestOutput = e.energyPerTick
             end
         end
-        energyData.intervalCounter = 1
+        e.intervalCounter = 1
     end
-    energyData.offset = energyData.offset + 2
-    if energyData.energyPerTick >= 0 then
-        energyData.offset = energyData.offset + 10*(energyData.energyPerTick / energyData.highestInput)
+    e.offset = e.offset + 2
+    if e.energyPerTick >= 0 then
+        e.offset = e.offset + 10*(e.energyPerTick / e.highestInput)
     else
-        energyData.offset = energyData.offset + 10*(energyData.energyPerTick / energyData.highestOutput)
+        e.offset = e.offset + 10*(e.energyPerTick / e.highestOutput)
     end
 
     --5 minute average
-    if energyData.minuteData.intervalCounter == 1 then
-        energyData.minuteData.startTime = computer.uptime()
-        energyData.minuteData.readings[1] = currentEU
-        energyData.minuteData.intervalCounter = energyData.minuteData.intervalCounter + 1
+    if e.minuteData.intervalCounter == 1 then
+        e.minuteData.startTime = computer.uptime()
+        e.minuteData.readings[1] = e.currentEU
+        e.minuteData.intervalCounter = e.minuteData.intervalCounter + 1
     end
-    if tick % 6000 == 0 then
-        energyData.minuteData.endTime = computer.uptime()
-        energyData.minuteData.readings[2] = currentEU
-        local ticks = math.ceil((energyData.minuteData.endTime - energyData.minuteData.startTime) * 20) + 1
-        energyData.minuteData.average = ((energyData.minuteData.readings[2] - energyData.minuteData.readings[1])/ticks)
+    if e.tick % 6000 == 0 then
+        e.minuteData.endTime = computer.uptime()
+        e.minuteData.readings[2] = e.currentEU
+        local ticks = math.ceil((e.minuteData.endTime - e.minuteData.startTime) * 20) + 1
+        e.minuteData.average = ((e.minuteData.readings[2] - e.minuteData.readings[1])/ticks)
         
-        energyData.minuteData.intervalCounter = 1
+        e.minuteData.intervalCounter = 1
     end
 
-    if energyData.hourData.intervalCounter == 1 then
-        energyData.hourData.startTime = computer.uptime()
-        energyData.hourData.readings[1] = currentEU
-        energyData.hourData.intervalCounter = energyData.hourData.intervalCounter + 1
+    if e.hourData.intervalCounter == 1 then
+        e.hourData.startTime = computer.uptime()
+        e.hourData.readings[1] = e.currentEU
+        e.hourData.intervalCounter = e.hourData.intervalCounter + 1
     end
-    if tick % 72000 == 0 then
-        energyData.hourData.endTime = computer.uptime()
-        energyData.hourData.readings[2] = currentEU
-        local ticks = math.ceil((energyData.hourData.endTime - energyData.hourData.startTime) * 20) + 1
-        energyData.hourData.average = ((energyData.hourData.readings[2] - energyData.hourData.readings[1])/ticks)
-        energyData.hourData.intervalCounter = 1
+    if e.tick % 72000 == 0 then
+        e.hourData.endTime = computer.uptime()
+        e.hourData.readings[2] = e.currentEU
+        local ticks = math.ceil((e.hourData.endTime - e.hourData.startTime) * 20) + 1
+        e.hourData.average = ((e.hourData.readings[2] - e.hourData.readings[1])/ticks)
+        e.hourData.intervalCounter = 1
+    end
+
+end
+
+--Views the glasses can show: "All" plus, on the main server, one per power source.
+--power = {own = this computer's reading or nil, sources = list from server.getPowerSources() or nil, total = server.getPowerTotal()}
+local function buildViews(power)
+    local views, order = {}, {}
+    if power.sources then
+        local total = power.total
+        local label = "全部（" .. total.sources .. " 台）"
+        if total.staleSources > 0 then
+            label = label .. " " .. total.staleSources .. " 台過時"
+        end
+        views.All = {data = total, label = label, stale = total.staleSources > 0}
+        table.insert(order, "All")
+        for _, source in ipairs(power.sources) do
+            local label = source.name
+            if source.stale then
+                label = label .. " 過時（" .. math.floor(source.secondsAgo) .. " 秒前）"
+            end
+            views[source.name] = {data = source.status, label = label, stale = source.stale}
+            table.insert(order, source.name)
+        end
+    elseif power.own then
+        views.All = {data = power.own, label = "", stale = false}
+        table.insert(order, "All")
+    end
+    return views, order
+end
+
+--Which view a pair of glasses shows: its setting, or the total when that source is not reporting.
+local function pickView(setting, views, order)
+    if setting == "Cycle" and #order > 0 then
+        local index = math.floor(computer.uptime() / cycleSeconds) % #order + 1
+        return order[index]
+    end
+    if setting and views[setting] then
+        return setting
+    end
+    return "All"
+end
+
+--Scales: Small = 1, Normal = 2, Large = 3, Auto = 4x to 10x (Even)
+--Glasses is a table of all glasses you want to dispaly the data on, with optional colour data.
+--Glass table format {glassProxy, [{resolutionX, resolutionY}], [scale], [borderColor], [primaryColor], [accentColor], [compactMode], [powerSource]}
+--powerSource: "All" (default), "Cycle" or a source name.
+--Only the glass proxy is required, rest have default values.
+function powerDisplay.widget(glasses, power)
+    if power == nil then return end
+    local views, order = buildViews(power)
+    for key, view in pairs(views) do
+        if view.data and stateName(view.data) ~= states.MISSING.name and view.data.storedEU then
+            energyStates[key] = energyStates[key] or newEnergyData()
+            updateEnergy(energyStates[key], view.data)
+            energyStates[key].ready = true
+        end
+    end
+    local sourceSettings = {}
+    for i = 1, #glasses do
+        if glasses[i][1] then
+            sourceSettings[glasses[i][1].address] = glasses[i][8]
+        end
     end
 
     if #hudObjects < #glasses then
@@ -213,7 +291,12 @@ function powerDisplay.widget(glasses, data)
         end 
     end
     for i = 1, #hudObjects do
-        if hudObjects[i] then
+        local viewKey = hudObjects[i] and pickView(sourceSettings[hudObjects[i].glasses.address], views, order)
+        local view = viewKey and views[viewKey]
+        local energyData = viewKey and energyStates[viewKey]
+        if hudObjects[i] and view and energyData and energyData.ready then
+            local data = view.data
+            local currentEU, maxEU, percentage = energyData.currentEU, energyData.maxEU, energyData.percentage
             if hudObjects[i].width == 0 then hudObjects[i].width = screen.size(hudObjects[i].resolution, hudObjects[i].scale)[1]/2 - 91 end
             local h = hudObjects[i].heigth
             local w = hudObjects[i].width
@@ -251,6 +334,8 @@ function powerDisplay.widget(glasses, data)
                 hudObjects[i].dynamic.input = ar.text(hudObjects[i].glasses, "", {x+w - 46, y+2*hDivisor+hProgress - 1}, primaryColor, 0.55)
                 hudObjects[i].dynamic.output = ar.text(hudObjects[i].glasses, "", {x+w - 40, y+2*hDivisor+hProgress + 5}, accentColor, 0.55)
                 hudObjects[i].dynamic.state = ar.text(hudObjects[i].glasses, "", {x+w-95, y+2*hDivisor+hProgress+2}, colors.red)
+                --Which power source is shown (main server only); red when stale.
+                hudObjects[i].dynamic.source = ar.text(hudObjects[i].glasses, "", {x+2, y-18}, primaryColor, 0.7)
                 hudObjects[i].dynamic.fillIndicator = ar.quad(hudObjects[i].glasses, {x+3, y+hDivisor}, {x+3+hProgress, y+hDivisor+hProgress}, {x+3+hProgress, y+hDivisor+hProgress}, {x+3, y+hDivisor}, colors.golden, 0.7)
                 if compact then
                     hudObjects[i].dynamic.state.setPosition(x+w/2-15, y+hDivisor+2)
@@ -258,6 +343,12 @@ function powerDisplay.widget(glasses, data)
                     hudObjects[i].dynamic.maxEU.setPosition(x+w-32, y-9)
                     hudObjects[i].dynamic.percentage.setPosition(x+w/2-10, y-9)
                 end
+            end
+            hudObjects[i].dynamic.source.setText(view.label)
+            if view.stale then
+                hudObjects[i].dynamic.source.setColor(screen.toRGB(colors.red))
+            else
+                hudObjects[i].dynamic.source.setColor(screen.toRGB(hudObjects[i].primaryColor))
             end
             hudObjects[i].dynamic.energyBar.setVertex(3, x+3+hProgress+energyBarLength*percentage, y+hDivisor+hProgress)
             hudObjects[i].dynamic.energyBar.setVertex(4, x+3+energyBarLength*percentage, y+hDivisor)
@@ -347,10 +438,10 @@ function powerDisplay.widget(glasses, data)
                 end
             end
 
-            if data.state == states.OFF then
+            if stateName(data) == states.OFF.name then
                 hudObjects[i].dynamic.state.setText("已停機")
             else
-                if data.problems > 0 then
+                if (tonumber(data.problems) or 0) > 0 then
                     hudObjects[i].dynamic.state.setText("需要維護")
                 else
                     hudObjects[i].dynamic.state.setText("")
@@ -392,8 +483,6 @@ function powerDisplay.widget(glasses, data)
             --Charging indicator
             moveForward(hudObjects[i].dynamic.fillIndicator)
         end
-        end
-    end
     end
 end
 

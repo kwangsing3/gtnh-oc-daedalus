@@ -30,7 +30,7 @@ local function load()
         local glasses = component.proxy(address)
         if glasses then
             ar.clear(glasses)
-            if data.energyDisplay then table.insert(powerDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor, data.compactMode}) end
+            if data.energyDisplay then table.insert(powerDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor, data.compactMode, data.powerSource}) end
             if data.fluidDisplay then table.insert(fluidDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
             if data.toolbar then table.insert(toolbarUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
             if data.notifications then table.insert(notificationsUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
@@ -64,7 +64,7 @@ local function save()
 
     for address, data in pairs(glassData) do
         if data.energyDisplay then
-            table.insert(powerDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor, data.compactMode})
+            table.insert(powerDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor, data.compactMode, data.powerSource})
             powerDisplay.changeColor(address, data.backgroundColor, data.primaryColor, data.accentColor)
             powerDisplay.remove(address)
         end
@@ -93,6 +93,9 @@ local hud = {}
 
 local selectedGlasses = "None"
 local refresh = nil
+--Power source names last received from the main server, for the "電力來源" choice.
+local knownPowerSources = {}
+local powerSourceLabels = {All = "全部加總", Cycle = "輪流顯示"}
 
 local currentConfigWindow = {}
 local function changeGlasses(glassAddress, data)
@@ -140,6 +143,27 @@ function hud.configure(x, y, gui, graphics, renderer, page)
             {name = "  流體顯示",  attribute = "fluidDisplay",     type = "boolean",   defaultValue = true},
         }
         gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, glassData, selectedGlasses)
+
+        --Which power reading the power display shows: the total, one source, or each in turn (main server only).
+        local sourceRow = y + 3 + #attributeChangeList + 1
+        graphics.text(3, 2 * sourceRow - 1, "  電力來源")
+        local function changePowerSource(value)
+            glassData[selectedGlasses].powerSource = value
+            renderer.removeObject(currentConfigWindow)
+            refresh(x, y, gui, graphics, renderer, page)
+        end
+        local choices = {
+            {displayName = powerSourceLabels.All, value = changePowerSource, args = {"All"}},
+            {displayName = powerSourceLabels.Cycle, value = changePowerSource, args = {"Cycle"}}
+        }
+        for _, name in ipairs(knownPowerSources) do
+            table.insert(choices, {displayName = name, value = changePowerSource, args = {name}})
+        end
+        local current = glassData[selectedGlasses].powerSource or "All"
+        table.insert(
+            currentConfigWindow,
+            gui.smallButton(x + 15, sourceRow, powerSourceLabels[current] or current, gui.selectionBox, {x + 21, sourceRow, choices})
+        )
     end
 
     renderer.update()
@@ -223,7 +247,16 @@ end
 local loop = 20
 function hud.update(serverInfo)
     if serverInfo then
-        powerDisplay.widget(powerDisplayUsers, serverInfo.power)
+        if serverInfo.powerSources then
+            knownPowerSources = {}
+            for _, source in ipairs(serverInfo.powerSources) do
+                table.insert(knownPowerSources, source.name)
+            end
+        end
+        powerDisplay.widget(
+            powerDisplayUsers,
+            {own = serverInfo.power, sources = serverInfo.powerSources, total = serverInfo.powerTotal}
+        )
         toolbar.widget(toolbarUsers)
         notifications.widget(notificationsUsers)
         if loop == 20 then

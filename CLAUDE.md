@@ -49,6 +49,14 @@
   - 來源名稱是各主機在主選單「設定」填的「主機名稱」（`settings/enabledModules` 的 `hostname`，由 `lib/utils/hostname.lua` 取用）；沒填時用 `computer.address()` 前 8 碼。
   - 回報訊息的最後一個參數帶來源名稱（`local_multiblock_statuses`、`local_power_status`、`source_heartbeat`）；舊版沒帶名稱時，Main 改用對方網卡位址前 8 碼。
   - 非主伺服器每 30 秒送 `source_heartbeat`，Main 超過 90 秒沒收到就標成過時（`configuration/constants.lua`）。Main 的紀錄用 `computer.uptime()`，不存檔；`server.getSources()` 給總覽與日後的平板使用。
+- 電力依來源分開存（`server/usecases/get-power-sources.lua`）：
+  - Main 的 `namespace.powerSources[名稱] = {status, address, lastSeen, isLocal}`；Main 自己接了電力緩衝也算一個來源（名稱是它的主機名稱，改名時移除舊名稱）。不存檔。
+  - 非主伺服器每 `powerReportInterval`（1 秒）送一次 `local_power_status`，不再接收別台的電力；Main 自己不廣播電力。
+  - `server.update()` 回傳的狀態：`powerSources`（依名稱排序的清單，含 `stale`、`secondsAgo`）、`powerTotal`（未過時來源加總，`wirelessEU` 取最大值，另有 `sources`／`staleSources` 台數）、`power`（本機讀值，Main 沒接時為加總，給電力控制等只吃單一值的模組）。非主伺服器只有 `power`。
+  - 對外介面 `server.getPowerSources()`、`server.getPowerTotal([清單])`，給日後平板或網頁使用。
+  - 存檔的 `settings/machineData` 只寫 `multiblocks` 與 `power`。
+  - 遠端送來的狀態經過序列化，`state` 不是 `states` 裡的同一個 table，比對一律用 `state.name`。
+- HUD 電力顯示每副眼鏡設定 `powerSource`（`All`、`Cycle` 或來源名稱，存在 `settings/hudConfig`），速率與平均值依來源各自計算。
 
 ## 自動補貨
 

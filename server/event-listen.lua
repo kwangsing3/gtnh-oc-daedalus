@@ -133,9 +133,16 @@ local function listen(server)
         event.listen("modem_message", sendStatuses)
     end
 
-    local function updatePowerStatus(_, _, _, port, _, messageName, arg)
-        if port == portNumber and messageName == "local_power_status" then
-            server.statuses.power = serialization.unserialize(arg)
+    -- Power reports are kept per source on the main server; other computers only use their own reading.
+    local function updatePowerStatus(_, _, sender, port, _, messageName, arg, name)
+        if port == portNumber and messageName == "local_power_status" and server.serverData.isMain then
+            local status = serialization.unserialize(arg)
+            if type(status) == "table" then
+                if type(name) ~= "string" or name == "" then
+                    name = hostname.fromAddress(sender)
+                end
+                server.powerSources[name] = {status = status, address = sender, lastSeen = computer.uptime()}
+            end
         end
     end
     event.listen("modem_message", updatePowerStatus)

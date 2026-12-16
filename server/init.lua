@@ -24,6 +24,9 @@ local namespace = {
     --Main server only: reporting computers by source name -> {address = modem address, lastSeen = computer.uptime()}.
     --Not saved: uptime restarts at every boot.
     sources = {},
+    --Main server only: power readings by source name (this computer included), see server.usecases.get-power-sources.
+    --Not saved, like sources.
+    powerSources = {},
     powerHistory = {}
 }
 for _, scale in ipairs(timeScales) do
@@ -42,7 +45,8 @@ function namespace.save()
     end
     file = io.open("/home/NIDAS/settings/machineData", "w")
     if file then
-        file:write(serialization.serialize(namespace.statuses))
+        --powerSources/powerTotal are rebuilt every update from live reports, so they are not saved.
+        file:write(serialization.serialize({multiblocks = namespace.statuses.multiblocks, power = namespace.statuses.power}))
         file:close()
     end
     file = io.open("/home/NIDAS/settings/known-machines", "w")
@@ -112,11 +116,20 @@ function namespace.getSources()
 end
 server.getSources = namespace.getSources
 
+--Power per source on the main server, for the HUD power display, tablets and the web later.
+--server.getPowerSources(): list sorted by name {name, address, isLocal, secondsAgo, stale, status}
+--server.getPowerTotal([list]): sum of the sources that are not stale (see get-power-sources.lua)
+local getPowerSources, getPowerTotal = require("server.usecases.get-power-sources")(namespace)
+server.getPowerSources = getPowerSources
+server.getPowerTotal = getPowerTotal
+
 local savePowerHistory = require("server.usecases.save-power-history")(namespace)
 
 local savingInterval = 500
 local savingCounter = savingInterval
 local lastHeartbeat = -math.huge
+local lastPowerReport = -math.huge
+local localPowerName = nil
 function server.update()
     local shouldBroadcastStatuses = false
     local statusesToBroadcast = {}
@@ -145,17 +158,41 @@ function server.update()
         end
     end
 
-    if namespace.serverData.powerAddress then
-        local powerStatus = getPowerStatus(namespace.serverData.powerAddress, "Lapotronic Supercapacitor")
-        if namespace.statuses.power ~= powerStatus then
-            modem.broadcast(portNumber, "local_power_status", serialization.serialize(powerStatus), hostname.get())
+    --This computer's own power reading. "None" is what the settings page stores when no buffer is chosen.
+    local powerAddress = namespace.serverData.powerAddress
+    local localPower = nil
+    if powerAddress and powerAddress ~= "None" then
+        localPower = getPowerStatus(powerAddress, "Lapotronic Supercapacitor")
+        if not namespace.serverData.isMain and computer.uptime() - lastPowerReport >= constants.powerReportInterval then
+            modem.broadcast(portNumber, "local_power_status", serialization.serialize(localPower), hostname.get())
+            lastPowerReport = computer.uptime()
         end
-        if powerStatus.storedEU then
-            savePowerHistory(powerStatus.storedEU / powerStatus.EUCapacity)
+        if localPower.storedEU then
+            savePowerHistory(localPower.storedEU / localPower.EUCapacity)
         end
-        namespace.statuses.power = powerStatus
+    end
+
+    if namespace.serverData.isMain then
+        --The main server's own reading is one more source, under its own host name.
+        local name = hostname.get()
+        if localPowerName and localPowerName ~= name then
+            namespace.powerSources[localPowerName] = nil
+        end
+        if localPower then
+            namespace.powerSources[name] = {status = localPower, lastSeen = computer.uptime(), isLocal = true}
+            localPowerName = name
+        elseif localPowerName then
+            namespace.powerSources[localPowerName] = nil
+            localPowerName = nil
+        end
+        namespace.statuses.powerSources = getPowerSources()
+        namespace.statuses.powerTotal = getPowerTotal(namespace.statuses.powerSources)
+        --Modules that read one value (power control, HUD on older settings): own reading, else the total.
+        namespace.statuses.power = localPower or namespace.statuses.powerTotal
     else
-        namespace.statuses.power = nil
+        namespace.statuses.powerSources = nil
+        namespace.statuses.powerTotal = nil
+        namespace.statuses.power = localPower
     end
     --Statuses are only sent when they change, so also tell the main server regularly that this computer is alive.
     if not namespace.serverData.isMain and computer.uptime() - lastHeartbeat >= constants.sourceHeartbeatInterval then
