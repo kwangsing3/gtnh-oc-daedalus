@@ -76,5 +76,6 @@
 
 - `event.timer(秒, 函式, 次數)` 回傳 id，`event.cancel(id)` 停止；計時器只在 `event.pull`／`os.sleep` 時觸發。
 - `event.listen` 的回呼出錯時 OpenOS 呼叫 `event.onError`（`lib/graphics/renderer.lua` 有覆寫），主迴圈不會停。
+- `filesystem.get(路徑)` 回傳該路徑所在硬碟的元件 proxy（和掛載點）；proxy 的 `spaceTotal()`、`spaceUsed()` 是位元組數（OC 的 filesystem 元件方法；`setup.lua` 用來判斷下載中文名稱前的剩餘空間）。（原始碼／文件，未 dump）
 - `computer.uptime()`、`computer.freeMemory()`、`computer.totalMemory()`、`computer.shutdown(重開)`。
 - `computer.getDeviceInfo()`：[位址] = {class, description, product, ...}。主機狀態用 `class == "processor"` 的 `product`（照 OC 原始碼是 "FlexiArch 2 Processor" 這類）算 CPU／APU 階數與元件上限（8／12／16）。（原始碼／文件，未 dump）

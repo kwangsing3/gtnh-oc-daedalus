@@ -106,6 +106,10 @@ makeDirectory
 mount
 rename
 resolve
+get
+# filesystem 元件（filesystem.get(路徑) 回傳的 proxy）
+spaceTotal
+spaceUsed
 # shell
 execute
 setAlias
