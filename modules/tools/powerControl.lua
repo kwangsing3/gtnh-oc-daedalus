@@ -139,10 +139,114 @@ function powerControl.configure(x, y, gui, graphics, renderer, page)
 end
 refresh = powerControl.configure
 
+-- 電力監控畫面（定案草稿的面板，lib/graphics/powerPanel.lua）：資料來自區網連線的 server.feed({"power"})，
+-- Main 是所有主機的加總與各主機，其他主機用 Main 送來的（沒收到時是本機讀值）。
+-- 「開啟畫面」用 windowButton（底部有「返回」）；「開始監控」用 monitorView（點畫面才出現返回）。
+-- 每 2 秒檢查一次，資料沒變不重畫；錯誤只畫在畫面上。
+local graphics = require("lib.graphics.graphics")
+local renderer = require("lib.graphics.renderer")
+local gui = require("lib.graphics.gui")
+local computer = require("computer")
+local event = require("event")
+local powerPanel = require("lib.graphics.powerPanel")
+local monitorOpen, monitorExit, lastMonitorDraw, monitorSignature = false, nil, -math.huge, nil
+local exitButton, exitTimer = nil, nil
+
+local function feedPower()
+    local okRuntime, runtime = pcall(require, "core.runtime")
+    local record = okRuntime and runtime.get("server")
+    local server = record and type(record.func) == "table" and record.func or nil
+    if server == nil or server.feed == nil then return nil, "要先啟用區網連線（電量由它讀）" end
+    local data = server.feed({"power"})
+    return data and data.power or {}
+end
+
+local function drawMonitor(force)
+    local context = graphics.context()
+    local gpu, width, height = context.gpu, context.width, context.height
+    local okFeed, power, reason = pcall(feedPower)
+    local okSig, signature = pcall(serialization.serialize, {okFeed, power, reason})
+    signature = width .. "x" .. height .. (okSig and signature or tostring(computer.uptime()))
+    if not force and signature == monitorSignature then return end
+    monitorSignature = signature
+    local ok, message = true, nil
+    if okFeed and power ~= nil then
+        ok, message = pcall(powerPanel.draw, gpu, width, height - 1, power)
+    else
+        message = okFeed and reason or power
+        ok = false
+    end
+    if not ok then
+        pcall(gpu.setActiveBuffer, 0)
+        gpu.setBackground(0x000000)
+        gpu.fill(1, 1, width, height - 1, " ")
+        gpu.setForeground(0xFF3333)
+        gpu.set(2, 2, gui.truncate("電力監控：" .. tostring(message), width - 3))
+        monitorSignature = nil
+    end
+    gpu.setForeground(0xFFFFFF)
+end
+
+local function closeMonitor()
+    if exitTimer then event.cancel(exitTimer) end
+    exitTimer, exitButton = nil, nil
+    monitorOpen, monitorSignature = false, nil
+    renderer.switchWindow("main")
+    renderer.clearWindow("powerMonitor")
+    local callback = monitorExit
+    monitorExit = nil
+    if callback then callback() else renderer.update() end
+end
+
+local function hideExitButton()
+    exitTimer = nil
+    if monitorOpen ~= "monitor" or exitButton == nil then return end
+    renderer.removeObject(exitButton)
+    exitButton = nil
+    local context = graphics.context()
+    context.gpu.setActiveBuffer(0)
+    context.gpu.fill(1, context.height, context.width, 1, " ")
+    renderer.update()
+end
+
+local function showExitButton()
+    if monitorOpen ~= "monitor" then return end
+    if exitButton == nil then
+        exitButton = gui.smallButton(1, graphics.context().height, "< < < 返回選單", closeMonitor, {}, nil, gui.primaryColor())
+        renderer.update()
+    end
+    if exitTimer ~= nil then event.cancel(exitTimer) end
+    exitTimer = event.timer(5, hideExitButton, 1)
+end
+
+local function openMonitor(mode, callback)
+    monitorOpen, monitorExit, monitorSignature = mode, callback, nil
+    renderer.switchWindow("powerMonitor")
+    local context = graphics.context()
+    if mode == "monitor" then
+        local clickArea = renderer.createObject(1, 1, 1, 1)
+        renderer.setClickable(clickArea, showExitButton, nil, {1, 1}, {context.width + 1, context.height + 1}, true)
+    else
+        gui.smallButton(1, context.height, "< < < 返回", closeMonitor, {}, nil, gui.primaryColor())
+    end
+    renderer.update()
+    pcall(drawMonitor, true)
+    lastMonitorDraw = computer.uptime()
+end
+
+function powerControl.windowButton()
+    return {name = "電力監控", func = function() openMonitor("window", nil) end}
+end
+function powerControl.monitorView(onExit) openMonitor("monitor", onExit) end
+
 load()
 local checkingInterval = 1500
 local counter = checkingInterval
 function powerControl.update(data)
+    if monitorOpen and computer.uptime() - lastMonitorDraw >= 2 then
+        lastMonitorDraw = computer.uptime()
+        pcall(drawMonitor, false)
+    end
     if counter == checkingInterval then
         if data.power ~= nil and redstone ~= nil then
             --遠端送來的狀態經過序列化，不是 states 裡的同一個 table：比對名稱

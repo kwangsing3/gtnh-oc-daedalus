@@ -76,8 +76,26 @@ return function(namespace, deps)
         return list
     end
 
+    --電力監控面板（lib/graphics/powerPanel.lua）：加總、各來源（加上到 Main 的跳數 depth）、總儲電歷史。
+    --非 Main 只有本機讀值，當成一個來源。
     function builders.power()
-        return {total = namespace.statuses.powerTotal or namespace.statuses.power, sources = namespace.statuses.powerSources}
+        local sources = namespace.statuses.powerSources
+        if sources == nil and type(namespace.statuses.power) == "table" and namespace.statuses.power.storedEU then
+            sources = {{name = hostname.get(), isLocal = true, secondsAgo = 0, stale = false, status = namespace.statuses.power}}
+        end
+        local list = {}
+        local hosts = reportsByHost()
+        for _, source in ipairs(sources or {}) do
+            local entry = {}
+            for k, v in pairs(source) do entry[k] = v end
+            local server = hosts[tostring(source.name)] and hosts[tostring(source.name)].server
+            local host = type(server) == "table" and server._host or nil
+            entry.depth = type(host) == "table" and tonumber(host.depth) or nil
+            entry.secondsAgo = math.floor((tonumber(source.secondsAgo) or 0) / 5) * 5 --每 5 秒一格，畫面才不會每次都重畫
+            table.insert(list, entry)
+        end
+        return {total = namespace.statuses.powerTotal or namespace.statuses.power, sources = list,
+            history = namespace.powerTotalHistory}
     end
 
     function builders.index()

@@ -100,34 +100,9 @@ function drawers.machines(gpu, width, height, data)
     columns(gpu, width, height, 3, items, 40)
 end
 
+--電力：定案的電力監控面板（lib/graphics/powerPanel.lua），和電力控制的「電力監控」畫面同一個。
 function drawers.power(gpu, width, height, data)
-    local power = data.power or {}
-    local total = power.total or {}
-    local stored, capacity = tonumber(total.storedEU), tonumber(total.EUCapacity)
-    title(gpu, width, "電力")
-    if stored and capacity and capacity > 0 then
-        local ratio = stored / capacity
-        put(gpu, 2, 3, string.format("儲存 %s / %s EU（%.1f%%）", number(stored), number(capacity), ratio * 100))
-        bar(gpu, 2, 4, math.min(60, width - 3), ratio, ratio < 0.2 and red or (ratio < 0.5 and yellow or green))
-    else
-        put(gpu, 2, 3, "沒有電力緩衝的資料", gray)
-    end
-    put(gpu, 2, 6, "輸入 " .. number(total.EUIn) .. " EU/t", green)
-    put(gpu, 24, 6, "輸出 " .. number(total.EUOut) .. " EU/t", red)
-    if tonumber(total.wirelessEU) and tonumber(total.wirelessEU) > 0 then
-        put(gpu, 46, 6, "無線 " .. number(total.wirelessEU) .. " EU", gui.accentColor())
-    end
-    local items = {}
-    for _, source in ipairs(power.sources or {}) do
-        local status = source.status or {}
-        local s, c = tonumber(status.storedEU), tonumber(status.EUCapacity)
-        local percent = (s and c and c > 0) and string.format("%5.1f%%", s / c * 100) or "  -  "
-        table.insert(items, {percent .. "  " .. tostring(source.name) .. (source.stale and "（過時）" or ""), source.stale and yellow or white})
-    end
-    if #items > 0 then
-        put(gpu, 2, 8, "各來源", gui.primaryColor())
-        columns(gpu, width, height, 9, items, 36)
-    end
+    require("lib.graphics.powerPanel").draw(gpu, width, height, data.power)
 end
 
 local resultLabels = {done = {"補完", green}, failed = {"缺料", red}, canceled = {"取消", yellow},

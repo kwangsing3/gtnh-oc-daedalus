@@ -83,6 +83,7 @@
   - 問題數：含 `Problems`／`问题` 的行；耗電：`Currently uses`／`大概功率`（只在 > 0 時出現）；效率：編碼字串 `GT5U.multiblock.scanner.efficiency\\數字`（只在 > 0 時出現）；LSC 維修：`maintenance_status.bad`／`.ok`；電池箱儲存／上限在第 2 行、用 `\\` 分隔。找不到一律當 0。
   - LSC 的儲存、容量、損耗、輸入、輸出、無線仍用行號（[2]、[5]、[7]、[8]、[9]、[23]），目前對得上；之後可改成關鍵字。
 - 電力緩衝（藍波頓／電池箱）的設定只有一份：`serverData.powerAddress`。區網連線設定頁和電力控制設定頁都能選，電力控制透過 `server.getPowerAddress`／`setPowerAddress`（立刻存檔）／`powerCandidates`（適配器上的 `gt_machine`、`gt_batterybuffer`）／`powerReading` 改同一個值；沒啟用區網連線時，電力控制只顯示提示。
+- 電力監控面板（`lib/graphics/powerPanel.lua`，照定案草稿 artifact「Daedalus 電力監控模擬」）：外框「電力」，總儲電＋長條、輸入／輸出／淨流量＋充滿或耗盡預估、無線 EU、各主機（燈號：運作綠、維修紅、停用黃、離線灰；類型 LSC／電池箱；本機、經 N 層中繼）、總儲電近 2 小時歷史圖（高／低）。版面依大小：寬 ≥ 140 左總計右各主機、≥ 120 表格、≥ 90 兩欄卡片、更窄時每台 3 列或 1 列。只用 feed 的 `power`（`{total, sources（含 depth）, history}`），歷史是 `server/power.lua` 每 30 秒取一點、留 240 點（Main 用加總，其他主機用本機讀值），不存檔。電力控制模組的「電力監控」畫面（`windowButton`／`monitorView`）與多螢幕的「電力」面板都用它。
 - HUD 電力顯示每副眼鏡設定 `powerSource`（`All`、`Cycle` 或來源名稱，存在 `settings/hudConfig`），速率與平均值依來源各自計算。
 
 ## 主選單（`configuration/menu.lua`）

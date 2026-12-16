@@ -24,6 +24,9 @@ return function(namespace, uplink, net)
     --After (re)connecting, send the reading at the next update.
     net.onConnect(function() lastPowerReport = -math.huge end)
 
+    namespace.powerTotalHistory = namespace.powerTotalHistory or {}
+    local lastHistorySample = -math.huge
+
     function power.update(isMain)
         --This computer's own power reading. "None" is what the settings page stores when no buffer is chosen.
         local powerAddress = namespace.serverData.powerAddress
@@ -66,6 +69,18 @@ return function(namespace, uplink, net)
             namespace.statuses.powerSources = nil
             namespace.statuses.powerTotal = nil
             namespace.statuses.power = localPower
+        end
+        --電力監控面板的歷史圖：總儲電比例（Main 是加總，其他主機是本機讀值），每 30 秒一點、留 240 點（2 小時），不存檔。
+        local now = computer.uptime()
+        if now - lastHistorySample >= 30 then
+            local reading = isMain and namespace.statuses.powerTotal or localPower
+            local stored, capacity = tonumber(reading and reading.storedEU), tonumber(reading and reading.EUCapacity)
+            if stored and capacity and capacity > 0 then
+                lastHistorySample = now
+                local list = namespace.powerTotalHistory
+                table.insert(list, math.floor(stored / capacity * 1000 + 0.5) / 1000)
+                while #list > 240 do table.remove(list, 1) end
+            end
         end
     end
 
