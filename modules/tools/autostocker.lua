@@ -230,6 +230,19 @@ local function searchBox()
     gui.multiAttributeList(x, context.height-4, searchFrame, currentConfigWindow, {{name = "搜尋：", attribute = "keyword", type = "string", defaultValue = ""}}, searchKey, nil, 35)
 end
 
+-- 樣板對應的物品：OC 1.12.24-GTNH 起 Craftable 的方法改名為 getStack()，舊版是 getItemStack()，
+-- 兩個都試；都失敗時回傳 nil。
+local function craftableStack(craftable)
+    for _, method in ipairs({"getStack", "getItemStack"}) do
+        local fn = craftable[method]
+        if fn ~= nil then
+            local ok, stack = pcall(fn)
+            if ok and type(stack) == "table" then return stack end
+        end
+    end
+    return nil
+end
+
 -- craftablesList：補貨編輯畫面要列的樣板，"名稱|damage" -> true
 -- initialized：編輯畫面的樣板清單是否已讀好（自動補貨本身不需要它）
 initialized = false
@@ -277,7 +290,7 @@ local function readCraftablesFast()
 end
 
 -- 讀 ME 裡全部樣板，只給編輯畫面列清單用，在背景分批進行，不卡主程式：
--- 每次 update 做一步。先試上面的快速讀法；不行就改用 getCraftables() 後逐個 getItemStack
+-- 每次 update 做一步。先試上面的快速讀法；不行就改用 getCraftables() 後逐個 getStack
 -- （每個至少 1 tick），每次 update 只處理 slowBatch 個。
 -- 讀完才更新清單並存到 patternCachePath；使用者還在畫面上就直接刷新。
 -- 不等所有 CPU 空閒（舊版會一直等到全部 CPU 閒下來才顯示）。
@@ -359,8 +372,8 @@ local function stepPatternLoad()
         local craftable = state.craftables[i]
         if craftable == nil then break end
         state.index = i
-        local okStack, itemStack = pcall(craftable.getItemStack)
-        if okStack and type(itemStack) == "table" and itemStack.label ~= nil then
+        local itemStack = craftableStack(craftable)
+        if itemStack ~= nil and itemStack.label ~= nil then
             state.found[itemStack.label.."|"..tostring(itemStack.damage or 0)] = true
         end
     end
@@ -386,10 +399,13 @@ local function resolvePattern(key)
     if label == nil then return nil end
     local ok, list = pcall(me.getCraftables, {label = label, damage = tonumber(damage)})
     if ok and type(list) == "table" and list[1] ~= nil then
-        local okStack, itemStack = pcall(list[1].getItemStack)
-        entry = {request = list[1].request, name = okStack and type(itemStack) == "table" and itemStack.name or nil}
-        resolved[key] = entry
-        return entry
+        local itemStack = craftableStack(list[1])
+        -- 讀不到內部名稱就查不了庫存，不記成已找到，5 分鐘後再試
+        if itemStack ~= nil and itemStack.name ~= nil then
+            entry = {request = list[1].request, name = itemStack.name}
+            resolved[key] = entry
+            return entry
+        end
     end
     resolved[key] = {missingUntil = computer.uptime() + 300}
     return nil
@@ -576,7 +592,8 @@ local function requestCraft(pattern, amount)
             else
                 ok, tracker = pcall(entry.request, amount)
             end
-            if not ok then resolved[pattern] = nil end -- 樣板可能被拿掉，下次重新查
+            -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
+            if not ok or tracker == nil then resolved[pattern] = nil end
             local okStatus, canceled = false, true
             if ok and tracker ~= nil then
                 okStatus, canceled = pcall(tracker.isCanceled)
