@@ -170,6 +170,9 @@ end
 local function activate(entry, skipRendering)
     if entry.planned or findProcess(entry.module) ~= nil then return end
     local ok, functions = pcall(require, entry.module)
+    if ok and (type(functions) ~= "table" or type(functions.update) ~= "function") then
+        ok, functions = false, "模組沒有 update 函式（require 回傳 " .. type(functions) .. "）"
+    end
     if not ok then
         activationErrors[entry.module] = tostring(functions)
     else
@@ -278,7 +281,6 @@ local function drawStatusBar(force)
     if statusPage == nil then return false end
     local uplink, uplinkColor = uplinkText()
     local segments = {
-        {"DAEDALUS", gui.primaryColor()},
         {hostname.get(), 0xFFFFFF},
         {installedTag(), gui.accentColor()},
         {uplink, uplinkColor},
@@ -325,7 +327,7 @@ local function solidButton(x, y, label, onClick)
 end
 
 --------------------------------------------------------------------------------------------------
---Logo (bottom of the module list) and the breathing wing
+--Logo (bottom-right corner) and the breathing wing
 --------------------------------------------------------------------------------------------------
 
 --The wing's 3 cells are redrawn every breathSeconds by an event.timer, foreground color only; nothing
@@ -334,7 +336,10 @@ end
 --front only) starts it again. As a fallback the timer stops itself when the menu is not in front or the
 --main loop has not run for 3 seconds (program stopped by an error).
 local breathSeconds = 0.25
-local logoPage = nil          --logo object, nil when it does not fit under the list
+--Corner logo layout (see buildCornerLogo): text lines on the left, then the maze.
+local cornerTextWidth = 22 --width of the credit line
+local cornerWidth = cornerTextWidth + 2 + logo.mazeWidth
+local logoPage = nil          --corner logo object, nil when it does not fit
 local logoX, logoY = nil, nil --screen cell of the maze's top-left cell
 local breathTimer = nil
 local breathFrame = 0
@@ -368,7 +373,7 @@ local function breathe()
     local previous = gpu.getActiveBuffer()
     --The logo's own buffer too, so a full redraw shows the current shade
     gpu.setActiveBuffer(logoPage)
-    logo.drawWing(gpu, 1, 1, color)
+    logo.drawWing(gpu, cornerTextWidth + 3, 1, color)
     gpu.setActiveBuffer(0)
     logo.drawWing(gpu, logoX, logoY, color)
     gpu.setActiveBuffer(previous)
@@ -494,26 +499,38 @@ local function buildList(context)
             y = y + 1
         end
     end
-    --Logo under the list when there is room: the maze (7 rows) with DAEDALUS and the installed tag to
-    --its right, and the credit line under it, ending on the last row inside the frame.
-    logoPage = nil
-    local logoTop = lastRow - logo.mazeHeight
-    if logoTop >= y then
-        local width = listWidth - 2
-        logoX, logoY = 2, logoTop
-        logoPage = renderer.createObject(logoX, logoY, width, logo.mazeHeight + 1)
-        local gpu = context.gpu
-        gpu.setActiveBuffer(logoPage)
-        logo.drawMaze(gpu, 1, 1)
-        logo.drawWing(gpu, 1, 1)
-        gpu.setForeground(logo.colors.brass)
-        gpu.set(logo.mazeWidth + 3, 3, "DAEDALUS")
-        gpu.setForeground(gui.accentColor())
-        gpu.set(logo.mazeWidth + 3, 5, gui.truncate(installedTag(), width - logo.mazeWidth - 2))
-        gpu.setForeground(logo.colors.credit)
-        gpu.set(width - gui.textWidth(logo.credit) + 1, logo.mazeHeight + 1, logo.credit)
-    end
     context.gpu.setActiveBuffer(0)
+end
+
+--Logo and project title in the bottom-right corner, small: the two text lines (DAEDALUS, credit),
+--left-aligned, then the maze (13 x 6) on the right, on the 6 rows above the bottom bar; the right panel
+--is 6 rows shorter for it. Too small a screen (e.g. 80x20) gets only the word DAEDALUS there.
+
+local function cornerLogoFits(context)
+    return context.width >= listWidth + 1 + cornerWidth + 40 and context.height >= 30
+end
+
+local function buildCornerLogo(context)
+    logoPage = nil
+    local gpu = context.gpu
+    if cornerLogoFits(context) then
+        local x, y = context.width - cornerWidth + 1, context.height - 1 - logo.mazeHeight
+        logoPage = renderer.createObject(x, y, cornerWidth, logo.mazeHeight)
+        logoX, logoY = x + cornerTextWidth + 2, y
+        gpu.setActiveBuffer(logoPage)
+        logo.drawMaze(gpu, cornerTextWidth + 3, 1)
+        gpu.setForeground(logo.colors.brass)
+        gpu.set(1, 3, "DAEDALUS")
+        gpu.setForeground(logo.colors.credit)
+        gpu.set(1, 4, logo.credit)
+    else
+        local word = "DAEDALUS"
+        local page = renderer.createObject(context.width - #word, context.height - 1, #word, 1)
+        gpu.setActiveBuffer(page)
+        gpu.setForeground(logo.colors.brass)
+        gpu.set(1, 1, word)
+    end
+    gpu.setActiveBuffer(0)
 end
 
 --------------------------------------------------------------------------------------------------
@@ -522,7 +539,9 @@ end
 
 local function panelBox(context)
     local x = listWidth + 2
-    return x, 3, context.width - x + 1, context.height - 4
+    local height = context.height - 4
+    if cornerLogoFits(context) then height = height - logo.mazeHeight end
+    return x, 3, context.width - x + 1, height
 end
 
 local function clearDetail()
@@ -688,12 +707,22 @@ selectModule = function(entry, tab)
     end
     --Module screen (e.g. the autostocker editor), when the module is enabled and has one
     local process = not entry.settings and findProcess(entry.module)
+    local okWindow, window = false, nil
     if process and type(process.func) == "table" and process.func.windowButton then
-        local window = process.func.windowButton()
+        okWindow, window = pcall(process.func.windowButton)
+    end
+    if okWindow and type(window) == "table" and type(window.func) == "function" then
         local label = "開啟畫面"
+        --A module screen that fails to open marks the module as 錯誤 and returns to the menu.
         local function openWindow()
             stopBreathing()
-            window.func()
+            local ok, message = pcall(window.func)
+            if not ok then
+                process.error = "開啟畫面失敗：" .. tostring(message)
+                process.errorAt = computer.uptime()
+                if renderer.activeWindow() ~= "main" then renderer.switchWindow("main") end
+                selectModule(entry, "info")
+            end
         end
         table.insert(detail.pages, gui.smallButton(x + width - gui.textWidth(label) - 4, y + 1, label, openWindow, {}, nil, gui.primaryColor()))
     end
@@ -794,9 +823,11 @@ buildRunButton = function()
 end
 
 local function buildBottomBar(context)
-    local divider = renderer.createObject(1, context.height - 1, context.width, 1)
+    --Stops short of the corner logo (or the word DAEDALUS when the logo does not fit)
+    local dividerWidth = context.width - (cornerLogoFits(context) and cornerWidth or 9)
+    local divider = renderer.createObject(1, context.height - 1, dividerWidth, 1)
     context.gpu.setActiveBuffer(divider)
-    bufferText(1, 1, string.rep("▂", context.width), gui.borderColor())
+    bufferText(1, 1, string.rep("▂", dividerWidth), gui.borderColor())
     context.gpu.setActiveBuffer(0)
     runButton = nil
     buildRunButton()
@@ -857,6 +888,7 @@ local function buildMenu()
     local context = graphics.context()
     buildStatusBar(context)
     buildList(context)
+    buildCornerLogo(context)
     buildBottomBar(context)
     detail.pages = {}
     local entry = detail.entry or catalogEntry("server")
@@ -1016,14 +1048,25 @@ local lastRefresh = 0
 local function main()
     lastLoopAt = computer.uptime()
     if #processes > 0 and running then
-        --processes[1] (the server) runs unprotected: its wiring errors ("偵測到沒有介面") stop the program.
-        serverData = processes[1].func.update()
-        for i = 2, #processes do
+        --Every module runs in pcall, the server (processes[1]) too: an error only marks that module as
+        --錯誤 (message on its 說明 tab); the menu and the other modules keep running. When the server
+        --fails, the others get its last good data.
+        for i = 1, #processes do
             local p = processes[i]
             if p ~= nil then
-                local ok, result = pcall(p.func.update, serverData, table.unpack(p.args or {}))
+                local ok, result = pcall(function()
+                    if i == 1 then return p.func.update() end
+                    return p.func.update(serverData, table.unpack(p.args or {}))
+                end)
                 if ok then
                     p.returnValue = result
+                    if i == 1 and result ~= nil then serverData = result end
+                    --Problems a module reports without failing (the server's wiring hints)
+                    local okProblem, problem = pcall(function() return p.func.getProblem and p.func.getProblem() end)
+                    if okProblem and problem then
+                        p.error = tostring(problem)
+                        p.errorAt = computer.uptime()
+                    end
                 else
                     if tostring(result):find("interrupted") then error(result, 0) end
                     p.error = tostring(result)
@@ -1034,7 +1077,8 @@ local function main()
     end
     if computer.uptime() - lastRefresh >= statusRefreshSeconds then
         lastRefresh = computer.uptime()
-        refreshMenu()
+        local ok, message = pcall(refreshMenu)
+        if not ok and event.onError then event.onError("主選單更新失敗：" .. tostring(message)) end
     end
     os.sleep()
 end

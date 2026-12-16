@@ -141,6 +141,13 @@ server.getPowerTotal = getPowerTotal
 server.getModuleReports = namespace.moduleReportStore.getModuleReports
 --Uplink of this computer: {mode = "main"|"direct"|"relay"|"searching", parent, depth, path}.
 server.getUplinkStatus = uplink.status
+--Last wiring problem seen in the past 30 seconds (message) or nil, for the menu (see server.update).
+function server.getProblem()
+    local problem = namespace.problem
+    if problem and computer.uptime() - problem.at < 30 then return problem.message end
+    return nil
+end
+
 --For the menu's status bar and 回報來源 tab.
 function server.isMain()
     return namespace.serverData.isMain == true
@@ -233,8 +240,11 @@ function server.update()
         --instead of stopping the whole server loop.
         local okRead, multiblockStatus = pcall(getMultiblockStatus, address, machine.name, machine.location)
         if not okRead then
-            --The "no interface" wiring hint is meant to stop the program and be read, as before.
-            if tostring(multiblockStatus):find("偵測到沒有介面", 1, true) then error(multiblockStatus, 0) end
+            --Wiring problems (e.g. "偵測到沒有介面") no longer stop the program: they are kept for the menu,
+            --which marks the server as 錯誤 and shows the message (server.getProblem).
+            if tostring(multiblockStatus):find("偵測到沒有介面", 1, true) then
+                namespace.problem = {message = tostring(machine.name) .. "：" .. tostring(multiblockStatus), at = computer.uptime()}
+            end
             if DEBUG then print("讀取機器失敗 " .. tostring(machine.name) .. "：" .. tostring(multiblockStatus)) end
             multiblockStatus = namespace.statuses.multiblocks[address] or {state = states.MISSING}
         end

@@ -132,117 +132,40 @@ local function screen_divideHex(hex, divisor)
   local r = ((hex >> 16) & 0xFF)
   local g = ((hex >> 8) & 0xFF)
   local b = ((hex) & 0xFF)
-  return ((math.ceil(divisor * r)) << 16) + ((math.ceil(divisor * g)) << 8) + (divisor * b)
+  return ((math.ceil(divisor * r)) << 16) + ((math.ceil(divisor * g)) << 8) + math.ceil(divisor * b)
 end
 
-local function graphics_text(x, y, text, color)
-  color = color or 0xFFFFFF
-  if y % 2 == 0 then
-    error("Y must be odd.")
-  else
-    local screenY = math.ceil(y / 2)
-    gpu.setForeground(color)
-    gpu.set(x, screenY, text)
-  end
+-- Daedalus logo (maze, DAEDALUS pixel letters, credit) from /home/NIDAS/lib/graphics/logo.lua, the same
+-- file the main menu uses. It needs no libraries at load time. If it cannot be loaded, boot goes on without it.
+local okLogo, logoLib = pcall(dofile, "/home/NIDAS/lib/graphics/logo.lua")
+if not okLogo then logoLib = nil end
+local LOGO_WIDTH = logoLib and (logoLib.mazeWidth + 3 + logoLib.lettersWidth) or 0
+local LOGO_HEIGHT = logoLib and (logoLib.mazeHeight + 2) or 0
+-- brightness (0..1) fades the logo in while the boot scripts run.
+local function gui_logo(x, y, version, brightness)
+  if not (gpu and logoLib) then return end
+  local function tint(color) return screen_divideHex(color, brightness) end
+  logoLib.drawMaze(gpu, x, y, tint)
+  logoLib.drawLetters(gpu, x + logoLib.mazeWidth + 3, y + 1, tint)
+  gpu.setBackground(0x000000)
+  gpu.setForeground(tint(logoLib.colors.credit))
+  gpu.set(x + LOGO_WIDTH - #logoLib.credit, y + logoLib.mazeHeight + 1, logoLib.credit)
+  gpu.set(x, y + logoLib.mazeHeight + 1, "v" .. tostring(version))
 end
 
-local function pixel(x, y, color)
-  local screenY = math.ceil(y / 2)
-  gpu.setForeground(color)
-  if y % 2 == 1 then --Upper half of pixel
-    gpu.set(x, screenY, "▀")
-  else --Lower half of pixel
-    gpu.set(x, screenY, "▄")
-  end
-end
-
-local function graphics_rectangle(x, y, width, height, color)
-  local hLeft = height
-  if x > 0 and y > 0 then
-    if y % 2 == 0 then
-      for i = x, x + width - 1 do
-        pixel(i, y, color)
-      end
-      hLeft = hLeft - 1
-    end
-    gpu.setForeground(color)
-    if hLeft % 2 == 1 then
-      gpu.fill(x, math.ceil(y / 2) + (height - hLeft), width, (hLeft - 1) / 2, "█")
-      for j = x, x + width - 1 do
-        pixel(j, y + height - 1, color)
-      end
-    else
-      gpu.fill(x, math.ceil(y / 2) + (height - hLeft), width, hLeft / 2, "█")
-    end
-  end
-end
-local function graphics_outline(x, y, lines, color)
-  color = color or 0xFFFFFF
-  for i = 0, #lines - 1 do
-    graphics_text(x, y + i * 2, lines[i + 1], color)
-  end
-end
--- Big "DAEDALUS" logo, 7 rows tall, with a credit line under it. Every letter is 5 cells wide with 1 cell between letters (47 cells),
--- plus the border on the left: about 50 cells, so it fits the 80-cell boot resolution set above.
-local LOGO_WIDTH = 50
-local function gui_logo(x, y, version, border, primary, accent)
-  local bColor = border
-  local pColor = primary
-  local aColor = accent
-  local glyphs = {
-    D = {"███◣ ", "█  ◥◣", "█   █", "█   █", "█   █", "█  ◢◤", "███◤ "},
-    A = {" ◢█◣ ", "◢◤ ◥◣", "█   █", "█▃▃▃█", "█   █", "█   █", "█   █"},
-    E = {"█████", "█    ", "█    ", "█▃▃▃ ", "█    ", "█    ", "█████"},
-    L = {"█    ", "█    ", "█    ", "█    ", "█    ", "█    ", "█████"},
-    U = {"█   █", "█   █", "█   █", "█   █", "█   █", "◥◣ ◢◤", " ◥█◤ "},
-    S = {"◢███◣", "█    ", "█    ", "◥███◣", "    █", "    █", "◢███◤"}
-  }
-  local word = "DAEDALUS"
-  local lines = {}
-  for row = 1, 7 do
-    local line = ""
-    for i = 1, #word do
-      if i > 1 then line = line .. " " end
-      line = line .. glyphs[word:sub(i, i)][row]
-    end
-    lines[row] = line
-  end
-  local lettersWidth = #word * 6 - 1
-
-  graphics_text(x + 1, y + 3, "◢", bColor)
-  graphics_text(x + 1, y + 14, "◥", bColor)
-  graphics_rectangle(x + 1, y + 5, 1, 12, bColor)
-  graphics_rectangle(x + 2, y + 14, lettersWidth + 1, 1, bColor)
-  graphics_outline(x + 3, y + 1, lines, pColor)
-  -- Both A's (2nd and 5th letter) in the accent color
-  graphics_outline(x + 3 + 6, y + 1, glyphs.A, aColor)
-  graphics_outline(x + 3 + 24, y + 1, glyphs.A, aColor)
-  -- Version sits in the hollow of the last letter (S), rows 2 and 3, as in the original logo
-  local versionX = x + 3 + lettersWidth - 5 + 2
-  graphics_text(versionX, y + 3, "Ver", aColor)
-  graphics_text(versionX, y + 5, version, aColor)
-  -- Credit line one row under the bottom border, right-aligned to the letters (same text as the main menu logo)
-  local credit = "by kwangsing3 - github"
-  graphics_text(x + 3 + lettersWidth - #credit, y + 17, credit, pColor)
-end
-
-local x, y = gpu.getResolution()
-if y % 2 == 0 then
-  y = y - 1
-end
+local x, y = 80, 20
+if gpu then x, y = gpu.getResolution() end
 
 local steps = (#scripts + 1)
 table.sort(scripts)
 for i = 2, (#scripts + 1) do
   gui_logo(
-    math.max(0, math.floor(x / 2 - LOGO_WIDTH / 2)),
-    y / 2 + 1,
+    math.max(1, math.floor((x - LOGO_WIDTH) / 2) + 1),
+    math.max(1, math.floor((y - LOGO_HEIGHT) / 2) + 1),
     dofile("/home/NIDAS/nidas_version.lua"),
-    screen_divideHex(0x181828, (i / (steps)) ^ 2),
-    screen_divideHex(0x00A6FF, (i / (steps + 0)) ^ 2),
-    screen_divideHex(0xFF00FF, (i / (steps + 0)) ^ 2)
+    (i / steps) ^ 2
   )
-  gpu.setForeground(0xFFFFFF)
+  if gpu then gpu.setForeground(0xFFFFFF) end
   dofile(scripts[i - 1])
 end
 
