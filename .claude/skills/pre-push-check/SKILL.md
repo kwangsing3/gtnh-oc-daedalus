@@ -1,30 +1,37 @@
 ---
 name: pre-push-check
-description: 推送 Daedalus（gtnh-oc-daedalus）之前必跑的檢查：用 Lua 5.3 的 luac -p 編譯檢查全部 .lua，並對照 GTNH 2.9.2 的 OpenComputers／GT5U／Computronics API 檢查元件方法呼叫與 modem 封包上限。任何 git push（含推 tag）之前都要先跑，任一項沒過就不推送。
+description: Daedalus（gtnh-oc-daedalus）的推送與發佈檢查流程：推 master 前人工核對新增的 OC 元件呼叫；推 release tag 時由 GitHub Actions（Lua-check）跑 Lua 5.3 編譯與 OC SDK 呼叫檢查，沒過就不發 release。推送或打 tag 前後都照這份做。
 ---
 
-# 推送前檢查（pre-push-check）
+# 推送與發佈檢查（pre-push-check）
 
-每次推送這個 repo（`git push`、推 tag 都算）之前都要跑。**任一項失敗或沒跑到，就不推送**，回報檔案與行號。
+使用者決定：**推送前不在本機檢查 Lua，也不在本機安裝 Lua**；不推檢查分支。Lua 檢查只在發新 release 時由 GitHub Actions 跑。
 
-## 怎麼跑
+## 推 master
 
-在 repo 根目錄：
+1. 直接推 `master`（不跑 Lua、不推 `check-*` 分支）。
+2. 推之前，新增的元件呼叫要先對照 `reference/oc-gtnh-2.9.2.md` 與 `reference/api-methods.txt`；用到清單沒有的方法，先確認遊戲裡真的有（遊戲內 dump、官方原始碼），補進兩份 reference 再推。發 release 時 `Lua-check` 會照下面的規則再擋一次。
+
+## 發 release（推 tag）
+
+1. 推 tag（`v1.xx` 或 `dev-1.xx`）後，`CI-master` 先跑 `Lua-check`（`.github/workflows/lua-check.yml`），通過才打包、發 Release。
+2. 推完 tag 要去看結果（`gh run list --workflow CI-master`、`gh run view <id> --log-failed`）：
+   - 通過：Release 已發佈，回報給使用者。
+   - 沒過：沒有發 Release。照 log 裡的 `檔案:行號` 修好、推 master，再打**下一個** tag（不要改寫或重推已推的 tag），並回報使用者。
+3. 想在不發 release 的情況下先跑一次：`gh workflow run Lua-check --ref master`，再看結果。
+
+`Lua-check` 在 Ubuntu 上裝 `lua5.3`，執行：
 
 ```bash
-lua53 .claude/skills/pre-push-check/check.lua [base]
+lua5.3 .claude/skills/pre-push-check/check.lua <上一個發佈 tag>
 ```
 
-- `base`：要檢查「新增的呼叫」的比較起點，預設 `origin/master`（也就是這次要推上去的內容，含工作目錄未提交的修改）。要檢查特定提交時給那些提交之前的提交，例如檢查 `bcea87b`、`e95bbb2` 就給 `712ce2b`。
-- 直譯器名稱依環境可能是 `lua53`、`lua5.3` 或 `lua`，一定要是 5.3（`lua -v` 確認）。本機沒有時見下方「推檢查分支」。
-- 結束碼 0 才算通過；非 0 就不推送。
-- 新增的檔案要先 `git add`（或 `git add -N`），`git diff` 才看得到它的新增行；已提交的不用。
+結束碼 0 才算通過。`check.lua` 也可以在任何有 Lua 5.3 的環境手動跑（參數是比較起點，預設 `origin/master`）。
 
 ## 檢查內容
 
 1. **Lua 編譯檢查**：對 `git ls-files '*.lua'` 的每個檔案跑 `luac -p`（依序找 `luac53`、`luac5.3`、`luac`，`-v` 必須是 5.3）。
    - OC 在 GTNH 2.9.2 用 Lua 5.3（`nidas_boot.lua` 用了 `>>`、`&`，5.1／5.2 編不過），所以不能用 5.1／5.4 代替：5.4 會放過 OC 不認得的語法（例如 `<const>`）。
-   - **找不到 luac 5.3 時，這一項算「沒檢查到」，不是通過**：回報裡要明說，不推送 `master`，改走「推檢查分支」。
 2. **OC SDK 呼叫檢查**（對照 `reference/oc-gtnh-2.9.2.md` 與 `reference/api-methods.txt`）：
    - **新增的方法呼叫**：比較起點之後新增的行裡，每個 `x.method(`、`x:method(`，方法名要在 `api-methods.txt`（元件 API、OpenOS 與 Lua 標準庫）裡，或是 repo 自己定義的函式／欄位。都不是就算失敗。確認真的是遊戲裡有的方法後（遊戲內 dump、官方原始碼），把它加進 `api-methods.txt` 並在註解寫出處，再重跑。
    - **modem 封包**：`modem.send(位址, port, ...)`、`modem.broadcast(port, ...)`、`modems.send(本機網卡, 位址, port, ...)`、`modems.broadcast(port, ...)` 的資料參數超過 8 個就失敗。直接呼叫 `modem.*`（不經 `lib/utils/modems.lua`）只列警告：大小（8192 bytes）沒檢查到，要人工確認內容很小；新程式一律經 `modems`。參數裡有 `...` 或 `table.unpack` 數不出來時也列警告。
@@ -32,26 +39,7 @@ lua53 .claude/skills/pre-push-check/check.lua [base]
      - Craftable 用 `getStack()`，`getItemStack()` 只能當退路（出現在 `{"getStack", "getItemStack"}` 這種退路清單以外就警告）。
      - `getSensorInformation()` 用關鍵字解析（`lib/utils/sensor.lua`），不可用固定行號：`sensorInformation[數字]` 或 `getSensorInformation()[` 就失敗；唯一例外是 `server/usecases/get-lsc-status.lua` 目前還用行號的那幾個欄位（只警告）。
      - `me_interface`、`fluid_interface` 沒有網路方法（`getItemsInNetwork`、`getCraftables`、`getCpus` 等只在 `me_controller`）：ME 網路一律經 `lib/utils/me.lua` 的 `me.get(方法)`。直接 `component.me_interface` 或 `component.list("me_interface")` 取網路方法就失敗。`getInterfacePattern` 只在 `me_interface` 有，出現時列警告，人工確認呼叫對象。
-3. **任一項失敗就不推送**，把輸出裡的 `檔案:行號` 原樣回報給使用者，修好重跑。警告不擋推送，但要在回報裡列出。
-
-## 本機沒有 Lua 5.3 時：推檢查分支，交給雲端檢查
-
-**不要在本機（使用者的筆電）安裝 Lua 或其他工具**（使用者決定）。改用有 `luac5.3` 的雲端環境檢查：
-
-1. 把要推的本機 commit 推到檢查用分支，不推 `master`、不打 tag：
-
-   ```bash
-   git push origin HEAD:refs/heads/check-<日期或主題>   # 不加 -u，本機 master 仍追蹤 origin/master
-   ```
-
-   分支名不要用斜線（CI-test 會發 `auto-release-<分支名>` 預先發行版，遊戲內更新會略過 `auto-release-*`）。
-2. 把分支名與 HEAD 的完整 hash 交給雲端環境（負責檢查的 session）。它在那個 hash 上跑：
-   - `luac5.3 -p` 檢查全部 `git ls-files '*.lua'`；
-   - `lua5.3 .claude/skills/pre-push-check/check.lua origin/master`（SDK 規則）。
-3. 全部通過才把 `master` fast-forward 到**同一個 hash** 並推送（`git push origin <hash>:refs/heads/master`），需要時再打 tag。沒通過就照回報的檔案與行號修，再從第 1 步走一次。
-4. 推完 `master` 後刪掉檢查分支（`git push origin --delete check-...`），CI-delete 會一併刪掉它的 `auto-release-` 預先發行版。
-
-本機只能先用 Python 照同樣規則做 SDK 呼叫的初步檢查；那不算通過，編譯檢查一定要在有 Lua 5.3 的環境跑過。
+3. 任一項失敗，`Lua-check` 就失敗、這次不發 release；警告不擋，但要在回報裡列出。
 
 ## 維護
 

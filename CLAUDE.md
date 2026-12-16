@@ -26,6 +26,7 @@
 ## 發佈
 
 - 發佈方式：推 tag（`auto-release*` 以外）才產生正式 Release（`NIDAS.tar`），由 `CI-master` 執行；推 `master` 不會發佈。`CI-master` 的觸發條件（只寫 `tags-ignore: auto-release*`）就是為此，不要改。
+- 發 release 時 `CI-master` 先跑 `Lua-check`（`.github/workflows/lua-check.yml`：`luac5.3 -p` 全部 `.lua` 加 `.claude/skills/pre-push-check/check.lua` 的 SDK 規則），沒過就不打包、不發 Release；推 `master` 不跑。推送前不在本機檢查或安裝 Lua，也不推 `check-*` 檢查分支（使用者決定）；流程見 `.claude/skills/pre-push-check/SKILL.md`。
 - 發佈前先在 `master` 上調高 `nidas_version.lua` 的版本號（主選單顯示用）並推上去，再推 tag。
 - 正式版 tag 用 `v1.67` 這種；開發版用 `dev-` 開頭（`dev-1.67`）。`CI-master` 把 `dev-` tag 發成預先發行版且 `make_latest: false`，其他 tag 發成正式版並標 latest。
 - 遊戲內更新檢查與安裝都用 `setup.lua` 的同一套查法（releases API，`setup query [dev]` 回傳 tag，主選單再執行 `setup <tag>`）：開發者模式（`enabledModules` 的 `debug`）關閉時只看非 `dev-`、非預先發行的 tag，打開時也看 `dev-` tag；略過草稿與 `auto-release-*`。版本依 tag 裡的數字逐段比，數字相同時一般 tag 較新。裝好的 tag 記在 `settings/installedTag`，沒有時用 `"v" .. nidas_version`。
