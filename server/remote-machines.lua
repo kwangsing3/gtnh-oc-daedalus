@@ -42,7 +42,7 @@ return function(namespace)
             if source ~= nil then
                 local list = lists[source]
                 local keep
-                if list ~= nil then keep = list[address] ~= nil else keep = alive[source] == true end
+                if list ~= nil then keep = type(list[address]) == "string" else keep = alive[source] == true end
                 if keep then
                     machines[address] = {name = (list and list[address]) or status.name or address:sub(1, 8), source = source}
                 else
@@ -53,7 +53,7 @@ return function(namespace)
         --Listed machines whose status has not arrived yet are already selectable.
         for host, list in pairs(lists) do
             for address, name in pairs(list) do
-                if type(address) == "string" and machines[address] == nil and namespace.knownMachines[address] == nil then
+                if type(address) == "string" and address:sub(1, 1) ~= "_" and machines[address] == nil and namespace.knownMachines[address] == nil then
                     machines[address] = {name = tostring(name), source = host}
                 end
             end

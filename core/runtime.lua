@@ -139,6 +139,23 @@ function runtime.loadError(id)
     return loadErrors[id]
 end
 
+--Errors to report to the main server: [module path] = {message, kind = "load" (could not be enabled) or
+--"run" (last error of an enabled module within the past `seconds`, default 300), secondsAgo}.
+function runtime.errors(seconds)
+    seconds = seconds or 300
+    local now = computer.uptime()
+    local list = {}
+    for id, message in pairs(loadErrors) do
+        list[id] = {message = tostring(message), kind = "load"}
+    end
+    for _, record in ipairs(records) do
+        if record.error and record.errorAt and now - record.errorAt <= seconds then
+            list[record.id] = {message = tostring(record.error), kind = "run", secondsAgo = math.floor(now - record.errorAt)}
+        end
+    end
+    return list
+end
+
 --Marks an enabled module as failed (e.g. the menu could not open its screen).
 function runtime.markError(id, message)
     local record = runtime.get(id)

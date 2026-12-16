@@ -123,6 +123,37 @@ local machines = require("server.machines")(namespace)
 local power = require("server.power")(namespace, uplink, net)
 local remoteMachines = require("server.remote-machines")(namespace)
 
+--Module report "server" (every 5 seconds; only changes are sent): this computer's machines [address] = name,
+--plus "_host" with what the main server's host status needs (addresses never start with "_"):
+--  parent      name of the uplink this computer reports through (nil on the main server or while searching)
+--  mode, depth uplink mode ("main", "direct", "relay", "searching") and hops to the main server
+--  errors      [module path] = {message, kind = "load"|"run", secondsAgo} (core/runtime.lua runtime.errors)
+--  components  {count, limit, bus}: limit = CPU/APU limit + the 元件匯流排 setting, nil when the CPU is unknown
+local componentsLimit = require("lib.utils.components-limit")
+local lastServerReport = -math.huge
+local function publishServerReport()
+    local now = computer.uptime()
+    if now - lastServerReport < 5 then return end
+    lastServerReport = now
+    local data = machines.list()
+    local host = {}
+    local okUplink, status = pcall(uplink.status)
+    if okUplink and type(status) == "table" then
+        host.parent, host.mode, host.depth = status.parent, status.mode, status.depth
+    end
+    local okErrors, errors = pcall(function() return require("core.runtime").errors() end)
+    if okErrors and type(errors) == "table" then
+        for _, entry in pairs(errors) do
+            if #entry.message > 200 then entry.message = entry.message:sub(1, 200) end
+        end
+        host.errors = errors
+    end
+    local okComponents, components = pcall(componentsLimit.get, state.get("componentBus"))
+    if okComponents then host.components = components end
+    data._host = host
+    report.publish("server", data)
+end
+
 --Power per source on the main server, for the HUD power display, tablets and the web later.
 --server.getPowerSources(): list sorted by name {name, address, isLocal, secondsAgo, stale, status}
 --server.getPowerTotal([list]): sum of the sources that are not stale (see get-power-sources.lua)
@@ -153,6 +184,8 @@ function server.update()
     local isMain = namespace.serverData.isMain and true or false
 
     uplink.update()
+    local okReport, reportError = pcall(publishServerReport)
+    if not okReport and flags.debug then print("主機狀態回報失敗：" .. tostring(reportError)) end
     local changed = machines.update()
     if changed then
         if isMain then

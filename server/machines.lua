@@ -7,7 +7,6 @@ local constants = require("configuration.constants")
 local flags = require("core.flags")
 local states = require("server.entities.states")
 local getMultiblockStatus = require("server.usecases.get-multiblock-status")
-local report = require("lib.utils.report")
 
 return function(namespace)
     local machines = {}
@@ -29,22 +28,18 @@ return function(namespace)
         return batch
     end
 
-    --The machines this computer reads, as module report "server" = {[address] = name}: the main server lists
-    --them for the machine display and drops the ones that disappear (server/remote-machines.lua).
-    local lastList = -math.huge
-    local function publishList()
-        local now = computer.uptime()
-        if now - lastList < 5 then return end
-        lastList = now
+    --The machines this computer reads: {[address] = name}. server/init.lua reports it as module report "server",
+    --so the main server lists them for the machine display and drops the ones that disappear
+    --(server/remote-machines.lua).
+    function machines.list()
         local list = {}
         for address, machine in pairs(namespace.knownMachines or {}) do
             if type(machine) == "table" then list[address] = tostring(machine.name or address:sub(1, 8)) end
         end
-        report.publish("server", list)
+        return list
     end
 
     function machines.update()
-        pcall(publishList)
         local changed = nil
         for _, address in ipairs(nextMachinesToRead()) do
             local machine = namespace.knownMachines[address]

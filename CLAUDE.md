@@ -131,6 +131,7 @@
 ## 機器顯示忙碌率
 
 - 每台存 1 分、10 分、1 小時三個 EMA（`alpha = 1 - exp(-dt/週期)`），不存歷史、不存檔；只取本機機器（狀態沒有 `source` 的）。子主機的機器在 Main 上沒有本機統計，改讀那台子主機回報的 `modules.displays.machineDisplay`（整數百分比，換回 0～1；子主機要啟用機器顯示才有）。
+- 主機狀態（給監控牆）：模組回報 `server` 除了機器清單，還有 `_host`（位址不會以 `_` 開頭）：`parent`（上層主機名稱）、`mode`、`depth`、`errors`（`runtime.errors()`：載入失敗 `load` 與 300 秒內的執行錯誤 `run`，訊息截 200 字）、`components`（`{count, limit, bus}`；`limit` = CPU／APU 階數算出的 8／12／16 加主機設定頁「元件匯流排」手填值，CPU 認不出時為 nil；`lib/utils/components-limit.lua`，`getDeviceInfo` 的 product 寫法未 dump 核對）。
 - 子主機的機器（`server/remote-machines.lua`）：每台主伺服器把自己讀的機器以模組回報 `server` = `{[位址] = 名稱}` 送出（有變才送）；Main 依這份清單列出子主機目前的機器（`state.allMachines()`，機器顯示選單名稱後面帶「@主機名」），清單裡沒有的、或那台主機過時（90 秒）的，就從 `statuses.multiblocks` 移除。不做「失聯」狀態、不保留舊資料，子主機的機器狀態也不存檔（使用者決定：子主機看到什麼就傳什麼）。沒送清單的舊版子主機，機器在它還有回報時保留。畫面上已放好、但現在沒回報的機器格顯示「未回報」，回報回來就恢復。
 - 取樣用主伺服器讀到的狀態（`sampledAt` 變了才算新讀值），不另外呼叫機器；`sampleSeconds` 控制每台取樣間隔。
 - `pruneMinutes` 沒讀到（找不到也算）就刪掉；設定存 `/home/NIDAS/settings/machineDisplayConfig`。

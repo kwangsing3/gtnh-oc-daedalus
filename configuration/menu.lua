@@ -11,6 +11,7 @@ local logo = require("lib.graphics.logo")
 local event = require("event")
 local runtime = require("core.runtime")
 local flags = require("core.flags")
+local sharedState = require("core.state")
 
 local component = require("component")
 local computer = require("computer")
@@ -79,6 +80,7 @@ local interrupted = false
 local function save()
     hostname.set(configurationData.hostname)
     report.setPreferredParent(configurationData.uplinkParent)
+    sharedState.set("componentBus", tonumber(configurationData.componentBus) or 0)
     configurationData.modules = {}
     configurationData.processes = {}
     for _, group in ipairs(groups) do
@@ -1057,6 +1059,9 @@ function menu.configure(x, y, _, _, _, page)
         --Non-main servers that cannot reach the main server relay through another computer; "None" picks the one
         --with the fewest hops, a host name picks that computer when it answers (see server/uplink.lua).
         {name = "指定上層主機", attribute = "uplinkParent", type = "string", defaultValue = "None"},
+        --Component limit of a server: the CPU/APU part is worked out, the component buses cannot be read,
+        --so their total is entered here (see lib/utils/components-limit.lua).
+        {name = "元件匯流排", attribute = "componentBus", type = "number", defaultValue = 0},
         {
             name = "主螢幕",
             attribute = "primaryScreen",
@@ -1103,6 +1108,7 @@ local function load(onStep)
             --Set before the modules start, so the first report already carries the name.
             hostname.set(configurationData.hostname)
             report.setPreferredParent(configurationData.uplinkParent)
+            sharedState.set("componentBus", tonumber(configurationData.componentBus) or 0)
             for i = 1, #(configurationData.processes or {}) do
                 local saved = configurationData.processes[i]
                 --Use the current (translated) name and description when the module is known;
