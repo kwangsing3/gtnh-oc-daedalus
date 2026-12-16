@@ -24,6 +24,7 @@ local computer = require("computer")
 --  row H-1      divider (developer mode prints GPU memory here)
 --  row H        bottom bar: small buttons, memory use on the right
 local listWidth = 26
+local listStatusWidth = 8 --status button of a list row: up to 3 Chinese characters plus padding
 local statusRefreshSeconds = 1
 local sourcesRefreshSeconds = 5
 local errorShownSeconds = 30 --A module stays "錯誤" this long after its last failed update
@@ -458,15 +459,21 @@ local function drawRow(row, force)
         lamp, lampColor = "●", gui.primaryColor()
     end
     bufferText(2, 1, lamp, lampColor)
-    --Name and status
+    --Name (click: 說明 tab)
     clearBuffer(row.label)
     local width = gpu.getBufferSize(row.label)
-    local statusWidth = gui.textWidth(status)
     local nameColor = 0xFFFFFF
     if row.entry.planned then nameColor = gui.borderColor() elseif selected then nameColor = gui.accentColor() end
     bufferText(1, 1, selected and "▸" or " ", gui.accentColor())
-    bufferText(2, 1, gui.truncate(row.entry.name, width - statusWidth - 3), nameColor)
-    bufferText(width - statusWidth, 1, status, statusColor)
+    bufferText(2, 1, gui.truncate(row.entry.name, width - 2), nameColor)
+    --Status as a button (click: enable / disable), in the shared button style
+    gpu.setActiveBuffer(row.status)
+    local statusWidth = gpu.getBufferSize(row.status)
+    gpu.setBackground(gui.buttonBackground)
+    gpu.fill(1, 1, statusWidth, 1, " ")
+    local shown = gui.truncate(status, statusWidth - 2)
+    bufferText(math.ceil(statusWidth / 2 - gui.textWidth(shown) / 2 + 1), 1, shown, statusColor)
+    gpu.setBackground(0x000000)
     gpu.setActiveBuffer(0)
     return true
 end
@@ -520,10 +527,14 @@ local function buildList(context)
             y = y + 1
         elseif item.entry then
             local row = {entry = item.entry}
+            --lamp (3) | name (click: 說明) | status button (8, click: 啟用／停用) | frame
+            local statusX = listWidth - 1 - listStatusWidth
             row.lamp = renderer.createObject(2, y, 3, 1)
-            row.label = renderer.createObject(5, y, listWidth - 6, 1)
+            row.label = renderer.createObject(5, y, statusX - 6, 1)
+            row.status = renderer.createObject(statusX, y, listStatusWidth, 1)
             renderer.setClickable(row.lamp, toggle, {item.entry}, {2, y}, {5, y + 1})
-            renderer.setClickable(row.label, function() selectModule(item.entry, "info") end, nil, {5, y}, {listWidth, y + 1})
+            renderer.setClickable(row.label, function() selectModule(item.entry, "info") end, nil, {5, y}, {statusX - 1, y + 1})
+            renderer.setClickable(row.status, toggle, {item.entry}, {statusX, y}, {statusX + listStatusWidth, y + 1})
             drawRow(row, true)
             table.insert(rows, row)
             y = y + 1
@@ -1168,8 +1179,8 @@ local function load(onStep)
                     entry = {name = saved.name or saved.module, module = saved.module, desc = saved.desc}
                     table.insert(others.modules, entry)
                 end
+                if onStep then onStep(i - 1, #configurationData.processes + 1, entry.name) end
                 activate(entry, true)
-                if onStep then onStep() end
             end
             local primaryScreen = configurationData.primaryScreen or component.screen.address
             gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)
@@ -1202,12 +1213,46 @@ end
 --Boot: the animation (lib/graphics/logo.lua, about 2.6 s) is driven by the clock and stepped between
 --the loading steps, so loading does not wait for it. Modules start running (autorun) while it finishes;
 --the menu is drawn once it is done.
+--Loading bar: drawn straight on the screen (buffer 0) before the menu exists, one step per module and
+--one for the update check, with the name of what is loading. Colors are the logo's: the saved theme is
+--not applied yet.
+local function loadingBar(done, total, label)
+    local gpu = component.gpu
+    pcall(gpu.setActiveBuffer, 0)
+    local width, height = gpu.getResolution()
+    local barWidth = math.min(40, width - 4)
+    local x = math.floor((width - barWidth) / 2) + 1
+    local y = math.floor(height / 2)
+    gpu.setBackground(0x000000)
+    gpu.fill(1, y - 1, width, 3, " ")
+    local text = gui.truncate("載入中：" .. tostring(label), barWidth)
+    gpu.setForeground(logo.colors.credit)
+    gpu.set(math.floor((width - gui.textWidth(text)) / 2) + 1, y - 1, text)
+    local filled = total > 0 and math.floor(barWidth * done / total + 0.5) or 0
+    gpu.setForeground(logo.colors.rings[1])
+    gpu.set(x, y + 1, string.rep("█", filled))
+    gpu.setForeground(0x333333)
+    gpu.set(x + filled, y + 1, string.rep("█", barWidth - filled))
+end
+
+--Boot: modules load first, with a loading bar; the animation (lib/graphics/logo.lua, about 2.6 s) then
+--plays in full while the modules already run (autorun), and the menu is drawn once it is done.
 local function start()
+    local gpu = component.gpu
+    pcall(gpu.setActiveBuffer, 0)
+    gpu.setBackground(0x000000)
+    local width, height = gpu.getResolution()
+    gpu.fill(1, 1, width, height, " ")
+    local total = 1
+    load(function(done, steps, name)
+        total = steps
+        pcall(loadingBar, done, steps, name)
+    end)
+    pcall(loadingBar, total - 1, total, "檢查更新")
+    updateFound = updateAvailable() --network request
+    pcall(loadingBar, total, total, "完成")
     local boot = logo.bootAnimation(component.gpu)
     boot.step()
-    load(boot.step)
-    boot.step()
-    updateFound = updateAvailable() --network request; the animation catches up afterwards
     if configurationData.autorun then running = true end
     while not boot.done() and not interrupted do
         main()

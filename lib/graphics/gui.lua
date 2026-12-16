@@ -17,6 +17,9 @@ function gui.setColors(primary, accent, border)
 end
 
 function gui.borderColor() return borderColor end
+--Background of everything clickable (gui.smallButton, the menu's list status): one style, so a button
+--looks like a button (使用者要求). The rest of the graphics library draws on black.
+gui.buttonBackground = 0x333333
 function gui.primaryColor() return primaryColor end
 function gui.accentColor() return accentColor end
 
@@ -117,11 +120,14 @@ function gui.smallButton(x, y, text, onClick, args, width, color, leftAlign)
     local gpu = graphics.context().gpu
     local page = renderer.createObject(x, y, width, 1, true)
     gpu.setActiveBuffer(page)
+    gpu.setBackground(gui.buttonBackground)
+    gpu.fill(1, 1, width, 1, " ")
     if leftAlign then
         graphics.text(2, 1, text, color)
     else
         graphics.text(math.ceil(width/2 - textWidth(text)/2 + 1), 1, text, color)
     end
+    gpu.setBackground(0x000000)
     renderer.setClickable(page, onClick, args, {x, y}, {x+width, y+1})
     gpu.setActiveBuffer(0)
     return page
@@ -570,7 +576,10 @@ local function setColorAttribute(x, y, tableToModify, tableValue, attribute)
             tableToModify[attribute] = value
             for i = 1, longest-textWidth(name) do name = name .. " " end
         end
+        local gpu = graphics.context().gpu
+        gpu.setBackground(gui.buttonBackground)
         graphics.text(x, 2*y-1, name, value)
+        gpu.setBackground(0x000000)
     end
 end
 
@@ -585,7 +594,10 @@ local function setBooleanAttribute(x, y, tableToModify, tableValue, attribute)
     local color = borderColor
     local displayName = ""
     if value then displayName = "啟用"; color = primaryColor else displayName = "停用" end
-    graphics.text(x, y*2-1, displayName.." ", color)
+    local gpu = graphics.context().gpu
+    gpu.setBackground(gui.buttonBackground)
+    graphics.text(x, y*2-1, displayName, color)
+    gpu.setBackground(0x000000)
     renderer.multicast()
     if value ~= nil then
         if tableValue ~= nil then
@@ -634,11 +646,15 @@ local function setComponentAttribute(x, y, tableToModify, tableValue, attribute,
         if tableValue ~= nil then
             if value == "None" then tableToModify[tableValue][attribute] = nil end
             tableToModify[tableValue][attribute] = value
+            graphics.context().gpu.setBackground(gui.buttonBackground)
             graphics.text(x, y*2-1, gui.displayValue(value), primaryColor)
+            graphics.context().gpu.setBackground(0x000000)
         else
             if value == "None" then tableToModify[attribute] = nil end
             tableToModify[attribute] = value
+            graphics.context().gpu.setBackground(gui.buttonBackground)
             graphics.text(x, y*2-1, gui.displayValue(value), primaryColor)
+            graphics.context().gpu.setBackground(0x000000)
         end
     end
 end
