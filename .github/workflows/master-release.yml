@@ -33,6 +33,8 @@ jobs:
           token: ${{ secrets.RELEASE_SECRET }}
           tag_name: ${{ github.ref_name }}
           name: Daedalus ${{ github.ref_name }}
-          prerelease: false
+          # dev- 開頭的 tag 發成預先發行版、不標成 latest：正式版使用者（setup、releases/latest）不會裝到
+          prerelease: ${{ startsWith(github.ref_name, 'dev-') }}
+          make_latest: ${{ startsWith(github.ref_name, 'dev-') && 'false' || 'true' }}
           files: NIDAS.tar
           overwrite_files: true
