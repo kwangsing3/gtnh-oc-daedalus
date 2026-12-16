@@ -44,6 +44,12 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 它會下載最新的正式版、裝到 `/home/NIDAS`，然後自動重新開機進入 Daedalus。
 
+想直接裝開發版（`dev-` 開頭，含開發者模式），把最後的 `setup` 換成 `setup dev`：
+
+```shell
+wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup.lua && setup dev
+```
+
 # **第一次開機**
 
 1. 開機會先播一段約 2.5 秒的動畫，接著進入主選單。
