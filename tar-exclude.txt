@@ -6,3 +6,5 @@ tar-exclude.txt
 *.png
 settings
 music
+*.gif
+*.py

@@ -15,6 +15,7 @@
 
 # 二進位檔
 *.png binary
+*.gif binary
 *.sqlite binary
 *.tar binary
 *.dfpwm binary
