@@ -78,6 +78,7 @@
   - 手動「搜尋 Main」（主伺服器設定頁的按鈕，只有非 Main 才有）：`uplink.search()` 廣播 `uplink_probe`，3 秒後在 `uplink.update()` 決定：還沒連上就接上最好的回覆（指定的上層，否則跳數最少）；已連上時只換到指定的上層或跳數更少的，否則維持；`uplink.searchStatus()` 給畫面顯示結果。暫停時主選單每秒呼叫 `server.networkUpdate()`（找上層、心跳與回報、主機狀態、往下傳送；不讀機器、電力），搜尋照樣會完成（使用者決定：暫停只停模組動作）。
   - 每 15 秒 `uplink_ping`，上層回 `uplink_pong` 或 `uplink_lost`；連續 2 次沒回就重新找。中間主機不拆內容，記住 id（120 秒）防重複，hops 到上限（8）丟掉。
 - 區網連線每輪更新的每一步（找上層、回報、主機狀態、讀機器、送機器狀態、讀電力）各自 `pcall`（`server/init.lua` 的 `step`），心跳與模組回報排在讀機器之前；錯誤記在 `namespace.stepErrors`，經 `server.getProblem()` 顯示在主選單，也放進主機狀態回報的 `errors`（`server:<步驟>`）。
+- 拆掉的主機（使用者定案）：Main 每逢偶數整點（`os.date`，和畫面「更新」同一個時鐘）把沒回報（超過 `sourceStaleTime`）的主機從 `sources`、`moduleReports`、`powerSources` 拿掉（`server/init.lua` 的 `sweepStaleHosts`），不另外記時間；剛開機的那個小時不清。拿掉後再回報就照新主機出現。
 - 兩台 Main：Main 每 30 秒廣播 `main_hello`（名稱），另一台 Main 收到就由 `server.getProblem()` 標錯誤「網路上還有另一台 Main」（`uplink.otherMain()`，90 秒內）。舊版自動當 Main 存下的 `isMain = true` 靠這個找出來。
 - 主迴圈每圈結尾 `os.sleep()`（約 1 tick），模組都沒設 `interval`、每圈都被呼叫，所以各模組自己用 `computer.uptime()` 節流（使用者要求，不要每圈碰元件）：電力緩衝每 `powerReadInterval`（2）秒讀一次（使用者同意降頻；HUD 的 I/O 每 5 秒一窗，2 秒才不會有窗口沒新讀值）、之間沿用上次讀值（`server/power.lua`）；HUD 電力條每 1 秒、數字沒變的眼鏡欄位不呼叫（`hud/powerdisplay.lua` 的 `cached`），I/O、5 分、1 小時平均依時間算，充電動畫因此每秒一格；HUD 流體清單每 10 秒；電力控制紅石每 5 秒檢查；自動補貨下單檢查每 10 秒一輪。
 - 耗時：`core/runtime.lua` 記每個模組每輪 `update` 的耗時（`runtime.timing(id)` = 上次與 60 秒內最長，`computer.uptime()`，含非 direct 呼叫等的 tick），說明分頁顯示；模組有 `getTimings()` 時接在後面（區網連線：各步驟上次耗時，`namespace.stepTimes`）。一個模組耗時超過 0.05 秒，接下一個之前先 `os.sleep(0)` 處理排隊的點擊。

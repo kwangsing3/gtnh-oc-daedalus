@@ -322,8 +322,42 @@ function server.getTimings()
     return "各步驟（秒）：" .. table.concat(parts, "、")
 end
 
+--Main：每逢偶數整點（00:00、02:00……，和畫面「更新」同一個時鐘 os.date）把沒回報的主機從紀錄拿掉
+--（使用者定案：拆掉的主機不必另外記時間，最晚兩小時就消失）。沒回報＝超過 sourceStaleTime（90 秒）
+--沒收到任何訊息；拿掉後它再回報就照新主機重新出現。本機、顯示端照同樣規則（顯示端離線也會被拿掉）。
+local lastSweepKey = nil
+local function sweepStaleHosts()
+    local okDate, date = pcall(os.date, "*t")
+    if not okDate or type(date) ~= "table" or type(date.hour) ~= "number" then return end
+    local key = tostring(date.year) .. "-" .. tostring(date.yday) .. "-" .. tostring(date.hour)
+    if lastSweepKey == nil then lastSweepKey = key return end --剛開機的那個小時不清（主機都還沒回報）
+    if key == lastSweepKey or date.hour % 2 ~= 0 then return end
+    lastSweepKey = key
+    local now = computer.uptime()
+    local stale = {}
+    local function check(name, lastSeen, isLocal)
+        if isLocal or type(lastSeen) ~= "number" then return end
+        if now - lastSeen > constants.sourceStaleTime then
+            if stale[name] == nil then stale[name] = true end
+        else
+            stale[name] = false
+        end
+    end
+    for name, source in pairs(namespace.sources or {}) do check(name, source.lastSeen) end
+    for name, host in pairs(namespace.moduleReports or {}) do check(name, host.lastSeen, host.isLocal) end
+    for name, source in pairs(namespace.powerSources or {}) do check(name, source.lastSeen, source.isLocal) end
+    for name, gone in pairs(stale) do
+        if gone then
+            if namespace.sources then namespace.sources[name] = nil end
+            if namespace.moduleReports then namespace.moduleReports[name] = nil end
+            if namespace.powerSources then namespace.powerSources[name] = nil end
+        end
+    end
+end
+
 function server.networkUpdate()
     local isMain = namespace.serverData.isMain and true or false
+    if isMain then pcall(sweepStaleHosts) end
     step("找上層", uplink.update)
     step("回報", net.update, isMain)
     step("主機狀態", publishServerReport)
@@ -333,6 +367,7 @@ end
 
 function server.update()
     local isMain = namespace.serverData.isMain and true or false
+    if isMain then pcall(sweepStaleHosts) end
 
     step("找上層", uplink.update)
     --心跳與模組回報先送，後面讀機器、讀電力出錯也不會讓 Main 把這台判成離線。
