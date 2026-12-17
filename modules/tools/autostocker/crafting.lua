@@ -115,6 +115,13 @@ local triedCpus = {}
 local planSeconds = 60 -- 下單後這麼久內被取消，當成 AE 算不出來（CPU 放不下或缺料），換下一台 CPU
 local function cpuKey(name) return name or "*" end
 
+-- 剛指定過的 CPU 名稱：[名稱] = 到期時間。OC 的 request 是非同步的（另一條執行緒算計畫，之後才在伺服器
+-- 執行緒 submitJob），剛下的單在 getCpus() 裡那台 CPU 還是空閒；同一輪（同一個 tick 一次最多 10 項）
+-- 接著下的單會再挑到同一台，送出時那台已經在忙就被拒絕（request failed (missing resources?)）。
+-- 指定過的名稱這段時間內不再挑，等 AE 把它標成忙碌。
+local claimedCpus = {}
+local claimSeconds = 15
+
 -- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
 local function storedAmount(pattern)
     local entry = resolvePattern(pattern)
@@ -183,10 +190,21 @@ local function requestCraft(pattern, amount)
         if entry == nil then return end
         local tried = triedCpus[pattern] or {}
         triedCpus[pattern] = tried
-        --容量大的先試；當場失敗（回傳 nil 或馬上取消）就換下一台
+        --容量大的先試；當場失敗（回傳 nil 或馬上取消）就換下一台；剛指定過的 CPU 跳過
+        local now = computer.uptime()
+        local usable = 0
         for _, cpu in ipairs(candidates) do
-            if not tried[cpuKey(cpu.name)] then
+            if not (cpu.name and (claimedCpus[cpu.name] or 0) > now) then usable = usable + 1 end
+        end
+        if usable == 0 then
+            --空閒的 CPU 都剛派過單：這一輪不再下，等下一輪（不算失敗）
+            cpuBusyRound = true
+            return
+        end
+        for _, cpu in ipairs(candidates) do
+            if not tried[cpuKey(cpu.name)] and not (cpu.name and (claimedCpus[cpu.name] or 0) > now) then
                 local cpuName = cpu.name
+                if cpuName then claimedCpus[cpuName] = now + claimSeconds end
                 local ok, tracker, requestError
                 if cpuName ~= nil then
                     ok, tracker, requestError = pcall(entry.request, amount, true, cpuName)
