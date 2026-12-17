@@ -183,7 +183,18 @@ local function markFailed(pattern, amount, why)
 end
 
 local lastWhy = nil --這次下單最後一個失敗原因
+local capLoggedAt = -math.huge
 local function requestCraft(pattern, amount)
+    --同時最多佔用 maxCpus 台（0 = 不限）：追蹤中的單一張佔一台，滿了這一輪剩下的等下一輪
+    local cap = math.floor(tonumber(config.maxCpus) or 4)
+    if cap > 0 and #requestTrackers >= cap then
+        cpuBusyRound = true
+        if computer.uptime() - capLoggedAt >= 300 then
+            capLoggedAt = computer.uptime()
+            printLog("已佔用 " .. cap .. " 台 CPU（設定的上限），其他等做完再下")
+        end
+        return
+    end
     local candidates = freeCpus()
     if candidates ~= nil and #candidates > 0 then
         local entry = resolvePattern(pattern)

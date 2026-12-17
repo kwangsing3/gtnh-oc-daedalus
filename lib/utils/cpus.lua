@@ -50,15 +50,25 @@ function cpus.list(me)
     return list
 end
 
+--保留 CPU：名稱完全相同，或以設定的名稱開頭都算（使用者要求：設「手動」就保留 手動1、手動5……）。
+--回傳的表照舊用 reserved[名稱] 判斷（開頭比對由 metatable 處理），next(表) 是 nil 表示沒有保留。
 function cpus.reservedSet(text)
-    local set, count = {}, 0
+    local set, count, prefixes = {}, 0, {}
     for name in string.gmatch(tostring(text or ""), "[^,，]+") do
         name = string.match(name, "^%s*(.-)%s*$")
         if name ~= "" then
             set[name] = true
+            prefixes[#prefixes + 1] = name
             count = count + 1
         end
     end
+    setmetatable(set, {__index = function(_, cpuName)
+        if type(cpuName) ~= "string" then return nil end
+        for _, prefix in ipairs(prefixes) do
+            if cpuName:sub(1, #prefix) == prefix then return true end
+        end
+        return nil
+    end})
     return set, count
 end
 
