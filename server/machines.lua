@@ -14,6 +14,14 @@ return function(namespace)
     --每 machineRoundSeconds 秒最多開始一輪：一輪把全部機器排進佇列，每次 update 讀 machineReadsPerUpdate 台，
     --讀完就等到下一輪（以前讀完馬上重讀，機器多時每圈都在等非 direct 呼叫）。
     local roundStartedAt = -math.huge
+    --停機（OFF）或維修中（BROKEN）的機器每 slowMachineSeconds（300）秒才讀一次（使用者定案），其他每輪都讀。
+    --代價：這類機器重新開機或修好後，最久要 5 分鐘畫面才會變。
+    local slowReadAt = {} --[address] = 上次讀這台慢速機器的時間
+    local function isSlow(address)
+        local status = namespace.statuses and namespace.statuses.multiblocks and namespace.statuses.multiblocks[address]
+        local name = type(status) == "table" and type(status.state) == "table" and status.state.name or nil
+        return name == states.OFF.name or name == states.BROKEN.name
+    end
 
     local function nextMachinesToRead()
         local batch = {}
@@ -24,7 +32,16 @@ return function(namespace)
                 if now - roundStartedAt < constants.machineRoundSeconds then break end
                 roundStartedAt = now
                 for address in pairs(namespace.knownMachines or {}) do
-                    table.insert(readQueue, address)
+                    local okSlow, slow = pcall(isSlow, address)
+                    if okSlow and slow then
+                        if now - (slowReadAt[address] or -math.huge) >= constants.slowMachineSeconds then
+                            slowReadAt[address] = now
+                            table.insert(readQueue, address)
+                        end
+                    else
+                        slowReadAt[address] = nil
+                        table.insert(readQueue, address)
+                    end
                 end
                 if #readQueue == 0 then break end
             end
