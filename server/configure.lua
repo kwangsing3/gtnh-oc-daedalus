@@ -45,14 +45,7 @@ local function setConfigure(server)
         table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", server.save))
         local attributeChangeList = {
             {name = "", type = "header"}, --第 1 列是「宣告自己是 Main」勾選框（下面另外畫）
-            {
-                name = "電力緩衝",
-                attribute = "powerAddress",
-                type = "component",
-                defaultValue = "None",
-                componentType = {"gt_machine", "gt_batterybuffer"},
-                nameTable = server.statuses.multiblocks
-            },
+            --電力緩衝（藍波頓）只在電力控制設定頁選（使用者定案），這裡不列
         }
         gui.multiAttributeList(x + 3, oy + 1, page, currentConfigWindow, attributeChangeList, server.serverData)
 

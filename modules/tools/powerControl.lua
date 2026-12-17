@@ -81,7 +81,8 @@ function powerControl.configure(x, y, gui, graphics, renderer, page)
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, powerControlData, nil, nil)
 
-    --電力緩衝（藍波頓／電池箱）：和區網連線設定頁是同一個設定（server.setPowerAddress），選了立刻存檔。
+    --電力緩衝（藍波頓／電池箱）：只在這裡選（使用者定案，區網連線設定頁不再列）；存在區網連線的設定
+    --（server.setPowerAddress，選了立刻存檔），讀值與回報 Main 仍由區網連線做，但只在電力控制啟用時讀。
     local ok, message = pcall(function()
         local row = y + 7
         graphics.context().gpu.setActiveBuffer(page)
@@ -118,7 +119,7 @@ function powerControl.configure(x, y, gui, graphics, renderer, page)
         end, args = {}})
         if current ~= nil and currentName == "無" then currentName = current end
         table.insert(currentConfigWindow, gui.smallButton(x+15, row, gui.truncate(currentName, 40), gui.selectionBox, {x+16, row, choices}))
-        local hint = "適配器貼在藍波頓控制器方塊上，用 OC 纜線接到這台；和區網連線設定頁是同一個設定"
+        local hint = "適配器貼在藍波頓控制器方塊上，用 OC 纜線接到這台；電力控制啟用時才讀電量並回報 Main"
         if #choices == 1 then hint = "找不到 GT 機器：確認適配器貼在藍波頓控制器方塊上，並用 OC 纜線接到這台" end
         graphics.context().gpu.setActiveBuffer(page)
         graphics.text(3, 2 * (row + 1) - 1, gui.truncate(hint, 76), gui.borderColor())
@@ -126,7 +127,7 @@ function powerControl.configure(x, y, gui, graphics, renderer, page)
         if type(reading) == "table" and tonumber(reading.storedEU) and tonumber(reading.EUCapacity) and tonumber(reading.EUCapacity) > 0 then
             graphics.text(3, 2 * (row + 2) - 1, string.format("目前電量：%.1f%%", tonumber(reading.storedEU) / tonumber(reading.EUCapacity) * 100), gui.primaryColor())
         elseif current ~= nil then
-            graphics.text(3, 2 * (row + 2) - 1, "還沒讀到電量（區網連線每輪讀一次）", gui.borderColor())
+            graphics.text(3, 2 * (row + 2) - 1, "還沒讀到電量（每 2 秒讀一次）", gui.borderColor())
         end
     end)
     if not ok then

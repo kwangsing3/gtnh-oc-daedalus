@@ -31,7 +31,10 @@ return function(namespace, uplink, net)
 
     function power.update(isMain)
         --This computer's own power reading. "None" is what the settings page stores when no buffer is chosen.
+        --讀藍波頓統一歸電力控制（使用者定案）：本機有啟用電力控制才讀、才回報；設定一樣是 serverData.powerAddress
         local powerAddress = namespace.serverData.powerAddress
+        local okRuntime, runtime = pcall(require, "core.runtime")
+        if not (okRuntime and runtime.get("modules.tools.powerControl")) then powerAddress = nil end
         local localPower = nil
         if powerAddress and powerAddress ~= "None" then
             local now = computer.uptime()
