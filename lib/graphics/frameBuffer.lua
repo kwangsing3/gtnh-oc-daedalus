@@ -5,9 +5,13 @@
 --  fb:draw(gpu, width, height, function(g) panels.draw(g, width, height, id, data) end)
 --  fb:invalidate()   下次整頁貼（畫面被別的東西蓋過、出錯之後）
 --  fb:free()         放掉緩衝區（離開畫面）
+--  fb:canPatch(gpu, width, height)   上一次整頁畫成功、尺寸沒變（可以只改幾格）
+--  fb:patch(gpu, drawFn)             只畫幾格（例如主機狀態的元件數字）：畫進緩衝區，只把畫到的範圍貼上螢幕
 --畫圖函式拿到的 g 和 gpu 用法一樣：setActiveBuffer(0) 會換成這個緩衝區，set/fill 照畫並記下每列畫了什麼
 --（座標、文字、顏色）。同樣的資料畫出同樣的呼叫，所以每列的紀錄一樣就表示那列沒變。
 --配置緩衝區失敗（VRAM 不夠、舊版 OC 沒有緩衝區）時直接畫在螢幕上，和以前一樣。
+local unicode = require("unicode")
+
 local frameBuffer = {}
 frameBuffer.__index = frameBuffer
 
@@ -22,6 +26,11 @@ end
 
 function frameBuffer:invalidate()
     self.rows = nil
+    self.drawn = false
+end
+
+function frameBuffer:canPatch(gpu, width, height)
+    return self.drawn == true and self.gpu == gpu and self.width == width and self.height == height
 end
 
 --確保有一塊 width × height 的緩衝區；失敗回傳 false（之後不再每輪重試配置，尺寸或 GPU 變了才再試）
@@ -86,8 +95,10 @@ end
 --畫一頁：drawFn(g) 用 g 畫（和 gpu 用法相同）。畫圖出錯時照樣往外丟（呼叫端原本就包 pcall），
 --但先切回螢幕、下次整頁貼。回傳貼上螢幕的列數。
 function frameBuffer:draw(gpu, width, height, drawFn)
+    self.drawn = false
     if not self:ensure(gpu, width, height) then
         drawFn(gpu)
+        self.drawn = true
         return height
     end
     local proxy, rows = recorder(gpu, self.buffer, height)
@@ -112,6 +123,64 @@ function frameBuffer:draw(gpu, width, height, drawFn)
         y = y + 1
     end
     self.rows = signatures
+    self.drawn = true
+    return copied
+end
+
+--只畫幾格：drawFn(g) 只能畫在上一次整頁畫過的位置上。每列只貼畫到的那一段；那幾列的紀錄清掉，
+--下次整頁畫時一定重貼（緩衝區那時是整頁重畫的內容）。沒有緩衝區時直接畫在螢幕上。回傳貼了幾段。
+function frameBuffer:patch(gpu, drawFn)
+    if not self.buffer then
+        drawFn(gpu)
+        return 0
+    end
+    local spans = {}
+    local height, width = self.height, self.width
+    local function touch(x, y, w)
+        if y < 1 or y > height or w < 1 then return end
+        local span = spans[y]
+        if span then
+            span[1], span[2] = math.min(span[1], x), math.max(span[2], x + w - 1)
+        else
+            spans[y] = {x, x + w - 1}
+        end
+    end
+    local buffer = self.buffer
+    local proxy = setmetatable({}, {__index = gpu})
+    function proxy.setActiveBuffer(index)
+        if index == 0 then index = buffer end
+        return gpu.setActiveBuffer(index)
+    end
+    function proxy.getActiveBuffer() return 0 end
+    function proxy.set(x, y, text, vertical)
+        text = tostring(text)
+        if vertical then
+            for i = 0, unicode.len(text) - 1 do touch(x, y + i, 1) end
+        else
+            touch(x, y, unicode.wlen(text))
+        end
+        return gpu.set(x, y, text, vertical)
+    end
+    function proxy.fill(x, y, w, h, char)
+        for row = y, y + h - 1 do touch(x, row, w) end
+        return gpu.fill(x, y, w, h, char)
+    end
+    gpu.setActiveBuffer(buffer)
+    local ok, message = pcall(drawFn, proxy)
+    pcall(gpu.setActiveBuffer, 0)
+    if not ok then
+        self:invalidate()
+        error(message, 0)
+    end
+    local copied = 0
+    for y, span in pairs(spans) do
+        local x1, x2 = math.max(1, span[1]), math.min(width, span[2])
+        if x2 >= x1 then
+            gpu.bitblt(0, x1, y, x2 - x1 + 1, 1, buffer, x1, y)
+            copied = copied + 1
+        end
+        if self.rows then self.rows[y] = false end
+    end
     return copied
 end
 

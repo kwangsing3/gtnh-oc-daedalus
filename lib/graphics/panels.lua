@@ -68,10 +68,13 @@ end
 
 local drawers = {}
 
-local topology = nil
+--主機狀態：定案的網路拓撲面板（lib/graphics/hostPanel.lua），和主機狀態畫面同一個；回傳配置給只改數字用
+local function clock()
+    local ok, text = pcall(os.date, "%H:%M:%S")
+    return ok and text or nil
+end
 function drawers.hosts(gpu, width, height, data)
-    topology = topology or require("server.topology-view")({serverData = {}}, {})
-    topology.render(gpu, width, height + 1, data.hosts or {})
+    return require("lib.graphics.hostPanel").draw(gpu, width, height, data.hosts or {}, {clock = clock()})
 end
 
 --機器：定案的機器監控面板（lib/graphics/machinePanel.lua），問題機器排前、大螢幕自動換頁
@@ -182,6 +185,8 @@ local empty = {}
 function panels.signatureExtra(id)
     local extra = ""
     if id == "machines" then extra = tostring(require("lib.graphics.machinePanel").page()) end
+    --主機狀態右上的更新時間每次檢查都走（只重畫那一格，見 panels.render）
+    if id == "hosts" then extra = extra .. "|" .. tostring(clock()) end
     if empty[id] then
         extra = extra .. "|" .. (lastSeen[id] and tostring(math.floor((computer.uptime() - lastSeen[id]) / 60)) or "never")
     end
@@ -206,6 +211,30 @@ local function drawEmpty(gpu, width, height, id)
     center(y + 3, "本機沒啟用這個模組時，資料從 Main 拿：這台要啟用「區網連線」並連得到 Main", gray)
 end
 
+--畫面配置的記錄：[畫面緩衝] = {key, layout}（只有主機狀態用）
+local partial = setmetatable({}, {__mode = "k"})
+
+--經畫面緩衝畫一個面板（panelMonitor、screens 用）。主機狀態（使用者定案）：拓撲沒變時只改元件數字與更新時間，
+--不重畫框線；拓撲變了、強制重畫或第一次才整頁畫。其他面板一律整頁畫（緩衝只貼有變的列）。錯誤往外丟。
+function panels.render(fb, gpu, width, height, id, data, force)
+    data = data or {}
+    if id == "hosts" and panels.hasData(id, data) then
+        local hostPanel = require("lib.graphics.hostPanel")
+        local key = hostPanel.layoutKey(data.hosts, width, height)
+        local state = partial[fb]
+        if not force and state and state.key == key and fb:canPatch(gpu, width, height) then
+            return fb:patch(gpu, function(g) hostPanel.drawDynamic(g, state.layout, data.hosts, {clock = clock()}) end)
+        end
+        partial[fb] = nil
+        local layout = nil
+        local copied = fb:draw(gpu, width, height, function(g) layout = panels.draw(g, width, height, id, data) end)
+        if type(layout) == "table" then partial[fb] = {key = key, layout = layout} end
+        return copied
+    end
+    partial[fb] = nil
+    return fb:draw(gpu, width, height, function(g) panels.draw(g, width, height, id, data) end)
+end
+
 function panels.draw(gpu, width, height, id, data)
     pcall(gpu.setActiveBuffer, 0)
     gpu.setBackground(0x000000)
@@ -225,7 +254,9 @@ function panels.draw(gpu, width, height, id, data)
         local drawer = reportDrawers[fixedModules[id]]
         drawer(gpu, width, height, entry.data, tostring(entry.host or ""), fixedModules[id])
     elseif drawers[id] then
-        drawers[id](gpu, width, height, data)
+        local result = drawers[id](gpu, width, height, data)
+        gpu.setForeground(white)
+        return result
     else
         local host, module = tostring(id):match("^report|(.-)|(.+)$")
         if host == nil then error("不認得的畫面：" .. tostring(id)) end

@@ -74,12 +74,11 @@ local function draw(force)
     local signature = width .. "x" .. height .. current.id .. panels.signatureExtra(current.id) ..
         (okSig and text or tostring(computer.uptime()))
     if not force and signature == current.signature then return end
+    if current.signature == nil or current.signature:sub(1, 5) == "error" then force = true end
     current.signature = signature
     if force then fb:invalidate() end
     local id = current.id
-    local ok, message = pcall(fb.draw, fb, gpu, width, height, function(g)
-        panels.draw(g, width, height, id, data or {})
-    end)
+    local ok, message = pcall(panels.render, fb, gpu, width, height, id, data or {}, force)
     if not ok then
         current.signature = nil
         drawError(gpu, width, height, message)
