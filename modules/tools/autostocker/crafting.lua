@@ -46,13 +46,14 @@ local cpuSummary = nil -- CPU 概況，currentNetwork() 每 10 秒更新（回�
 local historySize = 30
 local history = {}
 local historySeq = 0
-local function record(pattern, result, amount)
+local function record(pattern, result, amount, why)
     historySeq = historySeq + 1
     history[historySeq] = {
         time = math.floor(os.time()),
         item = getName(pattern) or pattern,
         result = result,
-        amount = math.floor(tonumber(amount) or 0)
+        amount = math.floor(tonumber(amount) or 0),
+        why = why and tostring(why):sub(1, 60) or nil -- 失敗原因（AE 給的原文）
     }
     history[historySeq - historySize] = nil
 end
@@ -156,14 +157,25 @@ end
 -- 沒有空閒 CPU 時：這一輪剩下的項目不再試（等下一輪），提示最多每 300 秒一次
 local cpuBusyRound = false
 local cpuBusyLoggedAt = -math.huge
-local function markFailed(pattern, amount)
+-- 合成追蹤物件（遊戲內 dump 核對過，OC GTNH 的 CraftingStatus）：isDone、isCanceled、isComputing、
+-- hasFailed（回傳 是否失敗, 原因字串；沒失敗時原因是 "no link"）。舊版沒有 hasFailed 就當沒失敗。
+local function failedReason(tracker)
+    local okGet, method = pcall(function() return tracker.hasFailed end)
+    if not okGet or method == nil then return nil end
+    local ok, failed, why = pcall(method)
+    if ok and failed then return tostring(why or "原因不明") end
+    return nil
+end
+
+local function markFailed(pattern, amount, why)
     if not failures[pattern] then
-        printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern), colors.red)
-        record(pattern, "failed", amount)
+        printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern)..(why and ("："..tostring(why)) or ""), colors.red)
+        record(pattern, "failed", amount, why)
     end
     failures[pattern] = true
 end
 
+local lastWhy = nil --這次下單最後一個失敗原因
 local function requestCraft(pattern, amount)
     local candidates = freeCpus()
     if candidates ~= nil and #candidates > 0 then
@@ -175,20 +187,22 @@ local function requestCraft(pattern, amount)
         for _, cpu in ipairs(candidates) do
             if not tried[cpuKey(cpu.name)] then
                 local cpuName = cpu.name
-                local ok, tracker
+                local ok, tracker, requestError
                 if cpuName ~= nil then
-                    ok, tracker = pcall(entry.request, amount, true, cpuName)
+                    ok, tracker, requestError = pcall(entry.request, amount, true, cpuName)
                 else
-                    ok, tracker = pcall(entry.request, amount)
+                    ok, tracker, requestError = pcall(entry.request, amount)
                 end
                 -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
                 if not ok or tracker == nil then
                     shared.forgetPattern(pattern)
-                    markFailed(pattern, amount)
+                    markFailed(pattern, amount, ok and requestError or tracker)
                     return
                 end
                 local okStatus, canceled = pcall(tracker.isCanceled)
-                if okStatus and not canceled then
+                local why = failedReason(tracker)
+                if why then lastWhy = why end
+                if okStatus and not canceled and not why then
                     table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName,
                         cpuKey = cpuKey(cpuName), startTime = computer.uptime(), amount = amount})
                     currentlyCrafting[pattern] = amount
@@ -200,9 +214,10 @@ local function requestCraft(pattern, amount)
                 tried[cpuKey(cpuName)] = true
             end
         end
-        --空閒的 CPU 都試過了：記成下單失敗，下一輪再從最大的開始
+        --空閒的 CPU 都試過了：記成下單失敗（帶 AE 給的原因），下一輪再從最大的開始
         triedCpus[pattern] = nil
-        markFailed(pattern, amount)
+        markFailed(pattern, amount, lastWhy)
+        lastWhy = nil
     elseif candidates ~= nil then
         cpuBusyRound = true
         if computer.uptime() - cpuBusyLoggedAt >= 300 then
@@ -267,6 +282,8 @@ local function checkFinishedTasks()
         if tracker ~= nil then
             local okCanceled, canceled = pcall(tracker.tracker.isCanceled)
             local okDone, done = pcall(tracker.tracker.isDone)
+            local why = failedReason(tracker.tracker)
+            if why and not done then canceled = true end --計畫失敗：照被取消處理（換 CPU 或記失敗）
             local elapsed = computer.uptime() - (tracker.startTime or computer.uptime())
             local timeoutSeconds = (tonumber(config.timeoutMinutes) or 50) * 60
             if not okCanceled or not okDone then
@@ -275,18 +292,21 @@ local function checkFinishedTasks()
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif canceled and elapsed < planSeconds then
-                --下單後很快就被取消：多半是 AE 算不出來（這台 CPU 放不下整個合成計畫，或缺料）。
+                --下單後很快就被取消或失敗：多半是 AE 算不出來（這台 CPU 放不下整個合成計畫，或缺料）。
                 --記下這台，下一輪換下一台較小的 CPU 再試；全部試過才算下單失敗（requestCraft）。
+                if why then lastWhy = why end
                 local tried = triedCpus[tracker.pattern] or {}
                 tried[tracker.cpuKey or cpuKey(tracker.cpuName)] = true
                 triedCpus[tracker.pattern] = tried
                 printLog("換 CPU 重試 "..getName(tracker.pattern)..
-                    (tracker.cpuName and ("（" .. tostring(tracker.cpuName) .. " 算不出來）") or ""), gui.accentColor())
+                    (tracker.cpuName and ("（" .. tostring(tracker.cpuName) .. " 算不出來）") or "")..
+                    (why and ("："..why) or ""), gui.accentColor())
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif canceled then
-                printLog("- "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.accentColor())
-                record(tracker.pattern, "canceled", tracker.amount)
+                printLog("- "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern)..
+                    (why and ("："..why) or ""), gui.accentColor())
+                record(tracker.pattern, why and "failed" or "canceled", tracker.amount, why)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif done then
@@ -342,7 +362,8 @@ local function publishReport()
     }
     local shownHistory = {}
     for seq, entry in pairs(history) do
-        shownHistory[seq] = {time = entry.time, item = reportName(entry.item), result = entry.result, amount = entry.amount}
+        shownHistory[seq] = {time = entry.time, item = reportName(entry.item), result = entry.result, amount = entry.amount,
+            why = entry.why}
     end
     data.history = shownHistory
     -- 合成中的單：[i] = {i 物品名稱（中文）, cpu CPU 名稱, m 已經過分鐘}

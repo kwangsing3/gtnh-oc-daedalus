@@ -88,7 +88,11 @@ local function summarize(data)
     end
     table.sort(s.history, function(a, b) return a.seq > b.seq end)
     local latest = {} --每個物品最近一筆紀錄的結果
-    for i = #s.history, 1, -1 do latest[tostring(s.history[i].entry.item)] = s.history[i].entry.result end
+    local latestWhy = {} --每個物品最近一筆紀錄的失敗原因（AE 給的原文，dev-1.89 起）
+    for i = #s.history, 1, -1 do
+        latest[tostring(s.history[i].entry.item)] = s.history[i].entry.result
+        latestWhy[tostring(s.history[i].entry.item)] = s.history[i].entry.why
+    end
 
     for key, item in pairs(data) do
         if type(key) == "string" and key:sub(1, 5) == "item:" and type(item) == "table" then
@@ -101,7 +105,9 @@ local function summarize(data)
                 s.crafting = s.crafting + 1
             elseif item.f then
                 s.failed = s.failed + 1
-                table.insert(s.need, {name = name(english), short = "缺料", long = "缺料，冷卻後重試"})
+                local why = latestWhy[english]
+                table.insert(s.need, {name = name(english), short = "缺料",
+                    long = why and ("下單失敗：" .. tostring(why)) or "缺料，冷卻後重試"})
             elseif timeoutResults[latest[english]] and not reached then
                 s.timeout = s.timeout + 1
                 table.insert(s.need, {name = name(english), short = "逾時", long = timeoutResults[latest[english]]})
