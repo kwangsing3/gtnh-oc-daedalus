@@ -139,7 +139,7 @@
 - 同時最多佔用 `maxCpus` 台（設定頁「最多佔用CPU」，預設 4，0 = 不限；追蹤中的單一張算一台，滿了這一輪剩下的等下一輪）。保留 CPU 以名稱開頭比對（`cpus.reservedSet`，注魔的挑 CPU 仍用它）。
 - 用任何空閒 CPU，但不用保留給玩家下單的 CPU（設定 `reservedCpus`，逗號分隔的名稱）；有設定保留 CPU 時只用有名字且不在清單的 CPU，沒有可用的就跳過本輪。
 - 開機就讀目標量與樣板並開始補貨，不必先開畫面；設定 `enabled` 關閉時不下單。
-- 記錄追蹤中的製作物件，防止重複下單。
+- 記錄追蹤中的製作物件，防止重複下單。下單前另外檢查（使用者要求）：有忙碌的 CPU `finalOutput()` 是同一個物品（label＋damage；玩家或別的系統下的）就這一輪不下，紀錄「AE 已經在做 物品（CPU 名稱）」每物品最多 300 秒一次（`crafting.lua` 的 `busyMaking`）。只看 finalOutput（pending／active 有中間產物會誤擋）；CPU 沒接合成監控器讀不到，就照常下單；回傳格式照原始碼，未 dump。
 - 同一個 ME 網路只有一台主機下單（`modules/tools/autostockerLease.lua`）：負責的主機每 10 秒在 `constants.autostockerLeasePort`（0xA57）廣播 `autostocker_claim`（網路代號, 主機名稱）；新啟用的先聽 21 秒，聽到就待命，35 秒沒聽到就接手，同時負責時名稱小的留下。網路代號是 CPU 指紋（`getCpus()` 每台的名稱、容量、並行處理器數排序後串起來；使用者選定，不加手動名稱欄；`storage`、`coprocessors` 欄位名稱待遊戲內核對）。待命時 `autostocker.getStatus()` 回傳「待命」與負責主機，主選單顯示在清單與說明分頁（runtime 支援模組的 `getStatus()`、舊介面的 `stop()`）。
 - 逾時取消只取消下單時指定名稱的 CPU（`tracker.cpuName`）；沒指定的單只提示逾時，不用物品名稱猜（會取消到別台或玩家的單）。
 - 回報（`modules.tools.autostocker`）另帶 `power`（ME 控制器電力，AE/t：`injection` 產、`usage` 耗、`idle` 待機、`stored`、`maxStored`，每 10 秒讀、方法不在就略過，未 dump 核對）與 `history`（最近 30 筆補貨紀錄 `[序號] = {time = os.time(), item, result, amount}`，result 存英文：`done`、`failed`、`canceled`、`timeout`、`timeoutKept`、`lost`）。ME 容量與物品種類數 OC 讀不到，不做。

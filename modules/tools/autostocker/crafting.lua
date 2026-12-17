@@ -111,7 +111,7 @@ local function anyFreeCpu()
             if list[i].busy then busy[i] = true else free = true end
         end
     end
-    return free, busy
+    return free, busy, list
 end
 
 -- 認出 AE 挑了哪台 CPU（使用者定案：逾時要自動取消；只看 CPU 忙／閒，在記憶體計時）：
@@ -144,6 +144,29 @@ local function cpuMakes(entry, pattern)
     end
     return false
 end
+-- 重複下單檢查（使用者要求）：有忙碌的 CPU 最後產物（finalOutput）就是這個物品（玩家或別的系統下的），
+-- 這一輪不下。只看 finalOutput，不看 pending／active（那是中間產物，會誤擋）。那台 CPU 沒接合成監控器時
+-- 讀不到（回 nil, "No crafting monitor"），就照常下單。finalOutput 的回傳格式照原始碼（一般物品表），未 dump。
+local function finalOutputOf(entry)
+    if type(entry) ~= "table" or entry.cpu == nil then return nil end
+    local okGet, fn = pcall(function() return entry.cpu.finalOutput end)
+    if not okGet or fn == nil then return nil end
+    local ok, stack = pcall(fn)
+    if ok and type(stack) == "table" then return stack end
+    return nil
+end
+local function busyMaking(list, pattern)
+    local label, damage = patternParts(pattern)
+    for i = 1, #(list or {}) do
+        local entry = list[i]
+        if type(entry) == "table" and entry.busy and stackMatches(finalOutputOf(entry), label, damage) then
+            return entry.name ~= nil and entry.name ~= "" and entry.name or ("#" .. i)
+        end
+    end
+    return nil
+end
+local duplicateLoggedAt = {} -- [物品鍵] = 上次提示的時間
+
 local function cpuFingerprint(entry)
     return tostring(entry.name) .. "|" .. tostring(entry.storage) .. "|" .. tostring(entry.coprocessors)
 end
@@ -273,8 +296,16 @@ local function requestCraft(pattern, amount)
         end
         return
     end
-    local free, busyBefore = anyFreeCpu()
+    local free, busyBefore, cpuList = anyFreeCpu()
     if free == nil then return end
+    local okDup, makingOn = pcall(busyMaking, cpuList, pattern)
+    if okDup and makingOn then
+        if computer.uptime() - (duplicateLoggedAt[pattern] or -math.huge) >= 300 then
+            duplicateLoggedAt[pattern] = computer.uptime()
+            printLog("AE 已經在做 " .. getName(pattern) .. "（CPU " .. tostring(makingOn) .. "），這次不下單")
+        end
+        return
+    end
     if not free then
         cpuBusyRound = true
         if computer.uptime() - cpuBusyLoggedAt >= 300 then
