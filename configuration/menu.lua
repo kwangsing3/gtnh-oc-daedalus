@@ -165,6 +165,7 @@ local settingsEntry = {name = "Daedalus 設定", settings = true}
 local selectModule = nil --defined below (used by the list rows)
 local buildSettingsContent, scrollSettings = nil, nil --settings tab with scrolling, defined above selectModule
 local refreshMenu = nil
+local rebuildMenu = nil --buildMenu（定義在後面）：整頁重建主選單
 
 --Shows text on entry's 說明 tab until another module is opened.
 local function showNotice(entry, text)
@@ -411,6 +412,11 @@ local function stopMonitor()
         renderer.setPrimaryScreen(monitorRestore.primary)
         renderer.setMulticasting(monitorRestore.multicasting)
         monitorRestore = nil
+    end
+    --監控期間換過解析度、整頁畫過面板：回到主選單整頁重建（使用者回報：只刷新的話框線、格子不會重畫）
+    if rebuildMenu and renderer.activeWindow() == "main" then
+        local ok = pcall(rebuildMenu)
+        if ok then return end
     end
     refreshMenu(true)
 end
@@ -1255,6 +1261,7 @@ local function buildMenu()
     context.gpu.fill(1, 1, 160, 50, " ")
     selectModule(entry, detail.tab)
 end
+rebuildMenu = buildMenu
 
 --Redraws whatever changed (statuses, uplink, memory, the 說明／回報來源 tab). force redraws everything.
 refreshMenu = function(force)
