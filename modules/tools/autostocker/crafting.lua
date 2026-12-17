@@ -92,11 +92,12 @@ local function readPower()
     end
 end
 
--- 可以用的空閒 CPU，容量大的在前（使用者定案：CPU 依容量由大到小挑，AE 算不出來就換下一台）。
--- 下單時指定名稱，之後才知道要取消哪一台。保留 CPU（設定裡逗號分隔）一律不用。有設定保留 CPU 時只用
--- 有名字的 CPU：不指定名稱會交給 AE 自己挑，可能挑到保留的那台。規則在 lib/utils/cpus.lua。
--- 回傳候選清單（可能是空的），讀不到 CPU 時回傳 nil。
-local function freeCpus()
+-- 挑 CPU 交給 AE（使用者定案：AE 設成「仅限玩家」的 CPU 不用）。OC 指定 CPU 名稱下單時，AE 不檢查 CPU 的
+-- 允許模式（GTNH AE2 的 CraftingGridCache.submitJob 只在沒指定 CPU 時檢查），也只取第一台同名的；
+-- 不指定時 AE 自己挑：空閒、放得下、不是「仅限玩家」的，協處理器多、容量大的優先（prioritizePower）。
+-- 所以下單一律不指定 CPU。getCpus() 讀不到允許模式，只用來看還有沒有空閒的 CPU。
+-- 回傳 true／false（有沒有空閒的 CPU），讀不到 CPU 時回傳 nil。
+local function anyFreeCpu()
     local me = meInterface()
     if me == nil then return nil end
     local list, reason = cpuLib.list(me)
@@ -104,23 +105,12 @@ local function freeCpus()
         printLog("讀取 CPU 失敗："..tostring(reason), colors.red)
         return nil
     end
-    local ok, candidates = pcall(cpuLib.candidates, list, (cpuLib.reservedSet(config.reservedCpus)))
-    if not ok then return nil end
-    return candidates
+    for i = 1, #list do
+        if type(list[i]) == "table" and not list[i].busy then return true end
+    end
+    return false
 end
-
--- 每個物品這一次補貨試過、AE 算不出來（被取消）的 CPU：[物品鍵] = {[CPU 名稱或 "*"] = true}。
--- 做完一張單就清掉；全部試過還不行才記成下單失敗，下一輪再從最大的開始。
-local triedCpus = {}
-local planSeconds = 60 -- 下單後這麼久內被取消，當成 AE 算不出來（CPU 放不下或缺料），換下一台 CPU
-local function cpuKey(name) return name or "*" end
-
--- 剛指定過的 CPU 名稱：[名稱] = 到期時間。OC 的 request 是非同步的（另一條執行緒算計畫，之後才在伺服器
--- 執行緒 submitJob），剛下的單在 getCpus() 裡那台 CPU 還是空閒；同一輪（同一個 tick 一次最多 10 項）
--- 接著下的單會再挑到同一台，送出時那台已經在忙就被拒絕（request failed (missing resources?)）。
--- 指定過的名稱這段時間內不再挑，等 AE 把它標成忙碌。
-local claimedCpus = {}
-local claimSeconds = 15
+local planSeconds = 60 -- 下單後這麼久內被取消或失敗，當成 AE 排不進去（沒有可用的 CPU 或缺料）
 
 -- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
 local function storedAmount(pattern)
@@ -170,8 +160,15 @@ local function failedReason(tracker)
     local okGet, method = pcall(function() return tracker.hasFailed end)
     if not okGet or method == nil then return nil end
     local ok, failed, why = pcall(method)
-    if ok and failed then return tostring(why or "原因不明") end
-    return nil
+    if not ok or not failed then return nil end
+    why = tostring(why or "原因不明")
+    --OC 的原因（NetworkControl.scala）翻成中文，原文附在後面
+    if why:find("missing resources?", 1, true) then
+        return "沒有可用的 CPU（都在忙、仅限玩家或放不下）(" .. why .. ")"
+    elseif why:find("missing resources", 1, true) then
+        return "缺料，AE 算不出合成計畫 (" .. why .. ")"
+    end
+    return why
 end
 
 local function markFailed(pattern, amount, why)
@@ -182,7 +179,6 @@ local function markFailed(pattern, amount, why)
     failures[pattern] = true
 end
 
-local lastWhy = nil --這次下單最後一個失敗原因
 local capLoggedAt = -math.huge
 local function requestCraft(pattern, amount)
     --同時最多佔用 maxCpus 台（0 = 不限）：追蹤中的單一張佔一台，滿了這一輪剩下的等下一輪
@@ -195,65 +191,36 @@ local function requestCraft(pattern, amount)
         end
         return
     end
-    local candidates = freeCpus()
-    if candidates ~= nil and #candidates > 0 then
-        local entry = resolvePattern(pattern)
-        if entry == nil then return end
-        local tried = triedCpus[pattern] or {}
-        triedCpus[pattern] = tried
-        --容量大的先試；當場失敗（回傳 nil 或馬上取消）就換下一台；剛指定過的 CPU 跳過
-        local now = computer.uptime()
-        local usable = 0
-        for _, cpu in ipairs(candidates) do
-            if not (cpu.name and (claimedCpus[cpu.name] or 0) > now) then usable = usable + 1 end
-        end
-        if usable == 0 then
-            --空閒的 CPU 都剛派過單：這一輪不再下，等下一輪（不算失敗）
-            cpuBusyRound = true
-            return
-        end
-        for _, cpu in ipairs(candidates) do
-            if not tried[cpuKey(cpu.name)] and not (cpu.name and (claimedCpus[cpu.name] or 0) > now) then
-                local cpuName = cpu.name
-                if cpuName then claimedCpus[cpuName] = now + claimSeconds end
-                local ok, tracker, requestError
-                if cpuName ~= nil then
-                    ok, tracker, requestError = pcall(entry.request, amount, true, cpuName)
-                else
-                    ok, tracker, requestError = pcall(entry.request, amount)
-                end
-                -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
-                if not ok or tracker == nil then
-                    shared.forgetPattern(pattern)
-                    markFailed(pattern, amount, ok and requestError or tracker)
-                    return
-                end
-                local okStatus, canceled = pcall(tracker.isCanceled)
-                local why = failedReason(tracker)
-                if why then lastWhy = why end
-                if okStatus and not canceled and not why then
-                    table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName,
-                        cpuKey = cpuKey(cpuName), startTime = computer.uptime(), amount = amount})
-                    currentlyCrafting[pattern] = amount
-                    printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern)..
-                        (cpuName and ("（" .. tostring(cpuName) .. "）") or ""), colors.green)
-                    if failures[pattern] then failures[pattern] = false end
-                    return
-                end
-                tried[cpuKey(cpuName)] = true
-            end
-        end
-        --空閒的 CPU 都試過了：記成下單失敗（帶 AE 給的原因），下一輪再從最大的開始
-        triedCpus[pattern] = nil
-        markFailed(pattern, amount, lastWhy)
-        lastWhy = nil
-    elseif candidates ~= nil then
+    local free = anyFreeCpu()
+    if free == nil then return end
+    if not free then
         cpuBusyRound = true
         if computer.uptime() - cpuBusyLoggedAt >= 300 then
             cpuBusyLoggedAt = computer.uptime()
             printLog("沒有空閒的 CPU 可下單！")
         end
+        return
     end
+    local entry = resolvePattern(pattern)
+    if entry == nil then return end
+    -- 不指定 CPU（見上方 anyFreeCpu 的說明）；第二個參數 prioritizePower = true：協處理器多、容量大的優先
+    local ok, tracker, requestError = pcall(entry.request, amount, true)
+    -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
+    if not ok or tracker == nil then
+        shared.forgetPattern(pattern)
+        markFailed(pattern, amount, ok and requestError or tracker)
+        return
+    end
+    local okStatus, canceled = pcall(tracker.isCanceled)
+    local why = failedReason(tracker)
+    if not okStatus or canceled or why then
+        markFailed(pattern, amount, why)
+        return
+    end
+    table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, startTime = computer.uptime(), amount = amount})
+    currentlyCrafting[pattern] = amount
+    printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern), colors.green)
+    if failures[pattern] then failures[pattern] = false end
 end
 
 local hysteresis = 0.05
@@ -321,15 +288,11 @@ local function checkFinishedTasks()
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif canceled and elapsed < planSeconds then
-                --下單後很快就被取消或失敗：多半是 AE 算不出來（這台 CPU 放不下整個合成計畫，或缺料）。
-                --記下這台，下一輪換下一台較小的 CPU 再試；全部試過才算下單失敗（requestCraft）。
-                if why then lastWhy = why end
-                local tried = triedCpus[tracker.pattern] or {}
-                tried[tracker.cpuKey or cpuKey(tracker.cpuName)] = true
-                triedCpus[tracker.pattern] = tried
-                printLog("換 CPU 重試 "..getName(tracker.pattern)..
-                    (tracker.cpuName and ("（" .. tostring(tracker.cpuName) .. " 算不出來）") or "")..
-                    (why and ("："..why) or ""), gui.accentColor())
+                --下單後很快就被取消或失敗：AE 排不進去（可用的 CPU 都在忙或放不下、缺料）。記成下單失敗，下一輪再試。
+                printLog("F "..tostring(math.floor(tracker.amount or 0)).."x "..getName(tracker.pattern)..
+                    (why and ("："..why) or ""), colors.red)
+                record(tracker.pattern, "failed", tracker.amount, why)
+                failures[tracker.pattern] = true
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif canceled then
@@ -339,7 +302,6 @@ local function checkFinishedTasks()
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif done then
-                triedCpus[tracker.pattern] = nil
                 printLog("R "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.primaryColor())
                 record(tracker.pattern, "done", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
@@ -441,12 +403,11 @@ local function currentNetwork()
         networkId = list and lease.networkFromCpus(list) or nil
         -- CPU 概況（監控面板）：自動補貨用掉幾台、空閒、玩家保留幾台（其中使用中）
         if list then
+            --AE 自己挑 CPU，不知道哪台是補貨用的：補貨用掉幾台＝追蹤中的單數，忙碌的其他台算「其他人用」。
+            --「玩家保留」只算設定頁「保留CPU」開頭相符的名稱（AE 的「仅限玩家」讀不到）。
             local reserved = cpuLib.reservedSet(config.reservedCpus)
-            local mine = {}
-            for _, t in ipairs(requestTrackers) do
-                if t.cpuName then mine[t.cpuName] = true end
-            end
             local summary = {stock = 0, free = 0, reserved = 0, reservedBusy = 0, other = 0}
+            local busy = 0
             for i = 1, #list do
                 local entry = list[i]
                 if entry.name and reserved[entry.name] then
@@ -454,12 +415,12 @@ local function currentNetwork()
                     if entry.busy then summary.reservedBusy = summary.reservedBusy + 1 end
                 elseif not entry.busy then
                     summary.free = summary.free + 1
-                elseif entry.name and mine[entry.name] then
-                    summary.stock = summary.stock + 1
                 else
-                    summary.other = summary.other + 1
+                    busy = busy + 1
                 end
             end
+            summary.stock = math.min(#requestTrackers, busy)
+            summary.other = busy - summary.stock
             cpuSummary = summary
         else
             cpuSummary = nil

@@ -507,7 +507,7 @@ function autostocker.configure(x, y, _, _, _, page)
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 2*(y+9)-1, "保留CPU：逗號分隔，以這些名稱開頭的 CPU 都不用（例如「手動」）", gui.borderColor())
+    graphics.text(3, 2*(y+9)-1, "CPU 由 AE 挑：在 AE 設成「仅限玩家」的不會被補貨用（保留CPU 只影響面板統計）", gui.borderColor())
     graphics.text(3, 2*(y+10)-1, "補貨清單（含其他主機的）在說明分頁的「開啟畫面」修改", gui.borderColor())
     graphics.context().gpu.setActiveBuffer(0)
     renderer.update()
