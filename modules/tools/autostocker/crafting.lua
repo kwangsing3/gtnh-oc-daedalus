@@ -6,6 +6,8 @@
 --   shared.meInterface()     ME 元件或 nil
 --   shared.resolvePattern(k) 樣板或 nil；shared.forgetPattern(k) 清掉快取
 --   shared.printLog(text, color)、shared.getName(pattern)
+--   shared.itemOptions()     每項選項 [物品鍵] = {p 每次下單%, off 停用}
+--   shared.listVersion()     清單版本（任何改動 +1）；shared.searchResult() Main 要的樣板搜尋結果或 nil
 local computer = require("computer")
 local colors = require("lib.graphics.colors")
 local gui = require("lib.graphics.gui")
@@ -24,6 +26,7 @@ local currentlyCrafting = {}
 local lastStored = {} -- [label] = 上次查到的庫存（回報給 Main，讓 Main 的自動補貨看得到這台的補貨清單）
 local requestTrackers = {}
 local failures = {}
+local cpuSummary = nil -- CPU 概況，currentNetwork() 每 10 秒更新（回報在它之前定義，所以先宣告）
 
 -- 最近補貨紀錄（給 Main 的監控牆面板）：[序號] = {time, item, result, amount}，只留最近 historySize 筆。
 -- time：os.time()（遊戲世界時間，各主機一致）；item：物品名稱；amount：下單數量；
@@ -194,7 +197,10 @@ local function doCraftingTasks()
         local label = table.remove(pendingChecks)
         if label == nil then break end
         local stockingLevel = shared.stockingLevels()[label] or 0
-        if stockingLevel > 0 and resolvePattern(label) ~= nil then
+        local options = shared.itemOptions()[label] or {}
+        if options.off then
+            filling[label] = nil -- 停用的項目不補（補貨編輯頁的「啟用：關」）
+        elseif stockingLevel > 0 and resolvePattern(label) ~= nil then
             local stocked = storedAmount(label)
             lastStored[label] = stocked
             if stocked ~= nil then
@@ -204,7 +210,7 @@ local function doCraftingTasks()
                 if stocked < math.ceil(stockingLevel * (1 - hysteresis)) then filling[label] = true end
                 if stocked >= stockingLevel then filling[label] = nil end
                 if filling[label] and ordered <= 0 then
-                    local percent = tonumber(config.batchPercent) or 2
+                    local percent = tonumber(options.p) or tonumber(config.batchPercent) or 2
                     if percent < 1 then percent = 1 elseif percent > 100 then percent = 100 end
                     local batch = math.max(1, math.ceil(stockingLevel * percent / 100))
                     requestCraft(label, math.min(batch, stockingLevel - stocked))
@@ -292,14 +298,24 @@ local function publishReport()
     data.crafts = crafts
     -- 補貨清單：每項一個頂層鍵 "item:<物品鍵>" = {n 名稱, t 目標量, s 上次查到的庫存, c 製作中}，
     -- 頂層分開才不會讓單則回報超過封包上限（report 依頂層鍵切段）。Main 的自動補貨設定頁讀這些顯示與修改。
+    -- p 每次下單%、off 停用（補貨編輯頁的每項選項，沒有就不帶）。
+    -- listVersion／listCount：清單版本與項目數，Main 用來確認收到的清單完整（不對就請這台整包重送）。
+    local options = shared.itemOptions()
+    local count = 0
     for label, level in pairs(shared.stockingLevels()) do
         if type(level) == "number" and level > 0 then
+            local o = options[label] or {}
+            count = count + 1
             data["item:" .. label] = {n = getName(label), t = level, s = lastStored[label],
                 c = (currentlyCrafting[label] or 0) > 0 or nil,
                 f = failures[label] or nil,   -- 下單失敗（多半缺料），冷卻中
-                q = filling[label] or nil}    -- 低於下限、正在分批補（沒在合成就是排隊）
+                q = filling[label] or nil,    -- 低於下限、正在分批補（沒在合成就是排隊）
+                p = o.p, off = o.off}
         end
     end
+    data.listVersion = shared.listVersion()
+    data.listCount = count
+    data.search = shared.searchResult() -- Main 的選樣板搜尋結果 {q, r = {{k, d}}, n, more, loading}
     lastReport = data
     report.publish("modules.tools.autostocker", data)
 end
@@ -311,7 +327,6 @@ end
 
 -- 這台所在 ME 網路的 CPU 指紋（每 10 秒重讀一次）；讀不到 CPU 清單時為 nil（這段時間不下單）
 local networkId, networkReadAt = nil, -math.huge
-local cpuSummary = nil
 local function currentNetwork()
     local now = computer.uptime()
     if now - networkReadAt >= 10 then

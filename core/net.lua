@@ -64,9 +64,13 @@ return function(namespace, uplink)
         if status.mode ~= "direct" and status.mode ~= "relay" then return end
         local full = now - lastFullModuleReport >= constants.moduleFullReportInterval
         if full then lastFullModuleReport = now end
+        -- collect() 送出前就把這次的內容記成「已送」，有一段沒送出去（封包過大、網卡出錯）
+        -- 那段差異就永遠補不回來，要等 300 秒的整包重送；所以有失敗就下一輪整包重送。
+        local failed = false
         for _, text in ipairs(report.collect(full)) do
-            uplink.send("module_report", text)
+            if not uplink.send("module_report", text) then failed = true end
         end
+        if failed then report.resend() end
     end
 
     function net.update(isMain)

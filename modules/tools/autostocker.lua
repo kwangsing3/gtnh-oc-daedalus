@@ -10,16 +10,16 @@ local autostocker = {}
 local gui = require("lib.graphics.gui")
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
+local report = require("lib.utils.report")
 
 local craftablesList = {}
 local stockingLevels = {}
-local windowRefresh = nil
 local currentConfigWindow = {}
-local searchKey = {keyword = ""}
--- inView：是否正在顯示補貨編輯畫面；initialized：編輯畫面的樣板清單是否已讀好（自動補貨本身不需要它）。
--- 兩者都是這個模組自己的 local，不和流體選擇共用。
-local inView = false
+-- initialized：選樣板用的樣板清單是否已讀好（自動補貨本身不需要它）。畫面是否開著看 editor.isOpen()。
+-- 都是這個模組自己的 local，不和流體選擇共用。
 local initialized = false
+local editor -- 補貨編輯頁（modules/tools/autostocker/editor.lua），檔案後面載入
+local function inView() return editor ~= nil and editor.isOpen() end
 -- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
 -- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用；
 -- batchPercent：每次最多下目標量的幾 %（使用者要求，預設 2），不夠的下一輪再補到滿
@@ -50,9 +50,42 @@ local function autoSave()
     saveLevels()
 end
 
-local function save()
+-- 每項的選項（補貨編輯頁）：[物品鍵] = {p 每次下單%（沒有 = 用設定頁的預設）, off = true 停用}，
+-- 另存一份，stockingLevels 的格式不變（舊版照樣讀得到）。version：清單版本，任何改動 +1，
+-- 回報給 Main（listVersion），Main 看到版本變了就請這台整包重送。
+local itemsName = "autostockerItems"
+local itemStore = {version = 0, items = {}}
+local function loadItems()
+    local saved = settings.load(itemsName, nil)
+    if type(saved) == "table" then
+        itemStore.version = tonumber(saved.version) or 0
+        itemStore.items = type(saved.items) == "table" and saved.items or {}
+    end
+end
+local function saveItems()
+    itemStore.version = itemStore.version + 1
+    settings.save(itemsName, itemStore)
+end
+local function setItem(key, target, percent, off)
+    target = math.max(0, math.floor(tonumber(target) or 0))
+    stockingLevels[key] = target > 0 and target or nil
+    percent = tonumber(percent)
+    if percent ~= nil then percent = math.floor(percent) end
+    if percent ~= nil and percent <= 0 then percent = nil end
+    if percent ~= nil and percent > 100 then percent = 100 end
+    if target > 0 and (percent ~= nil or off) then
+        itemStore.items[key] = {p = percent, off = off and true or nil}
+    else
+        itemStore.items[key] = nil
+    end
     saveLevels()
-    if windowRefresh then windowRefresh(searchKey.keyword) end
+    saveItems()
+end
+local function deleteItem(key)
+    stockingLevels[key] = nil
+    itemStore.items[key] = nil
+    saveLevels()
+    saveItems()
 end
 
 --只在開機讀一次，讀進同一個表（輸入框與下單邏輯拿的都是這個表）。
@@ -65,25 +98,13 @@ local function load()
     savedLevels = serialization.serialize(stockingLevels)
 end
 
-local x = 18
-local y = 1
-local width = 50
-local maxLines = graphics.context().height - 12
-local log = {""}
+-- 紀錄：新的在前，最多 maxLines 筆；補貨編輯頁右側顯示（每 2 秒檢查有沒有新的）
+local maxLines = 40
+local log = {}
 
 local function printLog(newline, color)
-    color = color or 0xFFFFFF
-    -- 不在畫面中也記下來，回到畫面時看得到
-    table.insert(log, 1, {text = newline, color = color})
-    if #log > maxLines then
-        table.remove(log, maxLines)
-    end
-    if inView then
-        graphics.rectangle(x+width+1, 3, graphics.context().width-x-width-1, maxLines*2, colors.black)
-        for i = 1, #log-1 do
-            graphics.text(x+width+1, 1+(2*i), log[#log-i].text, log[#log-i].color)
-        end
-    end
+    table.insert(log, 1, {text = tostring(newline), color = color or 0xFFFFFF})
+    while #log > maxLines do table.remove(log) end
 end
 
 -- 查 ME 網路一律經過 meInterface()：優先用 ME 控制器（me_controller），沒有才退回 me_interface
@@ -105,8 +126,6 @@ local function meInterface()
     return nil
 end
 
-local activePattern = ""
-local renderedPattern = ""
 
 local function getName(pattern)
     return string.gmatch(pattern, "[^%|]+")()
@@ -137,132 +156,6 @@ local function wantNames()
         if label then labels[label] = true end
     end
     itemNames.want(labels)
-end
-
-local editorPage = nil
-local saveButton = nil
-local numberInput = {}
-local function stockingEditor()
-    local context = graphics.context()
-    local height = context.height-7
-    if activePattern ~= renderedPattern then
-        if #numberInput ~= 0 then
-            renderer.removeObject(numberInput)
-        end
-        editorPage = gui.listFrame(x+width+1, height-3, context.width - width - 2 - x, 6, "補貨編輯")
-        renderedPattern = activePattern
-        context.gpu.setActiveBuffer(editorPage)
-        graphics.rectangle(2, 5, context.width - width - 4 - x, 6, colors.black) --Clear the background
-        graphics.text(4, 5, "樣板：", gui.accentColor())
-        graphics.text(13, 5, gui.truncate(displayName(activePattern) or "錯誤", context.width - width - 18 - x), 0xFFFFFF)
-        graphics.text(4, 7, "補貨至：", gui.accentColor())
-        context.gpu.setActiveBuffer(0)
-        local buttonWidth = 13
-        graphics.rectangle(x+width+17, 2*height - 1, buttonWidth, 2, colors.black)
-        numberInput = gui.multiAttributeList(x+width+16, height - 1, editorPage, numberInput, {{name = "", attribute = activePattern, type = "number", defaultValue = 0}}, stockingLevels, nil, buttonWidth)
-        saveButton = gui.bigButton(x+width+1, height+3, "加入補貨清單", save, {}, context.width - width - 2 - x, false)
-        local editorPages = numberInput
-        table.insert(editorPages, 1, editorPage)
-        table.insert(editorPages, 1, saveButton)
-        renderer.update(editorPages)
-    end
-end
-
-local function changeActivePattern(patternName)
-    activePattern = patternName
-end
-
-local function filterByLabel(data, keyword)
-    local filtered = {}
-    for key, value in pairs(data) do
-        --英文（不分大小寫）或中文名稱含有關鍵字都算
-        if itemNames.matches(getName(key) or key, keyword) then
-            filtered[key] = value
-        end
-    end
-    return filtered
-end
-
-local function sortByStockLevel(data, stocklevels)
-
-end
-
-local idPages = nil
-local levelPage = nil
-local function displayPatterns(filterString)
-    filterString = filterString or ""
-    local context = graphics.context()
-    local height = context.height-5
-    local maxEntries = height-3
-    context.gpu.fill(x+1, y+1, width-2, height-2, " ")
-    local function formCurrentView(patterns)
-        if idPages ~= nil then
-            renderer.removeObject(idPages)
-        end
-        local buttons = {}
-        local i = 1
-        for uniqueID, _ in pairs(patterns) do
-            local label = displayName(uniqueID)
-            local onActivation = {
-                {
-                    displayName = "編輯補貨數量",
-                    value = changeActivePattern,
-                    args = {uniqueID}
-                }
-            }
-            table.insert(
-                buttons,
-                {name = label, func = gui.selectionBox, args = {x + width / 2, y + i, onActivation}}
-            )
-            i = i + 1
-            if i > maxEntries then break end
-        end
-        idPages = gui.multiButtonList(x, y, buttons, width, height, "樣板", colors.white, true)
-        if levelPage == nil then
-            levelPage = gui.listFrame(1, 1, x - 1, height, "數量")
-        end
-        context.gpu.setActiveBuffer(levelPage)
-        graphics.rectangle(2, 5, x-3, 2*(height)-6, colors.black)
-        local row = 5
-        i = 1
-        for label, _ in pairs(patterns) do
-            local wantedLevel = stockingLevels[label] or 0
-            if wantedLevel > 0 then
-                graphics.text((x)/2 - (#tostring(wantedLevel))/2 + 1, row, tostring(wantedLevel), gui.accentColor())
-            end
-            row = row + 2
-            i = i + 1
-            if i > maxEntries then break end
-        end
-        context.gpu.setActiveBuffer(0)
-    end
-    local filteredPatterns = filterByLabel(craftablesList, filterString)
-    formCurrentView(filteredPatterns)
-    table.insert(idPages, 1, levelPage)
-    renderer.update(idPages)
-end
-
-windowRefresh = displayPatterns
-local function searchBox()
-    local context = graphics.context()
-    local searchFrame = renderer.createObject(x, context.height-4, width, 3)
-    local top = "╭"
-    local middle = "│"
-    local bottom = "╰"
-    for i = 1, width-2 do
-        top = top .. "─"
-        middle = middle .. " "
-        bottom = bottom .. "─"
-    end
-    top = top .. "╮"
-    middle = middle .. "│"
-    bottom = bottom .. "╯"
-    context.gpu.setActiveBuffer(searchFrame)
-    graphics.text(1, 1, top, gui.primaryColor())
-    graphics.text(1, 3, middle, gui.primaryColor())
-    graphics.text(1, 5, bottom, gui.primaryColor())
-    graphics.text(2, 3, "搜尋：", 0xFFFFFF)
-    gui.multiAttributeList(x, context.height-4, searchFrame, currentConfigWindow, {{name = "搜尋：", attribute = "keyword", type = "string", defaultValue = ""}}, searchKey, nil, 35)
 end
 
 -- 樣板對應的物品：OC 1.12.24-GTNH 起 Craftable 的方法改名為 getStack()，舊版是 getItemStack()，
@@ -308,41 +201,10 @@ local batchSeconds = 0.5
 local saveSeconds = 30
 local viewRefreshSeconds = 10
 local slowBatch = 5
-local refreshView -- 在 displayView 之後定義
-local statusX = 34 -- 底部狀態列的起點，在「返回」「重新讀取樣板」兩個按鈕右邊
-
-local loadingScreen = false -- 畫面上是「樣板正在背景讀取」那段說明（還沒有清單），進度條畫在說明下面
-local loadBarRow = 9         -- 進度條所在的螢幕列（說明文字在第 2-4 列）
-local loadBarWidth = 40
-
--- 進度條：總數已知時畫已讀比例；還不知道總數（快速讀法進行中、準備中）時畫來回移動的一小段。
-local function drawLoadBar(gpu, x, y, width, state)
-    local filled, offset = 0, 0
-    local label
-    if state.total ~= nil and state.total > 0 then
-        local ratio = math.min(1, state.index / state.total)
-        filled = math.floor(width * ratio + 0.5)
-        label = string.format("%d%%  已讀 %d / %d 個樣板", math.floor(ratio * 100), state.index, state.total)
-    else
-        local block = math.max(1, math.floor(width / 5))
-        local span = width - block
-        local t = math.floor(computer.uptime() * 4) % (span * 2 + 1)
-        offset = t <= span and t or span * 2 - t
-        filled = block
-        label = "準備中：正在向 ME 要樣板清單（只有這一步會一次讀完）"
-    end
-    gpu.setBackground(0x000000)
-    gpu.setForeground(0x333333)
-    gpu.set(x, y, string.rep("█", width))
-    gpu.setForeground(gui.accentColor())
-    gpu.set(x + offset, y, string.rep("█", filled))
-    gpu.setForeground(0xFFFFFF)
-    gpu.fill(x, y + 1, width + 20, 1, " ")
-    gpu.set(x, y + 1, label)
-end
+local statusX = 46 -- 底部狀態列的起點，在「返回」「重新讀取樣板」「補貨監控」三個按鈕右邊
 
 local function drawLoadStatusUnsafe()
-    if not inView or patternLoad == nil then return end
+    if not inView() or patternLoad == nil then return end
     local context = graphics.context()
     local gpu = context.gpu
     gpu.setActiveBuffer(0)
@@ -352,10 +214,7 @@ local function drawLoadStatusUnsafe()
         progress = string.format("%d%%（%d / %d）", math.floor(math.min(1, patternLoad.index / patternLoad.total) * 100),
             patternLoad.index, patternLoad.total)
     end
-    graphics.text(statusX, 2 * context.height - 1, "樣板背景讀取中，可先離開，晚點再回來看  "..progress, gui.accentColor())
-    if loadingScreen then
-        drawLoadBar(gpu, 3, loadBarRow, math.min(loadBarWidth, x + width - 6), patternLoad)
-    end
+    graphics.text(statusX, 2 * context.height - 1, gui.truncate("樣板背景讀取中，可先離開  "..progress, context.width - statusX), gui.accentColor())
 end
 
 -- 畫面出錯不能打斷讀取或主程式
@@ -389,9 +248,8 @@ local function finishPatternLoad(state)
     settings.save(progressName, {done = true})
     initialized = next(craftablesList) ~= nil
     patternLoad = nil
-    loadingScreen = false
     printLog("已讀取 "..tostring(state.total).." 個樣板", gui.primaryColor())
-    if inView then refreshView() end
+    if editor then editor.patternsChanged() end
 end
 
 local function failPatternLoad(message)
@@ -400,10 +258,9 @@ local function failPatternLoad(message)
         pcall(saveProgress, patternLoad)
     end
     patternLoad = nil
-    loadingScreen = false
     patternLoadFailed = true
     printLog(message, colors.red)
-    if inView then refreshView() end
+    if editor then editor.patternsChanged() end
 end
 
 local function stepPatternLoadUnsafe()
@@ -466,9 +323,9 @@ local function stepPatternLoadUnsafe()
     end
     initialized = next(craftablesList) ~= nil
     -- 清單從無到有時立刻換成清單畫面；之後最多每 viewRefreshSeconds 秒刷新一次（有新樣板才刷）
-    if inView and initialized and ((not before) or (state.added > 0 and now - state.lastView >= viewRefreshSeconds)) then
+    if inView() and initialized and ((not before) or (state.added > 0 and now - state.lastView >= viewRefreshSeconds)) then
         state.lastView, state.added = now, 0
-        refreshView()
+        editor.patternsChanged()
     else
         drawLoadStatus()
     end
@@ -520,15 +377,13 @@ local function resolvePattern(key)
 end
 
 local function returnToMenu()
-    inView = false
-    renderedPattern = "" --下次開畫面重建補貨編輯（物件隨視窗清掉了）
+    if editor then editor.close() end
     saveLevels()
     renderer.switchWindow("main")
     renderer.clearWindow("autostocker")
     renderer.update()
 end
 
--- refresh：讀完樣板後刷新畫面用，這時不自動再開始讀取（避免讀取失敗後一直重試）
 -- 補貨監控：本機的補貨回報畫成一整頁（lib/graphics/stockPanel.lua，和多螢幕的自動補貨面板同一個），
 -- 從自動補貨畫面底部的「補貨監控」開啟；每 2 秒檢查，內容有變才重畫。
 local stockPanel = require("lib.graphics.stockPanel")
@@ -552,18 +407,17 @@ local function drawMonitor(force)
         monitorSignature = nil
     end
 end
-local displayViewRef = nil
 local function closeMonitor()
     monitorOpen, monitorSignature = false, nil
     renderer.switchWindow("main")
     renderer.clearWindow("autostockerMonitor")
-    if displayViewRef then displayViewRef() else renderer.update() end
+    renderer.clearWindow("autostocker")
+    editor.open()
 end
 local function openMonitor()
-    inView = false
+    editor.close()
     renderer.switchWindow("main")
     renderer.clearWindow("autostocker")
-    renderedPattern = ""
     monitorOpen, monitorSignature = true, nil
     renderer.switchWindow("autostockerMonitor")
     gui.smallButton(1, graphics.context().height, "< < < 返回", closeMonitor, {}, nil, gui.primaryColor())
@@ -572,74 +426,17 @@ local function openMonitor()
     lastMonitorDraw = computer.uptime()
 end
 
-local function displayView(refresh)
-    inView = true
-    loadingScreen = false
-    local context = graphics.context()
-    renderer.switchWindow("autostocker")
-    gui.smallButton(1, (context.height), "< < < 返回", returnToMenu, {}, nil, gui.primaryColor())
-    gui.smallButton(33, (context.height), "補貨監控", openMonitor, {}, nil, gui.primaryColor())
-    local divider = renderer.createObject(1, context.height - 1, context.width, 1)
-    context.gpu.setActiveBuffer(divider)
-    local bar = ""
-    for i = 1, context.width do bar = bar .. "▂" end
-    graphics.text(1, 1, bar, gui.borderColor())
-    context.gpu.setActiveBuffer(0)
-    -- 直接檢查，不經 meInterface()，免得同一段提示又寫進右側紀錄而在畫面上出現兩次
-    if not initialized then initialized = loadPatternCache() end
-    if not initialized and meLib.get("getCraftables") == nil then
-        for i, line in ipairs(meMissingLines) do
-            graphics.text(3, 1 + 2 * i, line, i == 1 and colors.red or 0xFFFFFF)
-        end
-    elseif not initialized then
-        -- 還沒有樣板清單：在背景讀，不卡住主程式
-        if patternLoad == nil and not refresh then startPatternLoad() end
-        local lines
-        if patternLoad ~= nil then
-            lines = {
-                "樣板正在背景讀取，第一次需要一些時間。",
-                "可以先離開這個畫面，主程式和補貨照常運作，",
-                "讀到第一批就會先顯示清單，之後邊讀邊加、邊存檔。"
-            }
-        else
-            lines = {
-                "讀取樣板失敗，原因見右側紀錄。",
-                "離開這個畫面再進來會重新讀取。"
-            }
-        end
-        for i, line in ipairs(lines) do
-            graphics.text(3, 1 + 2 * i, line, i == 1 and gui.accentColor() or 0xFFFFFF)
-        end
-        loadingScreen = patternLoad ~= nil
-    else
-        idPages = nil
-        levelPage = nil
-        displayPatterns()
-        searchBox()
-        stockingEditor()
-        gui.smallButton(16, context.height, "重新讀取樣板", startPatternLoad, {}, nil, gui.primaryColor())
-    end
-    renderer.update()
-    drawLoadStatus()
-end
-
-displayViewRef = function() displayView(true) end
-refreshView = function()
-    renderer.switchWindow("main")
-    renderer.clearWindow("autostocker")
-    displayView(true)
+local function displayView()
+    pcall(renderer.clearWindow, "autostocker") -- 第一次開時還沒有這個視窗
+    editor.open()
 end
 
 function autostocker.windowButton()
     return {name = "自動補貨", func = displayView}
 end
 
--- 其他主機的自動補貨（Main 的設定頁）：讀各主機回報的補貨清單，改目標量或開關時送回那台主機
+-- 其他主機的自動補貨（Main 的補貨編輯頁上方切換主機）：讀各主機回報的補貨清單，改動送回那台主機
 -- （server/downlink.lua 的 "autostocker_set"），由那台存檔並自己下單；Main 不替它補。
-local remoteHost = nil
-local remotePage = 1
-local remoteNotice = nil
-
 local function serverModule()
     local okRuntime, runtime = pcall(require, "core.runtime")
     local record = okRuntime and runtime.get("server")
@@ -655,7 +452,7 @@ local function remoteHosts()
         for _, entry in ipairs(list) do
             local data = type(entry.data) == "table" and entry.data["modules.tools.autostocker"]
             if not entry.isLocal and type(data) == "table" then
-                table.insert(hosts, {name = entry.name, data = data, stale = entry.stale})
+                table.insert(hosts, {name = entry.name, data = data, stale = entry.stale, secondsAgo = entry.secondsAgo})
             end
         end
     end
@@ -666,77 +463,6 @@ local function sendRemote(host, change)
     local server = serverModule()
     if server == nil or server.downlink == nil then return false, "區網連線沒有啟用" end
     return server.downlink.send(host, "autostocker_set", change)
-end
-
-local function configureRemote(x, y, page, bottom, refresh)
-    local hosts = remoteHosts()
-    if #hosts == 0 then return end
-    local gpu = graphics.context().gpu
-    gpu.setActiveBuffer(page)
-    graphics.text(3, 2*y-1, "其他主機的自動補貨（改了會送回那台存檔、由它自己下單）", gui.primaryColor())
-    local selected = nil
-    local bx = x + 2
-    for _, host in ipairs(hosts) do
-        if remoteHost == nil then remoteHost = host.name end
-        if host.name == remoteHost then selected = host end
-        local label = tostring(host.name) .. (host.stale and "（過時）" or "")
-        table.insert(currentConfigWindow, gui.smallButton(bx, y+1, label, function()
-            remoteHost, remotePage, remoteNotice = host.name, 1, nil
-            refresh()
-        end, nil, nil, host.name == remoteHost and gui.accentColor() or gui.primaryColor()))
-        bx = bx + gui.textWidth(label) + 3
-    end
-    if selected == nil then return end
-    local data = selected.data
-    local role = data.role == "standby" and ("待命（負責：" .. tostring(data.owner or "?") .. "）") or (data.enabled and "負責下單" or "自動下單關閉")
-    gpu.setActiveBuffer(page)
-    graphics.text(3, 2*(y+2)-1, gui.truncate(role .. "　追蹤中 " .. tostring(data.tracking or 0) .. "　失敗 " .. tostring(data.failed or 0), 47), gui.borderColor())
-    table.insert(currentConfigWindow, gui.smallButton(x+52, y+2, data.enabled and "關閉自動下單" or "開啟自動下單", function()
-        local ok, reason = sendRemote(selected.name, {enabled = not data.enabled})
-        remoteNotice = ok and "已送出，下次回報（約 10 秒）會更新" or ("送出失敗：" .. tostring(reason))
-        refresh()
-    end))
-    local items = {}
-    for key, value in pairs(data) do
-        local label = type(key) == "string" and key:match("^item:(.+)$")
-        if label and type(value) == "table" then table.insert(items, {label = label, item = value}) end
-    end
-    table.sort(items, function(a, b) return tostring(a.item.n) < tostring(b.item.n) end)
-    local top = y + 4
-    local rows = math.max(1, bottom - top)
-    local pages = math.max(1, math.ceil(#items / rows))
-    if remotePage > pages then remotePage = pages end
-    gpu.setActiveBuffer(page)
-    if remoteNotice then graphics.text(3, 2*(y+3)-1, gui.truncate(remoteNotice, 60), gui.accentColor()) end
-    if #items == 0 then
-        graphics.text(3, 2*top-1, "這台沒有設定目標量", gui.borderColor())
-        return
-    end
-    for i = 1, rows do
-        local entry = items[(remotePage - 1) * rows + i]
-        if entry == nil then break end
-        local row = top + i - 1
-        local item = entry.item
-        local stored = item.s and tostring(math.floor(item.s)) or "?"
-        local low = item.s and item.t and item.s < item.t
-        gpu.setActiveBuffer(page)
-        graphics.text(3, 2*row-1, gui.truncate(itemNames.display(tostring(item.n or entry.label)), 30), item.c and gui.accentColor() or 0xFFFFFF)
-        graphics.text(34, 2*row-1, stored .. " / ", low and colors.red or gui.borderColor())
-        table.insert(currentConfigWindow, gui.smallButton(x + 34 + gui.textWidth(stored .. " / "), row, tostring(math.floor(item.t or 0)), function()
-            local value = gui.numberInput(x + 35 + gui.textWidth(stored .. " / "), row, 12, item.t or 0, true, "", 0)
-            if value ~= nil and value ~= (item.t or 0) then
-                local ok, reason = sendRemote(selected.name, {label = entry.label, target = value})
-                remoteNotice = ok and ("已送出：" .. itemNames.display(tostring(item.n)) .. " 目標 " .. tostring(value) .. "（0 = 不補）") or ("送出失敗：" .. tostring(reason))
-            end
-            refresh()
-        end))
-    end
-    if pages > 1 then
-        gpu.setActiveBuffer(page)
-        graphics.text(3, 2*bottom-1, "第 " .. remotePage .. "/" .. pages .. " 頁", gui.borderColor())
-        table.insert(currentConfigWindow, gui.smallButton(x+16, bottom, "上一頁", function() remotePage = math.max(1, remotePage - 1) refresh() end))
-        table.insert(currentConfigWindow, gui.smallButton(x+26, bottom, "下一頁", function() remotePage = math.min(pages, remotePage + 1) refresh() end))
-    end
 end
 
 function autostocker.configure(x, y, _, _, _, page)
@@ -750,25 +476,45 @@ function autostocker.configure(x, y, _, _, _, page)
         {name = "每次下單(%)", attribute = "batchPercent", type = "number", defaultValue = 2, minValue = 1, maxValue = 100},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
-    local function refresh()
-        renderer.removeObject(currentConfigWindow)
-        currentConfigWindow = {}
-        local gpu = graphics.context().gpu
-        gpu.setActiveBuffer(page)
-        gpu.fill(1, y + 1, 200, math.max(1, tonumber(ySize) - 5 - y), " ")
-        autostocker.configure(x, y, gui, graphics, renderer, page)
-    end
-    local ok, message = pcall(configureRemote, x, y + 8, page, y + tonumber(ySize) - 6, refresh)
-    if not ok then
-        graphics.context().gpu.setActiveBuffer(page)
-        graphics.text(3, 2*(y+8)-1, gui.truncate("其他主機的自動補貨讀取失敗：" .. tostring(message), 60), colors.red)
-    end
+    graphics.context().gpu.setActiveBuffer(page)
+    graphics.text(3, 2*(y+8)-1, "補貨清單（含其他主機的）在說明分頁的「開啟畫面」修改", gui.borderColor())
     graphics.context().gpu.setActiveBuffer(0)
     renderer.update()
     return currentConfigWindow
 end
 
--- 子主機：收 Main 送來的設定（{label, target} 或 {enabled}），存檔後照常由這台下單。
+-- 子主機：收 Main 送來的設定，存檔後照常由這台下單（這台的清單是正本）。
+--   {label, target[, p, off]}：設定目標量（0 = 刪除）與每項選項；舊版 Main 只送 {label, target}，選項不動
+--   {label, delete = true}：刪除；{enabled}：開關自動下單
+--   {resend = true}：下次回報整包重送（Main 發現版本或項目數對不上）
+--   {search = 關鍵字}：在這台的樣板清單搜尋，結果放進回報的 search，給 Main 的選樣板用
+local searchResult = nil
+local searchLimitBytes = 4500 -- 結果是一個頂層鍵，序列化後要在單段回報上限（6000）以內
+local function searchPatterns(keyword)
+    keyword = tostring(keyword or "")
+    local result = {q = keyword, r = {}, n = 0}
+    if not initialized then
+        result.loading = patternLoad and patternLoad.total and string.format("%d / %d", patternLoad.index, patternLoad.total)
+            or (patternLoad and "準備中" or "沒有樣板清單，到那台按「重新讀取樣板」")
+    end
+    local matches = {}
+    for key in pairs(craftablesList) do
+        local label = getName(key) or key
+        if itemNames.matches(label, keyword) then
+            table.insert(matches, {k = key, d = itemNames.display(label)})
+        end
+    end
+    table.sort(matches, function(a, b) return a.d < b.d end)
+    result.n = #matches
+    local size = 0
+    for _, m in ipairs(matches) do
+        size = size + #m.k + #m.d + 16
+        if size > searchLimitBytes then result.more = true break end
+        table.insert(result.r, m)
+    end
+    return result
+end
+
 local remoteHandlerSet = false
 local function registerRemoteHandler()
     if remoteHandlerSet then return end
@@ -777,16 +523,30 @@ local function registerRemoteHandler()
     remoteHandlerSet = true
     server.downlink.on("autostocker_set", function(change)
         if type(change) ~= "table" then return end
-        if type(change.label) == "string" and tonumber(change.target) then
-            local target = math.max(0, math.floor(tonumber(change.target)))
-            stockingLevels[change.label] = target > 0 and target or nil
-            settings.save("stockingLevels", stockingLevels)
-            printLog("Main 改了目標量：" .. tostring(displayName(change.label)) .. " → " .. target, gui.accentColor())
+        if type(change.label) == "string" and (change.delete or tonumber(change.target)) then
+            local target = change.delete and 0 or math.max(0, math.floor(tonumber(change.target)))
+            if target <= 0 then
+                deleteItem(change.label)
+                printLog("Main 刪除了補貨單：" .. tostring(displayName(change.label)), gui.accentColor())
+            else
+                local options = itemStore.items[change.label] or {}
+                local percent, off = options.p, options.off
+                if change.p ~= nil then percent = tonumber(change.p) end
+                if change.off ~= nil then off = change.off and true or false end
+                setItem(change.label, target, percent, off)
+                printLog("Main 改了補貨單：" .. tostring(displayName(change.label)) .. " → " .. target, gui.accentColor())
+            end
+            if editor then editor.redraw() end
         end
         if change.enabled ~= nil then
             config.enabled = change.enabled and true or false
             saveConfig()
             printLog("Main " .. (config.enabled and "開啟" or "關閉") .. "了自動下單", gui.accentColor())
+        end
+        if change.resend then report.resend() end
+        if change.search ~= nil then
+            local ok, result = pcall(searchPatterns, change.search)
+            searchResult = ok and result or {q = tostring(change.search), r = {}, n = 0, loading = "搜尋出錯：" .. tostring(result)}
         end
     end)
 end
@@ -799,23 +559,57 @@ crafting = require("modules.tools.autostocker.crafting")({
     resolvePattern = resolvePattern,
     forgetPattern = function(pattern) resolved[pattern] = nil end,
     printLog = printLog,
-    getName = getName
+    getName = getName,
+    itemOptions = function() return itemStore.items end,
+    listVersion = function() return itemStore.version end,
+    searchResult = function() return searchResult end
+})
+
+local namesEpoch = 0
+editor = require("modules.tools.autostocker.editor")({
+    config = config,
+    stockingLevels = function() return stockingLevels end,
+    itemOptions = function() return itemStore.items end,
+    listVersion = function() return itemStore.version end,
+    setItem = setItem,
+    deleteItem = deleteItem,
+    setEnabled = function(value)
+        config.enabled = value and true or false
+        saveConfig()
+    end,
+    reportData = function() return crafting.reportData() end,
+    remoteHosts = remoteHosts,
+    sendRemote = sendRemote,
+    craftablesList = function() return craftablesList end,
+    patternStatus = function()
+        local loading = nil
+        if patternLoad ~= nil then
+            loading = (patternLoad.total and patternLoad.total > 0)
+                and string.format("%d%%（%d / %d）", math.floor(math.min(1, patternLoad.index / patternLoad.total) * 100), patternLoad.index, patternLoad.total)
+                or "準備中"
+        end
+        if not initialized then initialized = loadPatternCache() end
+        return {initialized = initialized, loading = loading,
+            meMissing = meLib.get("getCraftables") == nil and meMissingLines or nil}
+    end,
+    startPatternLoad = function() startPatternLoad() end,
+    namesEpoch = function() return namesEpoch end,
+    getLog = function() return log end,
+    getName = getName,
+    back = returnToMenu,
+    openMonitor = openMonitor,
+    drawStatus = function() drawLoadStatus() end
 })
 
 -- 主選單：待命或確認中時顯示在模組清單與說明分頁（見 core/runtime.lua 的 getStatus）
 autostocker.getStatus = crafting.getStatus
 autostocker.stop = crafting.stop
 
-local lastKeyword = searchKey.keyword
 local namesReading = false
 local namesMissingShown = false
 function autostocker.update(data)
-    if inView and data ~= nil then
+    if inView() and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
-    end
-    if inView and (lastKeyword ~= searchKey.keyword) then
-        displayPatterns(searchKey.keyword)
-        lastKeyword = searchKey.keyword
     end
     if monitorOpen and computer.uptime() - lastMonitorDraw >= 2 then
         lastMonitorDraw = computer.uptime()
@@ -825,8 +619,9 @@ function autostocker.update(data)
     pcall(resumePatternLoad)
     stepPatternLoad() -- 背景讀樣板，每次只做一步
     crafting.update()
-    stockingEditor()
     autoSave()
+    local okTick, tickError = pcall(editor.tick)
+    if not okTick and tostring(tickError):find("interrupted") then error(tickError, 0) end
     --中文名稱：樣板清單有變就登記要查的名稱，背景每次讀幾百行；讀完一輪、畫面開著時刷新一次
     pcall(wantNames)
     local okNames, reading = pcall(itemNames.step)
@@ -838,12 +633,14 @@ function autostocker.update(data)
         if reading then namesReading = true
         elseif namesReading then
             namesReading = false
-            if inView and initialized and windowRefresh then pcall(windowRefresh, searchKey.keyword) end
+            namesEpoch = namesEpoch + 1
+            pcall(editor.namesChanged)
         end
     end
 end
 
 loadConfig()
 load() -- 開機就讀目標量，不必先開畫面
+loadItems()
 
 return autostocker
