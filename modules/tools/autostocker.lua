@@ -11,6 +11,7 @@ local gui = require("lib.graphics.gui")
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
 local report = require("lib.utils.report")
+local hostname = require("lib.utils.hostname")
 
 local craftablesList = {}
 local patternEpoch = 0 -- 樣板清單每改一次 +1（選樣板的型態分類據此重算）
@@ -468,8 +469,10 @@ function autostocker.windowButton()
     return {name = "自動補貨", func = displayView}
 end
 
--- 其他主機的自動補貨（Main 的補貨編輯頁上方切換主機）：讀各主機回報的補貨清單，改動送回那台主機
--- （server/downlink.lua 的 "autostocker_set"），由那台存檔並自己下單；Main 不替它補。
+-- 其他主機的自動補貨（補貨編輯頁上方切換主機）：讀各主機回報的補貨清單，改動送回那台主機
+-- （經 Main 轉送的 "autostocker_set"，見 modules/tools/autostocker/remote.lua），由那台存檔並自己下單。
+-- 以前只有 Main 能看、能改；現在任何一台（含子主機改 Main 或別台子主機）都經 Main 轉送（使用者定案）。
+local remote = require("modules.tools.autostocker.remote")
 local function serverModule()
     local okRuntime, runtime = pcall(require, "core.runtime")
     local record = okRuntime and runtime.get("server")
@@ -477,25 +480,17 @@ local function serverModule()
 end
 
 local function remoteHosts()
-    local server = serverModule()
-    if server == nil or server.getModuleReports == nil or not (server.isMain and server.isMain()) then return {} end
-    local ok, list = pcall(server.getModuleReports)
+    local ok, list = pcall(remote.hosts)
     local hosts = {}
-    if ok and type(list) == "table" then
-        for _, entry in ipairs(list) do
-            local data = type(entry.data) == "table" and entry.data["modules.tools.autostocker"]
-            if not entry.isLocal and type(data) == "table" then
-                table.insert(hosts, {name = entry.name, data = data, stale = entry.stale, secondsAgo = entry.secondsAgo})
-            end
-        end
+    for _, entry in ipairs(ok and type(list) == "table" and list or {}) do
+        if not entry.isLocal and entry.name ~= hostname.get() then table.insert(hosts, entry) end
     end
     return hosts
 end
 
 local function sendRemote(host, change)
-    local server = serverModule()
-    if server == nil or server.downlink == nil then return false, "區網連線沒有啟用" end
-    return server.downlink.send(host, "autostocker_set", change)
+    if type(change) == "table" and change.search ~= nil then return remote.search(host, change) end
+    return remote.send(host, change)
 end
 
 function autostocker.configure(x, y, _, _, _, page)
@@ -576,32 +571,38 @@ local function registerRemoteHandler()
     local server = serverModule()
     if server == nil or server.downlink == nil then return end
     remoteHandlerSet = true
-    server.downlink.on("autostocker_set", function(change)
+    server.downlink.on("autostocker_set", function(change, from)
         if type(change) ~= "table" then return end
+        --誰改的寫進紀錄（舊版 Main 送的沒有 from，寫 Main）
+        local who = tostring(change.from or from or "Main")
         if type(change.label) == "string" and (change.delete or tonumber(change.target)) then
             local target = change.delete and 0 or math.max(0, math.floor(tonumber(change.target)))
             if target <= 0 then
                 deleteItem(change.label)
-                printLog("Main 刪除了補貨單：" .. tostring(displayName(change.label)), gui.accentColor())
+                printLog(who .. " 刪除了補貨單：" .. tostring(displayName(change.label)), gui.accentColor())
             else
                 local options = itemStore.items[change.label] or {}
                 local percent, off = options.p, options.off
                 if change.p ~= nil then percent = tonumber(change.p) end
                 if change.off ~= nil then off = change.off and true or false end
                 setItem(change.label, target, percent, off)
-                printLog("Main 改了補貨單：" .. tostring(displayName(change.label)) .. " → " .. target, gui.accentColor())
+                printLog(who .. " 改了補貨單：" .. tostring(displayName(change.label)) .. " → " .. target, gui.accentColor())
             end
             if editor then editor.redraw() end
         end
         if change.enabled ~= nil then
             config.enabled = change.enabled and true or false
             saveConfig()
-            printLog("Main " .. (config.enabled and "開啟" or "關閉") .. "了自動下單", gui.accentColor())
+            printLog(who .. " " .. (config.enabled and "開啟" or "關閉") .. "了自動下單", gui.accentColor())
         end
         if change.resend then report.resend() end
         if change.search ~= nil then
             local ok, result = pcall(searchPatterns, change)
             searchResult = ok and result or {q = tostring(change.search), r = {}, n = 0, loading = "搜尋出錯：" .. tostring(result)}
+            --問的那台帶了 reply：立刻單獨回那一頁（經 Main），不等 10 秒一次的回報
+            if type(change.reply) == "string" and server.downlink.request then
+                pcall(server.downlink.request, change.reply, "autostocker_search_result", {host = hostname.get(), result = searchResult})
+            end
         end
     end)
 end
@@ -636,6 +637,7 @@ editor = require("modules.tools.autostocker.editor")({
     reportData = function() return crafting.reportData() end,
     remoteHosts = remoteHosts,
     sendRemote = sendRemote,
+    searchResult = function(host) return remote.searchResult(host) end,
     craftablesList = function() return craftablesList end,
     patternTypeIndex = patternTypeIndex,
     patternStatus = function()

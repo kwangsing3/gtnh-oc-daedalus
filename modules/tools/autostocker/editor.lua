@@ -5,6 +5,10 @@
 -- 子主機的清單以子主機為正本：Main 的改動經 downlink "autostocker_set" 送過去，
 -- 那一列顯示「同步中」直到子主機的回報對上；回報帶清單版本與項目數，對不上就請子主機整包重送。
 -- local editor = require("modules.tools.autostocker.editor")(shared)，shared 見 modules/tools/autostocker.lua。
+-- 遠端模式（shared.remoteOnly，modules/tools/autostocker/remoteEditor.lua）：本機沒跑自動補貨也能開（顯示端、平板），
+-- 沒有「本機」，只能選有回報自動補貨的主機；不碰 ME、不讀樣板，選樣板一律請那台篩選並回傳那一頁。
+-- 搜尋：shared.searchResult(主機) 是那台立刻回的結果（新版），沒有時退回讀它回報裡的 search（舊版，約 10 秒）；
+-- 3 秒沒回應就寫出來並給「重試」。送不出去（沒連上、沒路徑）立刻顯示。
 local computer = require("computer")
 local serialization = require("serialization")
 local graphics = require("lib.graphics.graphics")
@@ -24,7 +28,10 @@ local pendingSeconds = 60   -- 送出後這麼久子主機還沒對上就標「�
 local resendSeconds = 30    -- 請子主機整包重送的最短間隔
 
 local open = false
-local host = nil            -- nil = 本機，否則子主機名稱
+local host = nil            -- nil = 本機，否則子主機名稱（遠端模式一定是主機名稱）
+local remoteOnly = shared.remoteOnly and true or false
+local windowName = shared.windowName or "autostocker"
+local replyWaitSeconds = 3  -- 搜尋送出後這麼久沒回應就提示並給重試
 local mode = "list"         -- "list" 清單、"pick" 選樣板
 local page, pickPage = 1, 1
 local draft = nil           -- 編輯中的補貨單 {key, target, p, off, isNew}
@@ -104,7 +111,10 @@ end
 
 -- 目前選的主機的回報：本機用最近一次的回報，子主機用 Main 收到的
 local function hostRecord()
-    if host == nil then return shared.reportData() or {}, nil end
+    if host == nil then
+        if remoteOnly then return nil, nil end
+        return shared.reportData() or {}, nil
+    end
     for _, entry in ipairs(shared.remoteHosts()) do
         if entry.name == host then return entry.data or {}, entry end
     end
@@ -138,7 +148,8 @@ local function buildItems()
     if data == nil then return items, byKey, nil end
     local function add(key, it)
         it.key = key
-        it.label = shared.getName(key) or key
+        --子主機回報帶英文名稱 n：本機查不到（平板沒有樣板清單）時用它
+        it.label = shared.getName(key) or it.n or key
         it.name = itemNames.display(it.label)
         table.insert(items, it)
         byKey[key] = it
@@ -157,7 +168,8 @@ local function buildItems()
         for k, v in pairs(data) do
             local key = type(k) == "string" and k:match("^item:(.+)$")
             if key and type(v) == "table" then
-                add(key, {t = tonumber(v.t) or 0, p = v.p, off = v.off, s = v.s, c = v.c, f = v.f, q = v.q})
+                add(key, {t = tonumber(v.t) or 0, p = v.p, off = v.off, s = v.s, c = v.c, f = v.f, q = v.q,
+                    n = type(v.n) == "string" and v.n or nil})
                 wanted[shared.getName(key) or key] = true
             end
         end
@@ -216,9 +228,14 @@ local resultCache = {}
 local function pickResults()
     if host ~= nil then
         local data = hostRecord()
-        local search = type(data) == "table" and data.search or nil
-        if type(search) ~= "table" or search.q ~= keyword or (search.ty ~= nil and search.ty ~= pickType)
-            or (search.all ~= nil and (search.all and true or false) ~= showAll) or (search.pg ~= nil and search.pg ~= pickPage) then
+        local function matches(search)
+            return type(search) == "table" and search.q == keyword and (search.ty == nil or search.ty == pickType)
+                and (search.all == nil or (search.all and true or false) == showAll) and (search.pg == nil or search.pg == pickPage)
+        end
+        --那台立刻回的結果優先，沒有（舊版）才用它回報裡的
+        local search = shared.searchResult and shared.searchResult(host) or nil
+        if not matches(search) then search = type(data) == "table" and data.search or nil end
+        if not matches(search) then
             return nil, search, {}
         end
         local list = {}
@@ -270,7 +287,7 @@ local function saveDraft()
             pending[host][d.key] = {expect = {t = d.target, p = d.p, off = d.off and true or false}, sentAt = computer.uptime()}
             setNotice("已送給 " .. host .. "，等它回報確認")
         else
-            setNotice("送出失敗：" .. tostring(reason), red)
+            setNotice("送不出去：" .. tostring(reason), red)
         end
     end
     draft, mode = nil, "list"
@@ -296,7 +313,7 @@ local function deleteDraft()
             pending[host][d.key] = {expect = {deleted = true}, sentAt = computer.uptime()}
             setNotice("已請 " .. host .. " 刪除，等它回報確認")
         else
-            setNotice("送出失敗：" .. tostring(reason), red)
+            setNotice("送不出去：" .. tostring(reason), red)
         end
     end
     draft, confirmDelete = nil, false
@@ -309,6 +326,7 @@ local function cancelDraft()
 end
 
 local function switchHost(name)
+    if remoteOnly and name == nil then return end
     host, page, pickPage, draft, confirmDelete, notice = name, 1, 1, nil, false, nil
     mode = "list"
     if name ~= nil then requestResend(name, true) end
@@ -320,7 +338,7 @@ local function sendSearch()
     local rows = L and L.rows or 20
     local ok, reason = shared.sendRemote(host, {search = keyword, type = pickType, all = showAll, page = pickPage, rows = rows})
     searchSentAt = computer.uptime()
-    if not ok then setNotice("搜尋送出失敗：" .. tostring(reason), red) end
+    if not ok then setNotice("搜尋送不出去：" .. tostring(reason), red) else notice = nil end
 end
 
 local function openPicker()
@@ -363,7 +381,11 @@ local function emptyText(list, search)
             or (search.ty ~= nil and search.ty ~= pickType) then
             local waited = searchSentAt and (computer.uptime() - searchSentAt) or 0
             if waited > 40 then return {"等不到 " .. host .. " 的搜尋結果；那台可能是舊版，更新後再試。"} end
-            return {"搜尋中…（等 " .. host .. " 回報，約 10 秒）"}
+            if waited > replyWaitSeconds then
+                return {"查詢中…… " .. replyWaitSeconds .. " 秒沒有回應：可能超出無線範圍，或 " .. host .. " 是舊版（約 10 秒）。",
+                    "按下方「重試」再送一次。"}
+            end
+            return {"查詢中……"}
         end
         if search.loading then return {host .. " 的樣板還沒讀好：" .. tostring(search.loading)} end
         return {"沒有符合的樣板。"}
@@ -482,12 +504,19 @@ local function fillPage()
 end
 
 local function drawHeader(record)
-    put(2, 1, "自動補貨 · 補貨清單", gui.primaryColor())
+    local title = remoteOnly and "遠端補貨" or "自動補貨 · 補貨清單"
+    put(2, 1, title, gui.primaryColor())
     local hosts = shared.remoteHosts()
-    local bx = 2 + gui.textWidth("自動補貨 · 補貨清單") + 3
+    local bx = 2 + gui.textWidth(title) + 3
+    if remoteOnly and #hosts == 0 then
+        local reason = shared.hostsProblem and shared.hostsProblem() or nil
+        put(bx, 1, gui.truncate(reason or "還沒有主機回報自動補貨", math.max(1, L.w - bx)), yellow)
+    end
     if #hosts > 0 then
-        btn(bx, 1, "本機", function() switchHost(nil) end, nil, host == nil and gui.accentColor() or gui.primaryColor())
-        bx = bx + gui.textWidth("本機") + 3
+        if not remoteOnly then
+            btn(bx, 1, "本機", function() switchHost(nil) end, nil, host == nil and gui.accentColor() or gui.primaryColor())
+            bx = bx + gui.textWidth("本機") + 3
+        end
         for _, entry in ipairs(hosts) do
             local label = tostring(entry.name) .. (entry.stale and "（過時）" or "")
             if bx + gui.textWidth(label) + 2 > L.w then break end
@@ -497,6 +526,7 @@ local function drawHeader(record)
         end
     end
     -- 第 2 列：這台的角色與自動下單開關
+    if remoteOnly and host == nil then return end
     local data = host == nil and (shared.reportData() or {}) or ((record and record.data) or {})
     local enabled
     if host == nil then enabled = shared.config.enabled and true or false else enabled = data.enabled and true or false end
@@ -512,7 +542,7 @@ local function drawHeader(record)
             shared.setEnabled(not shared.config.enabled)
         else
             local ok, reason = shared.sendRemote(host, {enabled = not enabled})
-            setNotice(ok and "已送出，下次回報（約 10 秒）會更新" or ("送出失敗：" .. tostring(reason)), ok and nil or red)
+            setNotice(ok and "已送出，下次回報（約 10 秒）會更新" or ("送不出去：" .. tostring(reason)), ok and nil or red)
         end
         redraw()
     end, 14, enabled and green or yellow)
@@ -654,7 +684,7 @@ local function footerText(count)
     if mode == "pick" and pickMeta.cut then table.insert(parts, "這頁太長，只列出一部分") end
     local version = host == nil and shared.listVersion() or (type(data) == "table" and data.listVersion)
     if version then table.insert(parts, "清單版本 v" .. tostring(version)) end
-    if record then
+    if record and tonumber(record.secondsAgo) then
         local ago = math.floor(tonumber(record.secondsAgo) or 0)
         table.insert(parts, "上次同步 " .. (ago < 60 and (ago .. " 秒前") or (math.floor(ago / 60) .. " 分前")))
     end
@@ -665,11 +695,13 @@ local function drawFooter(count)
     local x = L.footerX or 40
     local width = L.w - x
     if width <= 4 then return end
-    local text = gui.truncate(footerText(count), width)
+    --窄螢幕（平板）沒有右側說明欄：提示（送出結果、送不出去）放這一列
+    local showNotice = notice ~= nil and not L.wide and draft == nil
+    local text = gui.truncate(showNotice and notice or footerText(count), width)
     if text == footerSig then return end
     footerSig = text
     gpu().fill(x, L.pagerY, width, 1, " ")
-    put(x, L.pagerY, text, grey)
+    put(x, L.pagerY, text, showNotice and noticeColor or grey)
 end
 
 local logSig = nil
@@ -679,7 +711,7 @@ local function panelLog(x, y, width, bottom, onlyIfChanged)
     local sig = #log .. "|" .. tostring(type(first) == "table" and first.text or "")
     if onlyIfChanged and sig == logSig then return end
     logSig = sig
-    put(x, y, host == nil and "紀錄" or "本機紀錄", grey)
+    put(x, y, (host == nil or remoteOnly) and "紀錄" or "本機紀錄", grey)
     local row = y + 1
     for i = 1, #log do
         local entry = log[i]
@@ -728,6 +760,33 @@ local function drawPanel()
         confirmDelete = false
         redraw()
     end, 16, gui.accentColor())
+    --快捷鈕：不打字也能設（平板隨手補貨）
+    local qx = bx + 18
+    for _, quick in ipairs({{"64", 64}, {"1000", 1000}, {"1萬", 10000}, {"×2", "double"}}) do
+        local label, amount = quick[1], quick[2]
+        if qx + gui.textWidth(label) + 2 > x + w then break end
+        btn(qx, 8, label, function()
+            if amount == "double" then draft.target = math.max(1, (tonumber(draft.target) or 0) * 2)
+            else draft.target = amount end
+            confirmDelete = false
+            redraw()
+        end, gui.textWidth(label) + 2)
+        qx = qx + gui.textWidth(label) + 3
+    end
+    if qx == bx + 18 then
+        --右側太窄：快捷鈕放在下一列
+        qx = bx
+        for _, quick in ipairs({{"64", 64}, {"1000", 1000}, {"1萬", 10000}, {"×2", "double"}}) do
+            local label, amount = quick[1], quick[2]
+            btn(qx, 9, label, function()
+                if amount == "double" then draft.target = math.max(1, (tonumber(draft.target) or 0) * 2)
+                else draft.target = amount end
+                confirmDelete = false
+                redraw()
+            end, gui.textWidth(label) + 2)
+            qx = qx + gui.textWidth(label) + 3
+        end
+    end
     put(x, 10, "每次下單：", grey)
     local percentText = draft.p and (tostring(draft.p) .. "%") or ("預設 " .. tostring(shared.config.batchPercent or 2) .. "%")
     btn(bx, 10, percentText, function()
@@ -769,8 +828,15 @@ local function drawBottom()
     local bar = string.rep("▂", L.w)
     put(1, h - 1, bar, gui.borderColor())
     btn(1, h, "< < < 返回", shared.back)
-    btn(16, h, "重新讀取樣板", shared.startPatternLoad)
-    btn(33, h, "補貨監控", shared.openMonitor)
+    local bx = 16
+    if not remoteOnly then
+        btn(16, h, "重新讀取樣板", shared.startPatternLoad)
+        btn(33, h, "補貨監控", shared.openMonitor)
+        bx = 44
+    end
+    if mode == "pick" and host ~= nil then
+        btn(bx, h, "重試", function() sendSearch() redraw() end, 8)
+    end
 end
 
 local function redrawUnsafe()
@@ -799,7 +865,7 @@ local function redrawUnsafe()
     drawBottom()
     renderer.update()
     drawFooter(total)
-    shared.drawStatus()
+    if shared.drawStatus then shared.drawStatus() end
     renderer.multicast()
 end
 
@@ -819,6 +885,12 @@ end
 
 -- 每 2 秒：只重畫內容有變的列、底部版本／同步時間、右側紀錄或編輯中項目的庫存
 local function tickUnsafe()
+    --遠端模式還沒選到主機（開的時候 Main 的清單還沒到）：有主機了就選第一台
+    if remoteOnly and host == nil then
+        local hosts = shared.remoteHosts()
+        if hosts[1] then switchHost(hosts[1].name) end
+        return
+    end
     local data = hostRecord()
     if host ~= nil and type(data) == "table" then
         -- 版本變了或項目數對不上：請子主機整包重送（差異可能分段送丟）
@@ -881,9 +953,14 @@ function editor.tick()
     end
 end
 
-function editor.open()
+function editor.open(target)
     open = true
-    renderer.switchWindow("autostocker")
+    renderer.switchWindow(windowName)
+    if target ~= nil then host = target end
+    if remoteOnly and host == nil then
+        local hosts = shared.remoteHosts()
+        if hosts[1] then host = hosts[1].name end
+    end
     objs = {}
     lastTick = computer.uptime()
     if host ~= nil then requestResend(host, true) end

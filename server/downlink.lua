@@ -12,6 +12,12 @@
 --  downlink.on(kind, handler)        handler(data) on the target
 --  downlink.want(keys)               keys a screen needs now (non-main); downlink.get(key) -> data, age
 --  downlink.update()                 from server.update()
+--  downlink.request(target, kind, data) -> true | false, reason   (any computer)
+--Any computer -> any computer, through the main server (remote stock editing from sub-hosts and tablets):
+--a non-main computer sends "remote_request" up (serialized {id, target, kind, data, from}); the main server
+--delivers it itself when it is the target, otherwise sends it down as kind with downlink.send. Replies are
+--requests too (target = the asker). Handlers get (data, from). Old main servers ignore "remote_request":
+--the asker then sees no answer (its own timeout), nothing else breaks.
 local computer = require("computer")
 local event = require("event")
 local serialization = require("serialization")
@@ -28,7 +34,7 @@ local partSeconds = 30
 
 --Direct reports whose last parameter is the sender's host name.
 local namedMessages = {source_heartbeat = true, module_report = true, display_request = true,
-    local_power_status = true, local_multiblock_statuses = true}
+    local_power_status = true, local_multiblock_statuses = true, remote_request = true}
 
 return function(namespace, uplink, feed)
     local downlink = {}
@@ -57,7 +63,7 @@ return function(namespace, uplink, feed)
 
     local function deliver(kind, text)
         local ok, data = pcall(serialization.unserialize, text)
-        if ok and handlers[kind] then pcall(handlers[kind], data) end
+        if ok and handlers[kind] then pcall(handlers[kind], data, type(data) == "table" and data.from or nil) end
     end
 
     function downlink.send(target, kind, data)
@@ -73,6 +79,48 @@ return function(namespace, uplink, feed)
             local sent = modems.send(route.via, route.address, portNumber, "down", target, kind, id, part, total, chunk)
             if not sent then return false, "傳送失敗" end
         end
+        return true
+    end
+
+    --Main：把遠端請求交給目標（自己就是目標時直接交給處理函式）
+    local function routeRequest(request)
+        if type(request) ~= "table" or type(request.target) ~= "string" or type(request.kind) ~= "string" then
+            return false, "請求格式不對"
+        end
+        local data = request.data
+        if type(data) == "table" and data.from == nil then data.from = request.from end
+        if request.target == hostname.get() then
+            local handler = handlers[request.kind]
+            if handler == nil then return false, "這台沒有處理 " .. request.kind .. " 的模組" end
+            local ok, reason = pcall(handler, data, request.from)
+            if not ok then return false, tostring(reason) end
+            return true
+        end
+        return downlink.send(request.target, request.kind, data)
+    end
+
+    local function handleRemote(name, payload)
+        local ok, request = pcall(serialization.unserialize, payload)
+        if not ok or type(request) ~= "table" then return end
+        local now = computer.uptime()
+        if request.id then
+            if answered[request.id] then return end
+            answered[request.id] = now
+        end
+        request.from = request.from or name
+        pcall(routeRequest, request)
+    end
+
+    function downlink.request(target, kind, data)
+        seq = seq + 1
+        local request = {id = hostname.get() .. ":q" .. seq, target = target, kind = kind, data = data, from = hostname.get()}
+        if isMain() then return routeRequest(request) end
+        local okText, text = pcall(serialization.serialize, request)
+        if not okText then return false, tostring(text) end
+        if #text > 7000 then return false, "內容太大" end
+        local okSend, sent = pcall(uplink.send, "remote_request", text)
+        if not okSend then return false, tostring(sent) end
+        if not sent then return false, "送不出去（沒有連上上層主機）" end
         return true
     end
 
@@ -111,6 +159,7 @@ return function(namespace, uplink, feed)
         if messageName == "relay_report" then
             learn(f, sender, localAddress)
             if isMain() and d == "display_request" then answerRequest(f, e) end
+            if isMain() and d == "remote_request" then handleRemote(f, e) end
         elseif messageName == "down" then
             onDown(localAddress, sender, a, b, c, d, e, f)
         elseif namedMessages[messageName] then
@@ -121,6 +170,7 @@ return function(namespace, uplink, feed)
             end
             learn(name, sender, localAddress)
             if isMain() and messageName == "display_request" then answerRequest(b, a) end
+            if isMain() and messageName == "remote_request" then handleRemote(b, a) end
         end
     end
 

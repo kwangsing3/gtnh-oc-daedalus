@@ -369,7 +369,11 @@ local function setUplink(server)
         if messageName == "uplink_probe" then
             if type(a) == "string" and a ~= hostname.get() then
                 local entry = {name = a, at = computer.uptime(), card = tostring(localAddress):sub(1, 4), replied = false}
-                if not connected() then
+                local okDisplay, display = pcall(function() return require("lib.utils.displayMode").isDisplay() end)
+                if okDisplay and display then
+                    --顯示端（平板）會一直移動，不當別台的上層主機
+                    entry.reason = "本機是顯示端，不當上層，不回覆"
+                elseif not connected() then
                     entry.reason = "本機還沒連上 Main，不回覆"
                 else
                     local info = ownInfo()

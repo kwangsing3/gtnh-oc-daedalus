@@ -50,3 +50,26 @@ jobs:
             NIDAS.tar
             data/item-names.txt
           overwrite_files: true
+
+  # 平板（顯示端）安裝包 NIDAS-tablet.tar（setup-tablet.lua 下載它）：另一個 job，排在 release 之後、
+  # 失敗也不影響主發佈（使用者定案：平板打包失敗不能拖垮主發佈）。
+  # 排除清單 tar-exclude-tablet.txt 用 --anchored、斜線不給 * 匹配：modules/tools/*.lua 只拿掉那一層的檔案，
+  # 留下 modules/tools/autostocker/ 裡的遠端補貨編輯頁。
+  tablet:
+    needs: release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Build tablet package
+        run: tar -cvf NIDAS-tablet.tar .shrc --exclude-from=tar-exclude.txt --anchored --no-wildcards-match-slash --exclude-from=tar-exclude-tablet.txt *
+      - uses: softprops/action-gh-release@v3
+        with:
+          token: ${{ secrets.RELEASE_SECRET }}
+          tag_name: ${{ github.ref_name }}
+          name: Daedalus ${{ github.ref_name }}
+          prerelease: ${{ startsWith(github.ref_name, 'dev-') }}
+          make_latest: ${{ startsWith(github.ref_name, 'dev-') && 'false' || 'true' }}
+          files: NIDAS-tablet.tar
+          overwrite_files: true

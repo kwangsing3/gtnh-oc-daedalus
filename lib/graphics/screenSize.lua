@@ -29,6 +29,9 @@ end
 
 function screenSize.fit(gpu, screen)
     local maxW, maxH = gpu.maxResolution()
+    --OC 平板的內建螢幕 getAspectRatio 只算 1 格，照拼法算會變 48×24；平板一律用 GPU 的最大解析度（80×25）
+    local okTablet, tablet = pcall(function() return require("lib.utils.displayMode").isTablet() end)
+    if okTablet and tablet then return maxW, maxH end
     local aw, ah = aspect(gpu, screen)
     if aw == nil then return maxW, maxH end
     local w, h = aw * screenSize.perBlock[1], ah * screenSize.perBlock[2]

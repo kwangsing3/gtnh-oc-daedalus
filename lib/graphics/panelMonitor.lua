@@ -4,6 +4,8 @@
 --  panelMonitor.tick()     主選單主迴圈呼叫；每 2 秒檢查，資料（與機器面板的頁碼）沒變不重畫
 --  panelMonitor.isOpen()
 --每次畫與取資料都包 pcall：錯誤只畫在畫面上，不打壞主流程。
+--自動補貨面板（stock、report|主機|modules.tools.autostocker）點畫面另有「補貨編輯」：關掉面板、開遠端補貨編輯頁
+--（modules/tools/autostocker/remoteEditor.lua，那台主機先選好），編輯頁返回時重開同一個面板（使用者定案：隨手補貨）。
 --開啟時先畫外框與「讀取中」（使用者要求：按下就出畫面，資料之後再填），下一圈主迴圈才取資料畫面板。
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
@@ -134,6 +136,42 @@ local function close(callback)
     if callback then callback() end
 end
 
+--自動補貨面板對應的主機（補貨編輯先選它）；拿不到就 nil（編輯頁選第一台）
+local stockModule = "modules.tools.autostocker"
+local function stockHost(id, feed)
+    local host = tostring(id):match("^report|(.-)|" .. stockModule:gsub("%.", "%%.") .. "$")
+    if host then return host end
+    if id ~= "stock" then return nil end
+    local ok, data = pcall(feed, {"module|" .. stockModule})
+    local entry = ok and type(data) == "table" and data["module|" .. stockModule] or nil
+    return type(entry) == "table" and entry.host or nil
+end
+
+local function openStockEditor(id, feed, onExit, onSwitch)
+    local host = stockHost(id, feed)
+    local function back()
+        local ok, message = pcall(panelMonitor.open, id, feed, onExit, onSwitch)
+        if not ok and onExit then pcall(onExit) end
+        if not ok and tostring(message):find("interrupted") then error(message, 0) end
+    end
+    local okRequire, remoteEditor = pcall(require, "modules.tools.autostocker.remoteEditor")
+    if not okRequire then
+        back()
+        return
+    end
+    local ok, message = pcall(remoteEditor.open, back, host)
+    if not ok then
+        if tostring(message):find("interrupted") then error(message, 0) end
+        back()
+        local context = graphics.context()
+        pcall(drawError, context.gpu, context.width, context.height - 1, message)
+    end
+end
+
+local function isStockPanel(id)
+    return id == "stock" or tostring(id):find("|" .. stockModule, 1, true) ~= nil
+end
+
 local function showBar()
     if current == nil then return end
     if bar == nil then
@@ -142,6 +180,12 @@ local function showBar()
         bar = {gui.smallButton(1, height, "< < < 返回選單", function() close(onExit) end, {}, nil, gui.primaryColor())}
         if onSwitch then
             table.insert(bar, gui.smallButton(20, height, "切換面板", function() close(onSwitch) end, {}, nil, gui.primaryColor()))
+        end
+        if isStockPanel(current.id) then
+            local id, feed = current.id, current.feed
+            table.insert(bar, gui.smallButton(33, height, "補貨編輯", function()
+                close(function() openStockEditor(id, feed, onExit, onSwitch) end)
+            end, {}, nil, gui.accentColor()))
         end
         renderer.update()
     end

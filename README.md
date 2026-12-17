@@ -50,6 +50,16 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup.lua && setup dev
 ```
 
+## 平板（隨身看面板、隨手補貨）
+
+OC 平板裝精簡版：只有監控面板與遠端補貨，不跑功能模組、不讀機器。需要 T2 無線網卡（T1 只有 16 格），硬碟建議 T2 以上。在平板的 shell 輸入：
+
+```shell
+wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup-tablet.lua && setup-tablet
+```
+
+只裝附了平板安裝包的版本（`dev-1.85` 起）；還沒有正式版附平板安裝包時，會裝最新的開發版。開機後自動連上附近的主機、打開上次看的面板；在自動補貨面板點一下畫面，按「補貨編輯」就能選主機、搜尋樣板、設定補貨量。跨維度收不到。
+
 # **第一次開機**
 
 1. 開機會先播一段約 2.5 秒的動畫，接著進入主選單。

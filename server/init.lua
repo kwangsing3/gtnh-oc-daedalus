@@ -182,6 +182,9 @@ local function publishServerReport()
     end
     local okComponents, components = pcall(componentsLimit.get, state.get("componentBus"))
     if okComponents then host.components = components end
+    --顯示端（平板）：Main 的主機狀態標成「顯示端」，拿走或離開範圍不算沒回報
+    local okDisplay, display = pcall(function() return require("lib.utils.displayMode").isDisplay() end)
+    if okDisplay and display then host.display = true end
     data._host = host
     report.publish("server", data)
 end
@@ -335,7 +338,11 @@ function server.update()
     --心跳與模組回報先送，後面讀機器、讀電力出錯也不會讓 Main 把這台判成離線。
     step("回報", net.update, isMain)
     step("主機狀態", publishServerReport)
-    local changed = step("讀機器", machines.update)
+    --顯示端（平板）只看面板，不讀機器與電力
+    local okDisplay, display = pcall(function() return require("lib.utils.displayMode").isDisplay() end)
+    display = okDisplay and display
+    local changed = nil
+    if not display then changed = step("讀機器", machines.update) end
     if changed then
         if isMain then
             event.push("notification", serialization.serialize(changed))
@@ -343,7 +350,7 @@ function server.update()
             step("送機器狀態", net.sendStatuses, changed)
         end
     end
-    step("讀電力", power.update, isMain)
+    if not display then step("讀電力", power.update, isMain) end
     if isMain then
         namespace.statuses.moduleReports = namespace.moduleReportStore.getModuleReports()
         local okRemote, remoteError = pcall(remoteMachines.update)

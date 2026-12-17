@@ -24,6 +24,7 @@ local exitButtonSeconds = 10
 local windowName = "topology"
 
 local green, yellow, red = 0x4EE07A, 0xFFC940, 0xFF5A5A
+local cyan, grey = 0x40C8FF, 0x7A7A7A
 
 local moduleNames = {
     server = "區網連線",
@@ -77,6 +78,7 @@ return function(namespace, deps)
         local server = type(data.server) == "table" and data.server or {}
         local host = type(server._host) == "table" and server._host or {}
         if type(host.parent) == "string" then node.parent = host.parent end
+        if host.display then node.display = true end
         if type(host.errors) == "table" then node.errors = host.errors end
         if type(host.components) == "table" then
             node.count, node.limit = tonumber(host.components.count), tonumber(host.components.limit)
@@ -99,7 +101,12 @@ return function(namespace, deps)
     local function classify(node)
         node.error = firstError(node.errors)
         node.offline = nil
-        if not node.isMain and node.secondsAgo > constants.sourceStaleTime then
+        if node.display then
+            --顯示端（平板）：拿走、離開範圍是常態，不標沒回報、不列需要處理
+            local away = node.secondsAgo > timeoutSeconds
+            node.status, node.color = "display", away and grey or cyan
+            node.label = away and "顯示端（不在線）" or "顯示端"
+        elseif not node.isMain and node.secondsAgo > constants.sourceStaleTime then
             node.status, node.color, node.label, node.offline = "offline", red, "沒回報", true
         elseif node.error then
             node.status, node.color, node.label = "error", yellow, "錯誤"

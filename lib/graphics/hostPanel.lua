@@ -20,7 +20,7 @@ local hostPanel = {}
 local frame, white, label, green, red, yellow, magenta, dim =
     0x5A5A5A, 0xFFFFFF, 0x7A7A7A, 0x4EE07A, 0xFF5A5A, 0xFFC940, 0xFF40FF, 0x2A2A2A
 
-local statusColors = {ok = green, timeout = yellow, error = yellow, offline = red}
+local statusColors = {ok = green, timeout = yellow, error = yellow, offline = red, display = 0x40C8FF}
 
 local gpu
 local function put(x, y, text, color)
@@ -80,7 +80,8 @@ local function normalize(ordered)
             if #items == 0 then depth = 0 elseif depth == 0 then depth = 1 end
             depth = math.min(depth, (last[depth - 1] and depth) or 1)
             local status = statusOf(entry.node)
-            local item = {node = entry.node, depth = depth, status = status, color = statusColors[status], children = {},
+            local item = {node = entry.node, depth = depth, status = status,
+                color = (status == "display" and entry.node.color) or statusColors[status], children = {},
                 name = tostring(entry.node.name or "?")}
             table.insert(items, item)
             local index = #items
@@ -107,7 +108,8 @@ function hostPanel.layoutKey(ordered, width, height)
             table.sort(errors)
         end
         table.insert(parts, table.concat({item.depth, item.name, item.status, tostring(n.isMain), tostring(n.heartbeatOnly),
-            tostring(n.error), table.concat(errors, ";"), moduleList(n), tostring(n.limit == nil), tostring(n.count == nil)}, "|"))
+            tostring(n.error), table.concat(errors, ";"), moduleList(n), tostring(n.limit == nil), tostring(n.count == nil),
+            n.display and tostring(n.label) or ""}, "|"))
     end
     return table.concat(parts, "\n")
 end
@@ -242,6 +244,7 @@ local function statusLine(item)
     if item.status == "offline" then return "沒回報", red end
     if item.status == "error" then return "錯誤 " .. errorCount(item.node), yellow end
     if item.status == "timeout" then return "逾時", yellow end
+    if item.status == "display" then return tostring(item.node.label or "顯示端"), item.node.color or statusColors.display end
     if item.node.heartbeatOnly then return "只收過心跳", label end
     local short = shortModules(item.node)
     if short == "" then return item.node.isMain and "沒有啟用模組" or "沒有模組資料", label end
@@ -412,9 +415,10 @@ function hostPanel.draw(target, width, height, ordered, opts)
     local innerX, innerW = 3, width - 4
 
     --第 2 列：計數，右邊更新時間
-    local counts = {online = 0, offline = 0, error = 0, timeout = 0}
+    local counts = {online = 0, offline = 0, error = 0, timeout = 0, display = 0}
     for _, item in ipairs(items) do
-        if item.status == "offline" then counts.offline = counts.offline + 1 else counts.online = counts.online + 1 end
+        if item.status == "display" then counts.display = counts.display + 1
+        elseif item.status == "offline" then counts.offline = counts.offline + 1 else counts.online = counts.online + 1 end
         if item.status == "error" then counts.error = counts.error + 1 end
         if item.status == "timeout" then counts.timeout = counts.timeout + 1 end
     end
@@ -423,6 +427,7 @@ function hostPanel.draw(target, width, height, ordered, opts)
     local parts = {{#items .. " 台", white}, {"在線 " .. counts.online, green}, {"沒回報 " .. counts.offline, red},
         {"模組錯誤 " .. counts.error, yellow}}
     if counts.timeout > 0 then table.insert(parts, {"逾時 " .. counts.timeout, yellow}) end
+    if counts.display > 0 then table.insert(parts, {"顯示端 " .. counts.display, statusColors.display}) end
     local x = innerX
     local limit = innerX + innerW - (clock and clockW + 2 or 0)
     for _, part in ipairs(parts) do

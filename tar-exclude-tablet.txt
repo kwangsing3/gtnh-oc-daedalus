@@ -1,0 +1,9 @@
+hud
+data
+docs
+modules/displays
+modules/infusion
+modules/microcontrollers
+modules/tools/*.lua
+modules/tools/autostocker/crafting.lua
+location-robot

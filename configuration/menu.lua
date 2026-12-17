@@ -570,6 +570,13 @@ local function switchPanel()
 end
 
 enterMonitor = function(value)
+    --顯示端（平板）記住上次的面板，下次開機直接打開
+    if value.id then
+        pcall(function()
+            local displayMode = require("lib.utils.displayMode")
+            if displayMode.isDisplay() then displayMode.setLastPanel(value.id) end
+        end)
+    end
     if value.legacy then
         local record = findProcess(value.legacy)
         local ok, message = pcall(record.func.monitorView, stopMonitor)
@@ -591,9 +598,12 @@ enterMonitor = function(value)
     end
 end
 
-local function startMonitor()
-    local choices = monitorChoices()
-    local value = pickPanel(choices, graphics.context().width - 30, 2)
+local function startMonitor(preset)
+    local value = preset
+    if value == nil then
+        local choices = monitorChoices()
+        value = pickPanel(choices, graphics.context().width - 30, 2)
+    end
     if value == nil then return end
     stopBreathing()
     running = true
@@ -1216,7 +1226,7 @@ local updateFound = nil --result of the update check, made once during boot (and
 
 local function buildStatusBar(context)
     local startX = context.width - (gui.textWidth("開始監控") + 4) + 1
-    solidButton(startX, 1, "開始監控", startMonitor)
+    solidButton(startX, 1, "開始監控", function() startMonitor() end)
     local right = startX - 1
     if updateFound == nil then updateFound = updateAvailable() end
     if updateFound then
@@ -1408,6 +1418,14 @@ local function main()
         local okMonitor, message = pcall(panelMonitor.tick)
         if not okMonitor and tostring(message):find("interrupted") then error(message, 0) end
     end
+    --從自動補貨面板開的遠端補貨編輯頁（modules/tools/autostocker/remoteEditor.lua）
+    if monitoring then
+        local okRequire, remoteEditor = pcall(require, "modules.tools.autostocker.remoteEditor")
+        if okRequire then
+            local okEditor, message = pcall(remoteEditor.tick)
+            if not okEditor and tostring(message):find("interrupted") then error(message, 0) end
+        end
+    end
     --Modules run in core/runtime.lua, each in pcall: an error only marks that module as 錯誤.
     if running then
         runtime.tick()
@@ -1481,6 +1499,13 @@ local function start()
         boot.step()
     end
     buildMenu()
+    --顯示端（平板，使用者定案）：開機直接進監控，打開上次的面板；沒有紀錄就跳出面板選單。出錯就留在主選單。
+    pcall(function()
+        local displayMode = require("lib.utils.displayMode")
+        if not displayMode.isDisplay() then return end
+        local last = displayMode.lastPanel()
+        if last then startMonitor({id = last}) else startMonitor() end
+    end)
     --Extra GPUs with their own screen show monitor panels; their data comes from 區網連線 (server.feed).
     --沒有區網連線時只有本機回報（自動補貨、礦物處理），其他面板顯示沒資料的說明
     pcall(screens.init, monitorFeed)
