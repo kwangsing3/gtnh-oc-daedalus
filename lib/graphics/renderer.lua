@@ -82,21 +82,22 @@ end
 
 function renderer.multicast()
     if multicasting then
-        local screens = 0
+        --先找要同步的螢幕（監控螢幕不算），沒有就不配置整頁緩衝區
+        local targets = {}
         for address, t in component.list() do
-            if t == "screen" then screens = screens + 1 end
+            if t == "screen" and address ~= primaryScreen and not ownScreens[address] then
+                table.insert(targets, address)
+            end
         end
-        if screens > 1 then
+        if #targets > 0 then
             local gpu = graphics.context().gpu
             local width, height = graphics.context().width, graphics.context().height
             local screenBuffer = gpu.allocateBuffer(width, height)
             gpu.bitblt(screenBuffer, 1, 1, width, height, 0, 1, 1)
-            for address, t in component.list() do
-                if t == "screen" and address ~= primaryScreen and not ownScreens[address] then
-                    gpu.bind(address, false)
-                    gpu.setResolution(width, height)
-                    gpu.bitblt(0, 1, 1, width, width, screenBuffer, 1, 1)
-                end
+            for _, address in ipairs(targets) do
+                gpu.bind(address, false)
+                gpu.setResolution(width, height)
+                gpu.bitblt(0, 1, 1, width, height, screenBuffer, 1, 1)
             end
             gpu.bind(primaryScreen, false)
             gpu.freeBuffer(screenBuffer)

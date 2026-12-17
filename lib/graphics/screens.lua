@@ -16,13 +16,14 @@ local settings = require("core.settings")
 local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
 local panels = require("lib.graphics.panels")
+local frameBuffer = require("lib.graphics.frameBuffer")
 
 local screens = {}
 
 local refreshSeconds = 2
 local pickerSeconds = 20
 local settingsName = "screenPanels"
-local list = {}        --{gpu (proxy), screen, panel, picker, signature, lastDraw, error}
+local list = {}        --{gpu (proxy), screen, panel, picker, signature, lastDraw, error, fb（畫面緩衝，lib/graphics/frameBuffer.lua）}
 local feedFn = nil
 local saved = {}
 
@@ -50,6 +51,7 @@ local function feed(keys)
 end
 
 local function showError(s, message)
+    if s.fb then s.fb:invalidate() end
     pcall(function()
         local width, height = s.gpu.getResolution()
         s.gpu.setBackground(0x000000)
@@ -63,6 +65,7 @@ end
 
 --Picker: one button row per panel, then 「把主選單移到這裡」 and 「取消」.
 local function drawPicker(s)
+    if s.fb then s.fb:invalidate() end
     local gpu = s.gpu
     local width, height = gpu.getResolution()
     gpu.setBackground(0x000000)
@@ -104,7 +107,12 @@ local function drawPanel(s, force)
     signature = width .. "x" .. height .. s.panel .. panels.signatureExtra(s.panel) .. (okSig and signature or tostring(computer.uptime()))
     if not force and signature == s.signature then return end
     s.signature, s.error = signature, nil
-    local ok, message = pcall(panels.draw, s.gpu, width, height, s.panel, data)
+    --先畫進這塊螢幕自己的緩衝區，只把有變的列貼上螢幕（強制重畫時整頁貼）
+    s.fb = s.fb or frameBuffer.new()
+    if force then s.fb:invalidate() end
+    local ok, message = pcall(s.fb.draw, s.fb, s.gpu, width, height, function(g)
+        panels.draw(g, width, height, s.panel, data)
+    end)
     if not ok then s.signature = nil showError(s, message) end
 end
 

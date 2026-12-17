@@ -387,6 +387,7 @@ end
 -- 補貨監控：本機的補貨回報畫成一整頁（lib/graphics/stockPanel.lua，和多螢幕的自動補貨面板同一個），
 -- 從自動補貨畫面底部的「補貨監控」開啟；每 2 秒檢查，內容有變才重畫。
 local stockPanel = require("lib.graphics.stockPanel")
+local monitorBuffer = require("lib.graphics.frameBuffer").new() -- 先畫進緩衝區，只貼有變的列
 local crafting --下單邏輯，檔案後面載入（modules/tools/autostocker/crafting.lua）
 local monitorOpen, monitorSignature, lastMonitorDraw = false, nil, -math.huge
 local function drawMonitor(force)
@@ -397,7 +398,11 @@ local function drawMonitor(force)
     signature = w .. "x" .. h .. (okSig and signature or tostring(computer.uptime()))
     if not force and signature == monitorSignature then return end
     monitorSignature = signature
-    local ok, message = pcall(stockPanel.draw, gpu, w, h - 1, data or {}, require("lib.utils.hostname").get())
+    if force then monitorBuffer:invalidate() end
+    local hostName = require("lib.utils.hostname").get()
+    local ok, message = pcall(monitorBuffer.draw, monitorBuffer, gpu, w, h - 1, function(g)
+        stockPanel.draw(g, w, h - 1, data or {}, hostName)
+    end)
     if not ok then
         pcall(gpu.setActiveBuffer, 0)
         gpu.setBackground(0x000000)
@@ -409,6 +414,7 @@ local function drawMonitor(force)
 end
 local function closeMonitor()
     monitorOpen, monitorSignature = false, nil
+    monitorBuffer:free()
     renderer.switchWindow("main")
     renderer.clearWindow("autostockerMonitor")
     renderer.clearWindow("autostocker")

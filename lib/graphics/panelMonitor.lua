@@ -8,6 +8,7 @@ local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
 local panels = require("lib.graphics.panels")
+local frameBuffer = require("lib.graphics.frameBuffer")
 local serialization = require("serialization")
 local computer = require("computer")
 local event = require("event")
@@ -19,8 +20,11 @@ local refreshSeconds = 2
 local barSeconds = 5
 local current = nil --{id, feed, onExit, onSwitch, signature, lastDraw}
 local bar, barTimer = nil, nil
+--畫面緩衝：先畫進緩衝區，只把有變的列貼上螢幕（lib/graphics/frameBuffer.lua）
+local fb = frameBuffer.new()
 
 local function drawError(gpu, width, height, message)
+    fb:invalidate()
     pcall(gpu.setActiveBuffer, 0)
     gpu.setBackground(0x000000)
     gpu.fill(1, 1, width, height, " ")
@@ -49,7 +53,11 @@ local function draw(force)
         (okSig and text or tostring(computer.uptime()))
     if not force and signature == current.signature then return end
     current.signature = signature
-    local ok, message = pcall(panels.draw, gpu, width, height, current.id, data or {})
+    if force then fb:invalidate() end
+    local id = current.id
+    local ok, message = pcall(fb.draw, fb, gpu, width, height, function(g)
+        panels.draw(g, width, height, id, data or {})
+    end)
     if not ok then
         current.signature = nil
         drawError(gpu, width, height, message)
@@ -72,6 +80,7 @@ local function close(callback)
     if barTimer then event.cancel(barTimer) end
     barTimer, bar = nil, nil
     current = nil
+    fb:free()
     renderer.switchWindow("main")
     renderer.clearWindow(windowName)
     if callback then callback() end
