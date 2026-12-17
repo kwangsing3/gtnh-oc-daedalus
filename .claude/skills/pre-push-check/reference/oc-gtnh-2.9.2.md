@@ -109,6 +109,7 @@
 | redstone | `setOutput(side 或 表)`、`getInput`、`setWakeThreshold` | 原始碼／文件 |
 | navigation | `getPosition`、`findWaypoints(範圍)` | 原始碼／文件 |
 | glasses（OpenGlasses） | `getBindPlayers`、`removeAll`、`addQuad`、`addTriangle`、`addTextLabel`、`addFloatingText`；物件 `setColor`、`setAlpha`、`setPosition`、`setVertex`、`setText`、`setScale`、`set3DPos`、`getID` | 原始碼／文件 |
+| hologram（全像投影機） | `clear`、`set(x, y, z, 色號)`（座標 1 起算：x、z 1～48，y 1～32；direct，每 tick 256 次）、`fill`、`setScale`（0.333～T1 3／T2 4；1 倍是 3×2×3 格）、`setTranslation`、`setPaletteColor(1～3, 色)`（T1 一色、T2 三色）、`setRotation`、`setRotationSpeed(速度, x, y, z)`（**只有 T2**，T1 回 false）、`getDimensions`。用在 `tools/hologram-logo.lua` | 原始碼（tag 1.12.71-GTNH 的 `Hologram.scala`、`application.conf`） |
 | internet | `internet.request(url, nil, 標頭)`（setup.lua 查 releases） | 原始碼／文件 |
 
 ## OpenOS

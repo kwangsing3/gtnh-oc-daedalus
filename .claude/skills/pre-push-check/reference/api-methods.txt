@@ -274,3 +274,9 @@ isBusy
 activeItems
 pendingItems
 storedItems
+
+# ---- hologram（OC Hologram.scala，見 oc-gtnh-2.9.2.md） ----
+setScale
+setPaletteColor
+setRotationSpeed
+clear
