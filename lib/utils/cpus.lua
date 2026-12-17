@@ -11,19 +11,25 @@
 --      only when nothing is reserved. storage／coprocessors 欄位名稱未在遊戲內核對，讀不到當 0（照清單順序）。
 local cpus = {}
 
+--OC（GTNH）的 request 指定 CPU 名稱時，取 CPU 清單裡「第一台」叫這個名字的，不管它忙不忙
+--（NetworkControl.scala 的 collectFirst）；那台忙時 AE 拒絕，回報 request failed (missing resources?)。
+--所以同名的 CPU 只看第一台：第一台空閒才列，名稱重複的其他台指定不到。
 function cpus.candidates(list, reserved)
     reserved = reserved or {}
-    local named, unnamed = {}, false
+    local named, unnamed, seen = {}, false, {}
     for i = 1, #(list or {}) do
         local entry = list[i]
-        if type(entry) == "table" and not entry.busy then
+        if type(entry) == "table" then
             local name = entry.name
             if name ~= nil and name ~= "" then
-                if not reserved[name] then
-                    table.insert(named, {name = name, size = tonumber(entry.storage) or 0,
-                        co = tonumber(entry.coprocessors) or 0, order = i})
+                if not seen[name] then
+                    seen[name] = true
+                    if not entry.busy and not reserved[name] then
+                        table.insert(named, {name = name, size = tonumber(entry.storage) or 0,
+                            co = tonumber(entry.coprocessors) or 0, order = i})
+                    end
                 end
-            else
+            elseif not entry.busy then
                 unnamed = true
             end
         end
