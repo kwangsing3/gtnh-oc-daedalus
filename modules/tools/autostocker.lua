@@ -398,7 +398,8 @@ local function returnToMenu()
 end
 
 -- 補貨監控：本機的補貨回報畫成一整頁（lib/graphics/stockPanel.lua，和多螢幕的自動補貨面板同一個），
--- 從自動補貨畫面底部的「補貨監控」開啟；每 2 秒檢查，內容有變才重畫。
+-- 從自動補貨畫面底部的「補貨監控」開啟；每 2 秒檢查，內容有變才重畫（右上的更新時間每次都走，只貼那一段）。
+-- 底部「返回選單」回主選單、「補貨編輯」回補貨編輯頁（使用者定案：編輯與監控互相切換）。
 local stockPanel = require("lib.graphics.stockPanel")
 local monitorBuffer = require("lib.graphics.frameBuffer").new() -- 先畫進緩衝區，只貼有變的列
 local crafting --下單邏輯，檔案後面載入（modules/tools/autostocker/crafting.lua）
@@ -408,8 +409,10 @@ local function drawMonitor(force)
     local gpu, w, h = context.gpu, context.width, context.height
     local data = crafting.reportData()
     local okSig, signature = pcall(serialization.serialize, data)
-    signature = w .. "x" .. h .. (okSig and signature or tostring(computer.uptime()))
+    local okClock, clock = pcall(os.date, "%H:%M:%S")
+    signature = w .. "x" .. h .. tostring(okClock and clock) .. (okSig and signature or tostring(computer.uptime()))
     if not force and signature == monitorSignature then return end
+    if monitorSignature == nil then force = true end
     monitorSignature = signature
     if force then monitorBuffer:invalidate() end
     local hostName = require("lib.utils.hostname").get()
@@ -423,6 +426,7 @@ local function drawMonitor(force)
         gpu.setForeground(colors.red)
         gpu.set(2, 2, gui.truncate("補貨監控：" .. tostring(message), w - 3))
         monitorSignature = nil
+        monitorBuffer:invalidate()
     end
 end
 local function closeMonitor()
@@ -433,13 +437,23 @@ local function closeMonitor()
     renderer.clearWindow("autostocker")
     editor.open()
 end
+local function monitorToMenu()
+    monitorOpen, monitorSignature = false, nil
+    monitorBuffer:free()
+    saveLevels()
+    renderer.switchWindow("main")
+    renderer.clearWindow("autostockerMonitor")
+    renderer.clearWindow("autostocker")
+    renderer.update()
+end
 local function openMonitor()
     editor.close()
     renderer.switchWindow("main")
     renderer.clearWindow("autostocker")
     monitorOpen, monitorSignature = true, nil
     renderer.switchWindow("autostockerMonitor")
-    gui.smallButton(1, graphics.context().height, "< < < 返回", closeMonitor, {}, nil, gui.primaryColor())
+    gui.smallButton(1, graphics.context().height, "< < < 返回選單", monitorToMenu, {}, nil, gui.primaryColor())
+    gui.smallButton(20, graphics.context().height, "補貨編輯", closeMonitor, {}, nil, gui.primaryColor())
     renderer.update()
     pcall(drawMonitor, true)
     lastMonitorDraw = computer.uptime()

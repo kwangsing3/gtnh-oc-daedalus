@@ -4,6 +4,7 @@
 --  panelMonitor.tick()     主選單主迴圈呼叫；每 2 秒檢查，資料（與機器面板的頁碼）沒變不重畫
 --  panelMonitor.isOpen()
 --每次畫與取資料都包 pcall：錯誤只畫在畫面上，不打壞主流程。
+--開啟時先畫外框與「讀取中」（使用者要求：按下就出畫面，資料之後再填），下一圈主迴圈才取資料畫面板。
 local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
@@ -85,6 +86,26 @@ local function draw(force)
     end
 end
 
+--開啟時的暫時畫面：外框、面板名稱、讀取中（直接畫在螢幕，下一次一定整頁貼）
+local function drawLoading(gpu, width, height, id)
+    fb:invalidate()
+    pcall(gpu.setActiveBuffer, 0)
+    gpu.setBackground(0x000000)
+    gpu.fill(1, 1, width, height, " ")
+    gpu.setForeground(0x5A5A5A)
+    gpu.set(1, 1, "┌" .. string.rep("─", math.max(0, width - 2)) .. "┐")
+    for y = 2, height - 1 do
+        gpu.set(1, y, "│")
+        gpu.set(width, y, "│")
+    end
+    gpu.set(1, height, "└" .. string.rep("─", math.max(0, width - 2)) .. "┘")
+    gpu.setForeground(0xFFFFFF)
+    gpu.set(3, 1, " " .. gui.truncate(tostring(panels.name(id)), math.max(1, width - 6)) .. " ")
+    gpu.setForeground(0x7A7A7A)
+    gpu.set(3, 3, gui.truncate("讀取中……", math.max(1, width - 4)))
+    gpu.setForeground(0xFFFFFF)
+end
+
 local function hideBar()
     barTimer = nil
     if bar == nil or current == nil then return end
@@ -155,7 +176,10 @@ function panelMonitor.open(id, feedFn, onExit, onSwitch)
     local okSig, signature = pcall(screenSize.signature, context.gpu, primaryScreen())
     sizeSignature, sizeCheckedAt = okSig and signature or nil, computer.uptime()
     buildWindow()
-    draw(true)
+    local okLoading = pcall(drawLoading, context.gpu, graphics.context().width, graphics.context().height - 1, id)
+    if not okLoading then pcall(draw, true) return end
+    --下一次 tick 就取資料畫面板
+    current.lastDraw = computer.uptime() - refreshSeconds
 end
 
 function panelMonitor.tick()

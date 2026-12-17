@@ -50,6 +50,22 @@ local function line(x, y, w, left, leftColor, right, rightColor)
     if right then putRight(x, y, w, right, rightColor) end
 end
 
+--右上「更新 HH:MM:SS」（使用者定案：三種版面都有）。row 2 右邊放得下就放那裡，否則放在外框頂線右邊。
+local function clockText()
+    local ok, clock = pcall(os.date, "%H:%M:%S")
+    return ok and ("更新 " .. tostring(clock)) or nil
+end
+local function drawClock(w, usedUntil)
+    local text = clockText()
+    if text == nil then return end
+    local tw = gui.textWidth(text)
+    if usedUntil + 2 + tw <= w - 2 then
+        putRight(3, 2, w - 4, text, label)
+    elseif w >= tw + 20 then
+        put(w - tw - 3, 1, " " .. text .. " ", label)
+    end
+end
+
 local function drawFrame(w, h, title)
     put(1, 1, "┌─", frame)
     put(3, 1, " " .. title .. " ", white)
@@ -100,7 +116,12 @@ local function summarize(data)
     for _, craft in ipairs(type(data.crafts) == "table" and data.crafts or {}) do
         if type(craft) == "table" then table.insert(s.crafts, craft) end
     end
-    table.sort(s.crafts, function(a, b) return (tonumber(a.m) or 0) < (tonumber(b.m) or 0) end)
+    --合成中照開始時間排（做最久的在前；使用者定案：分鐘數一起走，順序不會跳），同時開始的照名稱
+    table.sort(s.crafts, function(a, b)
+        local am, bm = tonumber(a.m) or 0, tonumber(b.m) or 0
+        if am ~= bm then return am > bm end
+        return tostring(a.i) < tostring(b.i)
+    end)
     return s
 end
 
@@ -303,6 +324,7 @@ function stockPanel.draw(target, width, height, data, host)
         else
             putRight(x0, row, w0, roleL, roleLC)
         end
+        drawClock(width, width) --一欄時第 2 列已滿，放在外框頂線
         row = row + 1
         local tall = height >= 40
         if tall then
@@ -338,10 +360,9 @@ function stockPanel.draw(target, width, height, data, host)
     if roleR then
         put(x0 + gui.textWidth(roleL) + 4, 2, gui.truncate(roleR, math.max(1, w0 - gui.textWidth(roleL) - 4)), roleRC)
     end
-    if width >= 125 then
-        local okClock, clock = pcall(os.date, "%H:%M:%S")
-        if okClock then putRight(x0, 2, w0, "更新 " .. tostring(clock), label) end
-    end
+    local usedUntil = x0 + gui.textWidth(roleL) - 1
+    if roleR then usedUntil = x0 + gui.textWidth(roleL) + 4 + gui.textWidth(roleR) - 1 end
+    drawClock(width, usedUntil)
     put(x0, 3, string.rep("─", w0), frame)
     local top = 4
     local footerRow = width >= 125 and bottom or nil

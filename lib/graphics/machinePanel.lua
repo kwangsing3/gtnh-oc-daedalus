@@ -3,7 +3,9 @@
 --  machinePanel.page()                           目前頁碼的時鐘（畫面簽章用，換頁時才重畫）
 --狀態：維修（problems > 0 或 BROKEN）、卡住（stuck）、停機（OFF、找不到）、運轉（active）、其餘閒置。
 --沒有「失聯」（使用者定案：子主機看到什麼機器就顯示什麼）。問題機器一律排最前面。
---版面：寬 < 90 一欄：高 < 40 只列需要處理的；高 ≥ 40 各主機摘要＋需要處理。
+--排序：問題機器（維修、卡住）排最前，其餘照名稱（使用者定案：忙碌率只顯示不排序）。
+--版面：寬 < 90 一欄：高 < 40 只列需要處理的，全部正常時寫「全部 N 台正常」加各主機摘要；高 ≥ 40 各主機摘要＋需要處理。
+--寬版多頁時頁碼在右上。
 --寬 ≥ 90：上面計數與平均忙碌，下面一台一行排成多欄；放不下就每 pageSeconds 秒自動換頁。
 local gui = require("lib.graphics.gui")
 local hostname = require("lib.utils.hostname")
@@ -96,12 +98,17 @@ local function summarize(list)
             if entry.h1 then host.h1[1], host.h1[2] = host.h1[1] + entry.h1, host.h1[2] + 1 end
         end
     end
+    --問題機器（維修、卡住）排最前，其餘一律照名稱排（使用者定案：忙碌率只顯示不排序，數值變了位置不動，
+    --畫面只需要改數字）
     table.sort(s.machines, function(a, b)
-        local ra, rb = kinds[a.kind].rank, kinds[b.kind].rank
-        if ra ~= rb then return ra < rb end
-        local ua, ub = a.h1 or a.m10 or 0, b.h1 or b.m10 or 0
-        if ua ~= ub then return ua < ub end
-        return a.name < b.name
+        local pa, pb = kinds[a.kind].problem == true, kinds[b.kind].problem == true
+        if pa ~= pb then return pa end
+        if pa then
+            local ra, rb = kinds[a.kind].rank, kinds[b.kind].rank
+            if ra ~= rb then return ra < rb end
+        end
+        if a.name ~= b.name then return a.name < b.name end
+        return tostring(a.host) < tostring(b.host)
     end)
     table.sort(s.hostOrder, function(a, b) return a.name < b.name end)
     return s
@@ -187,7 +194,29 @@ function machinePanel.draw(target, width, height, list)
         put(x0, 7, "平均忙碌", label)
         putRight(x0, 7, w0, busy, white)
         local row = 8
-        if not tall then
+        if not tall and s.problems == 0 then
+            --全部正常（使用者定案）：寫「全部 N 台正常」，下面列各主機摘要（每台主機一列）
+            bar(x0, row, w0, h1 or m10, magenta)
+            row = row + 2
+            put(x0, row, "全部 " .. #s.machines .. " 台正常", green)
+            row = row + 2
+            for i, host in ipairs(s.hostOrder) do
+                if row > bottom then break end
+                if row == bottom and i < #s.hostOrder then
+                    put(x0, row, gui.truncate("……還有 " .. (#s.hostOrder - i + 1) .. " 台主機", w0), label)
+                    break
+                end
+                local avg = average(host.h1)
+                local nameW = math.min(14, math.floor(w0 / 3))
+                put(x0, row, gui.truncate(host.name, nameW), magenta)
+                put(x0 + nameW + 1, row, string.format("%3d 台", host.count), label)
+                local bx = x0 + nameW + 8
+                local barW = math.max(1, w0 - (bx - x0) - 6)
+                bar(bx, row, barW, avg, magenta)
+                putRight(x0, row, w0, pct(avg), white)
+                row = row + 1
+            end
+        elseif not tall then
             bar(x0, row, w0, h1 or m10, magenta)
             row = row + 2
             local footer = s.problems < #s.machines and ("其餘 " .. (#s.machines - s.problems) .. " 台正常 · 大螢幕看全部") or nil
@@ -248,7 +277,12 @@ function machinePanel.draw(target, width, height, list)
         end
     end
     local note = "條＝近 1 小時忙碌率"
-    if pages > 1 then note = "第 " .. (page + 1) .. "/" .. pages .. " 頁 · 每 " .. pageSeconds .. " 秒換頁 · " .. note end
+    if pages > 1 then
+        --頁碼放右上（外框頂線），說明留在底部
+        local pageText = " 第 " .. (page + 1) .. "/" .. pages .. " 頁 "
+        put(width - gui.textWidth(pageText) - 2, 1, pageText, white)
+        note = "放不下，每 " .. pageSeconds .. " 秒換頁 · " .. note
+    end
     put(x0, bottom, gui.truncate(note, w0), label)
     gpu.setForeground(white)
 end

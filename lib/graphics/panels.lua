@@ -186,7 +186,8 @@ function panels.signatureExtra(id)
     local extra = ""
     if id == "machines" then extra = tostring(require("lib.graphics.machinePanel").page()) end
     --主機狀態右上的更新時間每次檢查都走（只重畫那一格，見 panels.render）
-    if id == "hosts" then extra = extra .. "|" .. tostring(clock()) end
+    --自動補貨右上也有更新時間（三種版面都有，使用者定案）
+    if id == "hosts" or id == "stock" or tostring(id):find("autostocker", 1, true) then extra = extra .. "|" .. tostring(clock()) end
     if empty[id] then
         extra = extra .. "|" .. (lastSeen[id] and tostring(math.floor((computer.uptime() - lastSeen[id]) / 60)) or "never")
     end

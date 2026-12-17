@@ -84,7 +84,8 @@ local function drawMachines(x, y, w, bottom, data)
         if type(m) == "table" then table.insert(list, m) end
     end
     table.sort(list, function(a, b) return tostring(a.name) < tostring(b.name) end)
-    put(x, y, "機器", white)
+    if y > bottom then return y end
+    put(x, y, #list > 0 and ("機器 " .. #list .. " 台") or "機器", white)
     local row = y + 1
     if #list == 0 and row <= bottom then
         put(x, row, gui.truncate("還沒有勾選礦物機器（在礦物處理設定頁）", w), label)
@@ -93,7 +94,7 @@ local function drawMachines(x, y, w, bottom, data)
     for i, m in ipairs(list) do
         if row > bottom then break end
         if i < #list and row == bottom then
-            put(x, row, gui.truncate("還有 " .. (#list - i + 1) .. " 台", w), label)
+            put(x, row, gui.truncate("……還有 " .. (#list - i + 1) .. " 台", w), label)
             row = row + 1
             break
         end

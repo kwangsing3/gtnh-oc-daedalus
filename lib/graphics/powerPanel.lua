@@ -1,13 +1,14 @@
 --電力監控面板（定案草稿：artifact「Daedalus 電力監控模擬」）。只用 feed 的 "power" 資料畫（server/feed.lua），
 --所以 Main、子主機、顯示端都能畫；直接畫在 GPU 的緩衝區 0，不開 GPU 緩衝區。
 --版面依螢幕大小選（以草稿的幾種比例為準）：
---  寬 >= 140：左「總計」框（總儲電、輸入輸出、無線、維修、來源數、歷史圖），右「各主機」框（每台 3 列）。
+--  寬 >= 130（3、4 格寬，使用者定案；以前 140，4×3 的 133 會變表格版）：左「總計」框（總儲電、輸入輸出、無線、維修、來源數、歷史圖），右「各主機」框（每台 3 列）。
 --  寬 >= 120：總計在上、歷史圖、各主機表格（主機｜類型｜狀態｜儲電｜淨流量｜預估｜回報）。
 --  寬 >= 90：總計、歷史圖、各主機每台 3 列、兩欄。
 --  其他（50 格寬）：高度夠時每台 3 列，不夠時每台 1 列（名稱＋長條＋%），歷史圖放最下面。
 --  local powerPanel = require("lib.graphics.powerPanel")
 --  powerPanel.draw(gpu, width, height, power)   power = {total, sources, history}；錯誤由呼叫端 pcall
 local gui = require("lib.graphics.gui")
+local computer = require("computer")
 
 local powerPanel = {}
 
@@ -38,6 +39,23 @@ local function signed(value)
     return (value >= 0 and "+" or "") .. num(value) .. "/t"
 end
 
+--淨流量取近 averageSeconds 秒的平均（使用者定案：數字不要每秒跳）；畫的時候依經過的時間更新，
+--超過 resetSeconds 沒畫就重來。每個來源與總計各一份，只存在記憶體。
+local averageSeconds, resetSeconds = 30, 120
+local averages = {}
+local function smooth(key, value)
+    local now = computer.uptime()
+    local entry = averages[key]
+    if entry == nil or now - entry.t > resetSeconds then
+        entry = {v = value, t = now}
+        averages[key] = entry
+    else
+        entry.v = entry.v + (1 - math.exp(-(now - entry.t) / averageSeconds)) * (value - entry.v)
+        entry.t = now
+    end
+    return entry.v
+end
+
 local function duration(seconds)
     seconds = math.floor(seconds)
     local d, h, m = math.floor(seconds / 86400), math.floor(seconds % 86400 / 3600), math.floor(seconds % 3600 / 60)
@@ -45,16 +63,25 @@ local function duration(seconds)
     if h > 0 then return h .. "時" .. m .. "分" end
     return math.max(1, m) .. "分"
 end
+--預估用：以 10 分鐘為一格（使用者定案：不要每秒跳），10 分鐘內寫「10分內」
+local function etaDuration(seconds)
+    seconds = math.floor(seconds)
+    if seconds < 600 then return "10分內" end
+    local d, h, m = math.floor(seconds / 86400), math.floor(seconds % 86400 / 3600), math.floor(seconds % 3600 / 600) * 10
+    if d > 0 then return d .. "天" .. h .. "時" end
+    if h > 0 then return h .. "時" .. (m > 0 and (m .. "分") or "") end
+    return m .. "分"
+end
 --充滿／耗盡的預估（淨流量是 EU/t，一秒 20 tick）。
 local function eta(stored, capacity, net)
     stored, capacity, net = tonumber(stored), tonumber(capacity), tonumber(net)
     if not stored or not capacity or not net or net == 0 or capacity <= 0 then return "—" end
     if net > 0 then
         if stored >= capacity then return "已滿" end
-        return "滿 " .. duration((capacity - stored) / net / 20)
+        return "滿 " .. etaDuration((capacity - stored) / net / 20)
     end
     if stored <= 0 then return "已空" end
-    return "空 " .. duration(stored / -net / 20)
+    return "空 " .. etaDuration(stored / -net / 20)
 end
 
 local function bar(x, y, width, ratio, color)
@@ -87,7 +114,7 @@ local function describe(source)
     local status = source.status or {}
     local stateName = type(status.state) == "table" and status.state.name or status.state
     local info = {name = tostring(source.name), status = status, ratio = ratioOf(status),
-        net = (tonumber(status.EUIn) or 0) - (tonumber(status.EUOut) or 0)}
+        net = smooth("source|" .. tostring(source.name), (tonumber(status.EUIn) or 0) - (tonumber(status.EUOut) or 0))}
     info.kind = tostring(status.name or ""):find("Lapotronic") and "LSC" or "電池箱"
     if source.isLocal then
         info.tag, info.tagColor = "本機", magenta
@@ -163,7 +190,7 @@ local function totals(x, x2, y, power, tall)
         bar(x, row, x2 - x + 1, ratio or 0, magenta)
         row = row + 1
     end
-    local net = (tonumber(total.EUIn) or 0) - (tonumber(total.EUOut) or 0)
+    local net = smooth("total", (tonumber(total.EUIn) or 0) - (tonumber(total.EUOut) or 0))
     put(x, row, "輸入", label) put(x + 5, row, signed(total.EUIn), green)
     local ox = x + 5 + gui.textWidth(signed(total.EUIn)) + 2
     put(ox, row, "輸出", label) put(ox + 5, row, signed(-(tonumber(total.EUOut) or 0)), red)
@@ -244,7 +271,7 @@ function powerPanel.draw(target, width, height, power)
     local x, x2 = 3, width - 2
     local top, bottom = 3, height - 2
 
-    if width >= 140 then
+    if width >= 130 then
         local leftW = 52
         box(3, top, leftW, height - 4, "總計")
         local lx, lx2 = 5, 3 + leftW - 3

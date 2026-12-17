@@ -445,7 +445,30 @@ end
 --可選的面板：{displayName, value = {id 或 legacy 模組}, color}。使用者要求：固定五個一律列出（不看本機啟用了什麼），
 --沒資料的用灰字；Main 另列其他主機各自的自動補貨／礦物處理。沒有區網連線時，機器顯示與電力控制有啟用的
 --改用它們自己的監控畫面（本機資料）。
-local function monitorChoices()
+--只看「已經有的」資料（選單灰字用）：子主機不經 server.feed，否則每次都會向 Main 要全部面板的資料
+local function peekFeed(keys)
+    local server = serverModule()
+    if server and server.isMain and not server.isMain() and server.downlink and server.downlink.get then
+        local result = {}
+        local okLocal, own = pcall(function()
+            local list, me, snapshot = {}, hostname.get(), report.snapshot() or {}
+            for _, key in ipairs(keys) do
+                local wanted = tostring(key):match("^module|(.+)$")
+                if wanted and snapshot[wanted] ~= nil then list[key] = {host = me, data = snapshot[wanted]} end
+            end
+            return list
+        end)
+        for _, key in ipairs(keys) do
+            local remote = server.downlink.get(key)
+            if remote ~= nil then result[key] = remote end
+            if okLocal and own[key] ~= nil then result[key] = own[key] end
+        end
+        return result
+    end
+    return monitorFeed(keys)
+end
+
+local function buildChoices()
     local server = serverModule()
     local index = nil
     if server then
@@ -457,7 +480,7 @@ local function monitorChoices()
     for _, entry in ipairs(entries) do
         for _, key in ipairs(panels.keys(entry.id)) do table.insert(keys, key) end
     end
-    local okData, data = pcall(monitorFeed, keys)
+    local okData, data = pcall(peekFeed, keys)
     data = okData and type(data) == "table" and data or {}
     local legacy = {}
     if not server then
@@ -477,6 +500,50 @@ local function monitorChoices()
         end
     end
     return choices
+end
+
+--面板清單快取（使用者要求：按下開始監控立刻出選單，不要每次展開都讀資料）：
+--清單只在「模組啟用狀態」或「資料來源」（區網連線有沒有、是不是 Main、index 裡各主機有哪些模組）改變時重建；
+--灰字「（沒有資料）」在主選單空閒時每 30 秒背景更新（choicesTick），展開選單時只用快取。
+local choiceCache = {signature = nil, choices = nil, builtAt = -math.huge}
+local choiceDataSeconds = 30
+local function choiceSignature()
+    local parts = {}
+    for _, id in ipairs(runtime.list()) do table.insert(parts, id) end
+    table.sort(parts)
+    local server = serverModule()
+    table.insert(parts, server and "server" or "local")
+    if server then
+        local okIndex, data = pcall(server.feed, {"index"})
+        local index = okIndex and type(data) == "table" and data.index or nil
+        for _, entry in ipairs(type(index) == "table" and index or {}) do
+            table.insert(parts, tostring(entry.host) .. "=" .. table.concat(type(entry.modules) == "table" and entry.modules or {}, ","))
+        end
+    end
+    return table.concat(parts, "|")
+end
+local function refreshChoices(force)
+    local okSig, signature = pcall(choiceSignature)
+    if not okSig then signature = nil end
+    local stale = computer.uptime() - choiceCache.builtAt >= choiceDataSeconds
+    if not force and choiceCache.choices and signature ~= nil and signature == choiceCache.signature and not stale then return end
+    local ok, choices = pcall(buildChoices)
+    if ok and type(choices) == "table" then
+        choiceCache.signature, choiceCache.choices, choiceCache.builtAt = signature, choices, computer.uptime()
+    elseif tostring(choices):find("interrupted") then
+        error(choices, 0)
+    end
+end
+local function monitorChoices()
+    if choiceCache.choices == nil then refreshChoices(true) end
+    return choiceCache.choices or {}
+end
+--主迴圈每 5 秒檢查：簽章變了立刻重建，否則 30 秒更新一次有沒有資料（監控中不做）
+local lastChoicesTick = -math.huge
+local function choicesTick()
+    if monitoring or computer.uptime() - lastChoicesTick < 5 then return end
+    lastChoicesTick = computer.uptime()
+    refreshChoices(false)
 end
 
 local enterMonitor --defined below: open a chosen panel
@@ -1336,7 +1403,8 @@ local screens = require("lib.graphics.screens")
 local function main()
     lastLoopAt = computer.uptime()
     pcall(screens.tick)
-    if monitoring then
+    --「開始監控」以及模組「開啟畫面」開的面板（機器顯示、電力控制）都要 tick，否則後者只畫第一次
+    if monitoring or panelMonitor.isOpen() then
         local okMonitor, message = pcall(panelMonitor.tick)
         if not okMonitor and tostring(message):find("interrupted") then error(message, 0) end
     end
@@ -1351,6 +1419,10 @@ local function main()
             local ok, message = pcall(record.func.networkUpdate)
             if not ok and tostring(message):find("interrupted") then error(message, 0) end
         end
+    end
+    do
+        local okChoices, message = pcall(choicesTick)
+        if not okChoices and tostring(message):find("interrupted") then error(message, 0) end
     end
     if computer.uptime() - lastRefresh >= statusRefreshSeconds then
         lastRefresh = computer.uptime()

@@ -1,6 +1,8 @@
 --監控面板的畫面緩衝（照 NIDAS 的做法）：OC 畫在 GPU 緩衝區（setActiveBuffer 非 0）的 set/fill 不扣 GPU 預算，
---只有 bitblt 貼上螢幕才算，而且依貼上的面積計算。所以面板先整頁畫進自己的緩衝區，再只把內容有變的列貼上螢幕：
---框線、標題、標籤那些列每輪畫出來都一樣，就不會再送一次，只有數字變了的列才貼。
+--只有 bitblt 貼上螢幕才算，而且依貼上的面積計算。所以面板先整頁畫進自己的緩衝區，再只把內容有變的地方貼上螢幕：
+--每列記下每一筆 set/fill（座標、文字、顏色），和上一次逐筆比對，只貼變了的那幾筆涵蓋的那一段
+--（使用者定案的「結構變才重畫框線，平常只刷數值」：框線、標題、標籤每輪畫出來都一樣，就不會再送；
+--數字變了只貼那個數字）。相鄰的列有變、範圍差不多時合成一塊貼。
 --  local fb = frameBuffer.new()
 --  fb:draw(gpu, width, height, function(g) panels.draw(g, width, height, id, data) end)
 --  fb:invalidate()   下次整頁貼（畫面被別的東西蓋過、出錯之後）
@@ -54,9 +56,10 @@ local function recorder(gpu, buffer, height)
     local rows = {}
     for y = 1, height do rows[y] = {} end
     local fg, bg = 0xFFFFFF, 0x000000
-    local function note(y, text)
+    --每筆紀錄：{簽章, 起欄, 迄欄}
+    local function note(y, text, x1, x2)
         local row = rows[y]
-        if row then row[#row + 1] = text end
+        if row then row[#row + 1] = {text, x1, x2} end
     end
     local proxy = setmetatable({}, {__index = gpu})
     function proxy.setActiveBuffer(index)
@@ -73,20 +76,21 @@ local function recorder(gpu, buffer, height)
         return gpu.setBackground(color, palette)
     end
     function proxy.set(x, y, text, vertical)
+        text = tostring(text)
         if vertical then
-            for i = 0, #tostring(text) - 1 do note(y + i, "v" .. x .. "," .. fg .. "," .. bg .. "," .. tostring(text)) end
+            for i = 0, unicode.len(text) - 1 do note(y + i, "v" .. x .. "," .. fg .. "," .. bg .. "," .. text, x, x + 1) end
         else
-            note(y, x .. "," .. fg .. "," .. bg .. "," .. tostring(text))
+            note(y, x .. "," .. fg .. "," .. bg .. "," .. text, x, x + unicode.wlen(text) - 1)
         end
         return gpu.set(x, y, text, vertical)
     end
     function proxy.fill(x, y, w, h, char)
-        for row = y, y + h - 1 do note(row, "f" .. x .. "," .. w .. "," .. fg .. "," .. bg .. "," .. tostring(char)) end
+        for row = y, y + h - 1 do note(row, "f" .. x .. "," .. w .. "," .. fg .. "," .. bg .. "," .. tostring(char), x, x + w - 1) end
         return gpu.fill(x, y, w, h, char)
     end
     function proxy.copy(x, y, w, h, tx, ty)
-        --複製的內容記不下來，影響到的列一律當成有變
-        for row = y + ty, y + ty + h - 1 do note(row, "c" .. tostring({})) end
+        --複製的內容記不下來，影響到的列一律當成整列有變
+        for row = y + ty, y + ty + h - 1 do note(row, "c" .. tostring({}), 1, math.huge) end
         return gpu.copy(x, y, w, h, tx, ty)
     end
     return proxy, rows
@@ -109,20 +113,51 @@ function frameBuffer:draw(gpu, width, height, drawFn)
         self.rows = nil
         error(message, 0)
     end
-    local signatures = {}
-    for y = 1, height do signatures[y] = table.concat(rows[y], "\n") end
     local previous = self.rows
+    --每列變了的範圍：筆數相同時取不同的那幾筆（新舊兩邊）的聯集；筆數不同時從第一筆不同的起到最後一筆。
+    --沒變的格子只被沒變的紀錄蓋過，所以範圍外的內容和螢幕上一樣；範圍內從緩衝區貼上最後的結果。
+    local spans = {}
+    for y = 1, height do
+        local new, old = rows[y], previous and previous[y]
+        if type(old) ~= "table" then
+            spans[y] = {1, width}
+        else
+            local x1, x2 = math.huge, -math.huge
+            local function cover(record) x1, x2 = math.min(x1, record[2]), math.max(x2, record[3]) end
+            if #new == #old then
+                for i = 1, #new do
+                    if new[i][1] ~= old[i][1] then cover(new[i]) cover(old[i]) end
+                end
+            else
+                local first = 1
+                while new[first] and old[first] and new[first][1] == old[first][1] do first = first + 1 end
+                for i = first, #new do cover(new[i]) end
+                for i = first, #old do cover(old[i]) end
+            end
+            x1, x2 = math.max(1, x1), math.min(width, x2)
+            if x2 >= x1 then spans[y] = {x1, x2} end
+        end
+    end
     local copied, y = 0, 1
     while y <= height do
-        if previous == nil or previous[y] ~= signatures[y] then
-            local first = y
-            while y + 1 <= height and (previous == nil or previous[y + 1] ~= signatures[y + 1]) do y = y + 1 end
-            gpu.bitblt(0, 1, first, width, y - first + 1, self.buffer, 1, first)
+        local span = spans[y]
+        if span then
+            --下一列也有變、而且合在一起不會多貼太多面積時才合成一塊（貼上的成本依面積算）
+            local first, x1, x2 = y, span[1], span[2]
+            local separate = x2 - x1 + 1
+            while y + 1 <= height and spans[y + 1] do
+                local nx1, nx2 = math.min(x1, spans[y + 1][1]), math.max(x2, spans[y + 1][2])
+                local rowsMerged = y + 1 - first + 1
+                local nextSeparate = separate + spans[y + 1][2] - spans[y + 1][1] + 1
+                if (nx2 - nx1 + 1) * rowsMerged > nextSeparate * 1.25 then break end
+                y, x1, x2, separate = y + 1, nx1, nx2, nextSeparate
+            end
+            gpu.bitblt(0, x1, first, x2 - x1 + 1, y - first + 1, self.buffer, x1, first)
             copied = copied + (y - first + 1)
         end
         y = y + 1
     end
-    self.rows = signatures
+    self.rows = rows
     self.drawn = true
     return copied
 end

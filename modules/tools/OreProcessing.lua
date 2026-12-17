@@ -283,22 +283,65 @@ function OreProcessing.windowButton()
     return {name = "礦物", func = displayWindow}
 end
 
--- 設定：讀取間隔，以及從「主伺服器」已知機器裡勾選礦物處理機器
+-- 設定：讀取間隔，以及從「主伺服器」已知機器裡勾選礦物處理機器。
+-- 機器多時用「搜尋」篩選（使用者定案：設定頁加搜尋框）：輸入關鍵字後按「篩選」，名稱含關鍵字的才列出
+-- （英文不分大小寫、中文照字比對）；已勾選的一律列在前面，不會因為篩選而看不到。
 local currentConfigWindow = {}
+local machineFilter = {keyword = ""}
+local function matchesFilter(name)
+    local keyword = tostring(machineFilter.keyword or "")
+    if keyword == "" or keyword == "None" then return true end
+    return tostring(name):lower():find(keyword:lower(), 1, true) ~= nil
+end
 function OreProcessing.configure(x, y, _, _, _, page)
     graphics.context().gpu.setActiveBuffer(page)
     local _, ySize = graphics.context().gpu.getBufferSize(page)
+    local function refresh()
+        renderer.removeObject(currentConfigWindow)
+        currentConfigWindow = {}
+        graphics.context().gpu.setActiveBuffer(page)
+        graphics.context().gpu.fill(1, 1, 200, math.max(1, tonumber(ySize) - 5), " ")
+        OreProcessing.configure(x, y, nil, nil, nil, page)
+    end
     gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow,
-        {{name = "讀取間隔(秒)", attribute = "scanSeconds", type = "number", defaultValue = 60, minValue = 10, maxValue = 3600}},
-        config)
+        {{name = "讀取間隔(秒)", attribute = "scanSeconds", type = "number", defaultValue = 60, minValue = 10, maxValue = 3600},
+         {name = "搜尋機器", attribute = "keyword", type = "string", defaultValue = ""}},
+        config, nil, 20)
+    --搜尋字串存在 machineFilter，不寫進設定檔
+    graphics.context().gpu.setActiveBuffer(page)
+    table.insert(currentConfigWindow, gui.smallButton(x + 40, y + 2, "篩選", function()
+        machineFilter.keyword = config.keyword
+        config.keyword = nil
+        refresh()
+    end))
+    if machineFilter.keyword ~= "" and machineFilter.keyword ~= nil then
+        table.insert(currentConfigWindow, gui.smallButton(x + 47, y + 2, "清除", function()
+            machineFilter.keyword = ""
+            config.keyword = nil
+            refresh()
+        end))
+    end
+    graphics.context().gpu.setActiveBuffer(page)
     graphics.text(3, 2 * (y + 3) - 1, "礦物處理機器（區網連線設定的機器）", gui.primaryColor())
     local knownMachines = state.knownMachines()
-    local list = {}
+    local list, hidden = {}, 0
     for address, machine in pairs(knownMachines) do
-        table.insert(list, {address = address, name = machine.name or address:sub(1, 8)})
+        local name = machine.name or address:sub(1, 8)
         if config.machines[address] == nil then config.machines[address] = false end
+        if config.machines[address] or matchesFilter(name) then
+            table.insert(list, {address = address, name = name, checked = config.machines[address] == true})
+        else
+            hidden = hidden + 1
+        end
     end
-    table.sort(list, function(a, b) return a.name < b.name end)
+    table.sort(list, function(a, b)
+        if a.checked ~= b.checked then return a.checked end
+        return a.name < b.name
+    end)
+    if hidden > 0 then
+        graphics.text(3 + gui.textWidth("礦物處理機器（區網連線設定的機器）") + 2, 2 * (y + 3) - 1,
+            "篩選中：另有 " .. hidden .. " 台未列出", gui.borderColor())
+    end
     local maxRows = math.max(1, tonumber(ySize) - 10 - y)
     local attributes = {}
     for i, machine in ipairs(list) do
