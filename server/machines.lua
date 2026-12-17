@@ -11,12 +11,18 @@ local getMultiblockStatus = require("server.usecases.get-multiblock-status")
 return function(namespace)
     local machines = {}
     local readQueue = {}
+    --每 machineRoundSeconds 秒最多開始一輪：一輪把全部機器排進佇列，每次 update 讀 machineReadsPerUpdate 台，
+    --讀完就等到下一輪（以前讀完馬上重讀，機器多時每圈都在等非 direct 呼叫）。
+    local roundStartedAt = -math.huge
 
     local function nextMachinesToRead()
         local batch = {}
         for _ = 1, constants.machineReadsPerUpdate do
             if #readQueue == 0 then
                 if #batch > 0 then break end
+                local now = computer.uptime()
+                if now - roundStartedAt < constants.machineRoundSeconds then break end
+                roundStartedAt = now
                 for address in pairs(namespace.knownMachines or {}) do
                     table.insert(readQueue, address)
                 end

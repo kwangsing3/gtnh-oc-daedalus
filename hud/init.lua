@@ -227,7 +227,8 @@ function hud.updateFluidSettings()
     end
 end
 
-local loop = 20
+--電力條每 1 秒、流體清單每 10 秒更新（以前每圈主迴圈更新電力條、每 20 圈讀一次 ME 流體）
+local lastPowerWidget, lastFluidWidget = -math.huge, -math.huge
 function hud.update(serverInfo)
     if serverInfo then
         if serverInfo.powerSources then
@@ -236,19 +237,26 @@ function hud.update(serverInfo)
                 table.insert(knownPowerSources, source.name)
             end
         end
-        powerDisplay.widget(
-            powerDisplayUsers,
-            {own = serverInfo.power, sources = serverInfo.powerSources, total = serverInfo.powerTotal}
-        )
+        local now = require("computer").uptime()
+        if now - lastPowerWidget >= 1 then
+            lastPowerWidget = now
+            local ok, message = pcall(powerDisplay.widget,
+                powerDisplayUsers,
+                {own = serverInfo.power, sources = serverInfo.powerSources, total = serverInfo.powerTotal}
+            )
+            if not ok and tostring(message):find("interrupted") then error(message, 0) end
+        end
         toolbar.widget(toolbarUsers)
         notifications.widget(notificationsUsers)
-        if loop == 20 then
-            updateFluidData()
-            fluidDisplay.widget(fluidDisplayUsers, fluidData, fluidConfiguration)
-            loop = 0
+        if now - lastFluidWidget >= 10 then
+            lastFluidWidget = now
+            local ok, message = pcall(function()
+                updateFluidData()
+                fluidDisplay.widget(fluidDisplayUsers, fluidData, fluidConfiguration)
+            end)
+            if not ok and tostring(message):find("interrupted") then error(message, 0) end
         end
     end
-    loop = loop + 1
 end
 load()
 return hud

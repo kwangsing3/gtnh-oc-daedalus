@@ -354,13 +354,40 @@ function machineDisplay.configure(x, y, _, _, _, page)
     return currentConfigWindow
 end
 
+--機器格只在內容變了時重畫（以前每圈主迴圈把每格都重畫，直接寫螢幕、扣 GPU 預算）；
+--另外每 fullRedrawSeconds 秒全部補畫一次，蓋掉彈出選單關掉後留下的空白。
+local fullRedrawSeconds = 2
+local lastFullRedraw = -math.huge
+local function tileSignature(machine, status)
+    if type(status) ~= "table" or status.state == nil then return "missing" end
+    local util = nil
+    if config.utilization then
+        local ok, value = pcall(machineDisplay.getUtilization, machine.address, status)
+        if ok and type(value) == "table" then
+            util = tostring(value.stuck) .. math.floor((value.m10 or 0) * 100 + 0.5)
+        end
+    end
+    return table.concat({tostring(status.state.name), tostring(status.progress), tostring(status.maxProgress),
+        tostring(status.problems), tostring(util)}, "|")
+end
+
 function machineDisplay.update(data)
     utilization.track(data)
     if inView and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
+        local now = computer.uptime()
+        local full = now - lastFullRedraw >= fullRedrawSeconds
+        if full then lastFullRedraw = now end
+        local multiblocks = data.multiblocks or {}
         for i = 1, #machineList do
             local machine = machineList[i]
-            machine.update(machine.x, machine.y, data.multiblocks[machine.address], machine.address)
+            local status = multiblocks[machine.address]
+            local signature = tileSignature(machine, status)
+            if full or signature ~= machine.signature then
+                machine.signature = signature
+                local ok, message = pcall(machine.update, machine.x, machine.y, status, machine.address)
+                if not ok and tostring(message):find("interrupted") then error(message, 0) end
+            end
         end
     end
 end

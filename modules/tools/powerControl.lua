@@ -240,30 +240,32 @@ end
 function powerControl.monitorView(onExit) openMonitor("monitor", onExit) end
 
 load()
-local checkingInterval = 1500
-local counter = checkingInterval
+local lastCheck = -math.huge
+local checkSeconds = 5 --紅石開關每 5 秒檢查一次（以前每 1500 圈，實際時間隨主迴圈快慢變）
 function powerControl.update(data)
     if monitorOpen and computer.uptime() - lastMonitorDraw >= 2 then
         lastMonitorDraw = computer.uptime()
         pcall(drawMonitor, false)
     end
-    if counter == checkingInterval then
-        if data.power ~= nil and redstone ~= nil then
-            --遠端送來的狀態經過序列化，不是 states 裡的同一個 table：比對名稱
-            if not (type(data.power.state) == "table" and data.power.state.name == states.MISSING.name) then
-                local level = getPercentage(data.power)
-                if powerControlData.enableLevel ~= nil and powerControlData.disableLevel ~= nil then
-                    if level < enableLevel then
-                        engage()
-                    elseif level > disableLevel then
-                        disengage()
+    local now = computer.uptime()
+    if now - lastCheck >= checkSeconds then
+        lastCheck = now
+        local ok, message = pcall(function()
+            if data ~= nil and data.power ~= nil and redstone ~= nil then
+                --遠端送來的狀態經過序列化，不是 states 裡的同一個 table：比對名稱
+                if not (type(data.power.state) == "table" and data.power.state.name == states.MISSING.name) then
+                    local level = getPercentage(data.power)
+                    if powerControlData.enableLevel ~= nil and powerControlData.disableLevel ~= nil then
+                        if level < enableLevel then
+                            engage()
+                        elseif level > disableLevel then
+                            disengage()
+                        end
                     end
                 end
             end
-        end
-        counter = 1
-    else
-        counter = counter + 1
+        end)
+        if not ok and tostring(message):find("interrupted") then error(message, 0) end
     end
 end
 

@@ -13,6 +13,8 @@ local getPowerStatus = require("server.usecases.get-lsc-status")
 return function(namespace, uplink, net)
     local power = {}
     local lastPowerReport = -math.huge
+    --電力緩衝每 powerReadInterval 秒讀一次（getSensorInformation 每次 1 tick），之間沿用上一次讀值。
+    local lastPowerRead, cachedPower, cachedAddress = -math.huge, nil, nil
     local localPowerName = nil
 
     --Power per source on the main server (see get-power-sources.lua).
@@ -32,20 +34,27 @@ return function(namespace, uplink, net)
         local powerAddress = namespace.serverData.powerAddress
         local localPower = nil
         if powerAddress and powerAddress ~= "None" then
-            local okPower, reading = pcall(getPowerStatus, powerAddress, "Lapotronic Supercapacitor")
-            if okPower and type(reading) == "table" then
-                localPower = reading
-            else
-                if flags.debug then print("讀取電力緩衝失敗：" .. tostring(reading)) end
-                localPower = {state = states.MISSING}
+            local now = computer.uptime()
+            if cachedPower == nil or cachedAddress ~= powerAddress or now - lastPowerRead >= constants.powerReadInterval then
+                lastPowerRead, cachedAddress = now, powerAddress
+                local okPower, reading = pcall(getPowerStatus, powerAddress, "Lapotronic Supercapacitor")
+                if okPower and type(reading) == "table" then
+                    cachedPower = reading
+                else
+                    if flags.debug then print("讀取電力緩衝失敗：" .. tostring(reading)) end
+                    cachedPower = {state = states.MISSING}
+                end
+                if cachedPower.storedEU then
+                    pcall(savePowerHistory, cachedPower.storedEU / cachedPower.EUCapacity)
+                end
             end
+            localPower = cachedPower
             if not isMain and computer.uptime() - lastPowerReport >= constants.powerReportInterval then
                 uplink.send("local_power_status", serialization.serialize(localPower))
                 lastPowerReport = computer.uptime()
             end
-            if localPower.storedEU then
-                savePowerHistory(localPower.storedEU / localPower.EUCapacity)
-            end
+        else
+            cachedPower, cachedAddress = nil, nil
         end
 
         if isMain then

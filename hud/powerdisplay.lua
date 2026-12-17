@@ -40,7 +40,10 @@ local function getMaxEU()
     return maxValue
 end
 
+--輸入／輸出與淨流量的計算期間（秒）。以前用呼叫次數（100 次，原本假設每 tick 呼叫一次），
+--改成每秒更新後依時間算；5 分、1 小時平均也改成依時間。
 local updateInterval = 100
+local rateSeconds = 5
 
 --Rate and average tracking, one per power view ("All" or a source name), so switching views does not mix readings.
 local function newEnergyData()
@@ -68,6 +71,27 @@ local function newEnergyData()
     }
 end
 local energyStates = {}
+
+--眼鏡物件包一層：setText／setColor／setPosition／setAlpha／setVertex 的參數和上次一樣就不呼叫元件
+--（每次都是元件呼叫；數字沒變的欄位不再送）。其他方法（getID 等）照原樣。
+local cachedMethods = {setText = true, setColor = true, setPosition = true, setAlpha = true, setVertex = true}
+local function cached(object)
+    local last = {}
+    return setmetatable({}, {__index = function(_, name)
+        local method = object[name]
+        if not cachedMethods[name] or method == nil then return method end
+        return function(...)
+            local args = table.pack(...)
+            local key, parts = name, {}
+            if name == "setVertex" then key = name .. tostring(args[1]) end
+            for i = 1, args.n do parts[i] = tostring(args[i]) end
+            local signature = table.concat(parts, ",")
+            if last[key] == signature then return end
+            last[key] = signature
+            return method(...)
+        end
+    end})
+end
 
 local energyUnit = "EU"
 
@@ -135,18 +159,18 @@ local function updateEnergy(e, data)
 
     e.tick = e.tick + 1
     if e.tick > 72100 then e.tick = 0 end
-    --Update I/O
+    --Update I/O (time based: every rateSeconds)
+    local now = computer.uptime()
     if e.intervalCounter == 1 then
-        e.startTime = computer.uptime()
+        e.startTime = now
         e.readings[1] = e.currentEU
+        e.energyIn, e.energyOut = {}, {}
+        e.intervalCounter = 2
     end
-    if e.intervalCounter < e.updateInterval then
-        e.intervalCounter = e.intervalCounter + 1
-        e.energyIn[e.intervalCounter] = data.EUIn
-        e.energyOut[e.intervalCounter] = data.EUOut
-    end
-    if e.intervalCounter == e.updateInterval then
-        e.endTime = computer.uptime()
+    table.insert(e.energyIn, tonumber(data.EUIn) or 0)
+    table.insert(e.energyOut, tonumber(data.EUOut) or 0)
+    if now - e.startTime >= rateSeconds then
+        e.endTime = now
         e.readings[2] = e.currentEU
 
         e.input = getAverage(e.energyIn)
@@ -178,7 +202,7 @@ local function updateEnergy(e, data)
         e.minuteData.readings[1] = e.currentEU
         e.minuteData.intervalCounter = e.minuteData.intervalCounter + 1
     end
-    if e.tick % 6000 == 0 then
+    if now - e.minuteData.startTime >= 300 then
         e.minuteData.endTime = computer.uptime()
         e.minuteData.readings[2] = e.currentEU
         local ticks = math.ceil((e.minuteData.endTime - e.minuteData.startTime) * 20) + 1
@@ -192,7 +216,7 @@ local function updateEnergy(e, data)
         e.hourData.readings[1] = e.currentEU
         e.hourData.intervalCounter = e.hourData.intervalCounter + 1
     end
-    if e.tick % 72000 == 0 then
+    if now - e.hourData.startTime >= 3600 then
         e.hourData.endTime = computer.uptime()
         e.hourData.readings[2] = e.currentEU
         local ticks = math.ceil((e.hourData.endTime - e.hourData.startTime) * 20) + 1
@@ -335,6 +359,9 @@ function powerDisplay.widget(glasses, power)
                     hudObjects[i].dynamic.filltime.setPosition(x+hProgress, y+hDivisor+2)
                     hudObjects[i].dynamic.maxEU.setPosition(x+w-32, y-9)
                     hudObjects[i].dynamic.percentage.setPosition(x+w/2-10, y-9)
+                end
+                for name, object in pairs(hudObjects[i].dynamic) do
+                    hudObjects[i].dynamic[name] = cached(object)
                 end
             end
             hudObjects[i].dynamic.source.setText(view.label)

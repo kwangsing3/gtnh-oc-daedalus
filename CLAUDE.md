@@ -79,12 +79,13 @@
   - 每 15 秒 `uplink_ping`，上層回 `uplink_pong` 或 `uplink_lost`；連續 2 次沒回就重新找。中間主機不拆內容，記住 id（120 秒）防重複，hops 到上限（8）丟掉。
 - 區網連線每輪更新的每一步（找上層、回報、主機狀態、讀機器、送機器狀態、讀電力）各自 `pcall`（`server/init.lua` 的 `step`），心跳與模組回報排在讀機器之前；錯誤記在 `namespace.stepErrors`，經 `server.getProblem()` 顯示在主選單，也放進主機狀態回報的 `errors`（`server:<步驟>`）。
 - 兩台 Main：Main 每 30 秒廣播 `main_hello`（名稱），另一台 Main 收到就由 `server.getProblem()` 標錯誤「網路上還有另一台 Main」（`uplink.otherMain()`，90 秒內）。舊版自動當 Main 存下的 `isMain = true` 靠這個找出來。
+- 主迴圈每圈結尾 `os.sleep()`（約 1 tick），模組都沒設 `interval`、每圈都被呼叫，所以各模組自己用 `computer.uptime()` 節流（使用者要求，不要每圈碰元件）：電力緩衝每 `powerReadInterval`（1）秒讀一次、之間沿用上次讀值（`server/power.lua`）；HUD 電力條每 1 秒、數字沒變的眼鏡欄位不呼叫（`hud/powerdisplay.lua` 的 `cached`），I/O、5 分、1 小時平均依時間算，充電動畫因此每秒一格；HUD 流體清單每 10 秒；機器顯示畫面只重畫內容變了的格、每 2 秒全部補畫一次；電力控制紅石每 5 秒檢查；自動補貨下單檢查每 10 秒一輪。
 - 耗時：`core/runtime.lua` 記每個模組每輪 `update` 的耗時（`runtime.timing(id)` = 上次與 60 秒內最長，`computer.uptime()`，含非 direct 呼叫等的 tick），說明分頁顯示；模組有 `getTimings()` 時接在後面（區網連線：各步驟上次耗時，`namespace.stepTimes`）。一個模組耗時超過 0.05 秒，接下一個之前先 `os.sleep(0)` 處理排隊的點擊。
 - 數字輸入框（`gui.numberInput`）：Enter、Tab 或點框外都套用目前的數字（使用者要求）；輸入時 `renderer.setFocus()` 不處理其他點擊，結束輸入的那一下點擊之後重新 push，按鈕拿得到新數字。
 - 沒設定過 `isMain`（nil）的主機一律當子主機並存檔（使用者決定）：舊版廣播 `are_you_the_main_server`、沒人回就自動當 Main，輪流重開時會多出一台 Main。要當 Main 只能勾設定頁的勾選框。
 - 連線診斷：手動搜尋的結果帶「回應：名稱（Main／N 跳，經網卡前 4 碼）」與 `modems.describeText()`（每張網卡前 4 碼、無線／有線、強度）；子主機設定頁顯示網卡、最後送出與最後收到上層回覆的秒數（`uplink.status()` 的 `sentAgo`、`heardAgo`）；Main 收到 `uplink_probe` 都記進 `uplink.probeLog()`（最多 5 筆：名稱、網卡、有沒有回覆與原因），設定頁顯示最近一筆。主機狀態畫面逾時／離線標「N 秒前／N 分前」（10 秒一格），只有心跳來源的主機標「只收過心跳」。
 - 往下傳送（`server/downlink.lua`）：上行只到 Main，Main 往下送靠路徑表：每台依「原始主機名稱」記住訊息從哪個鄰居來（`relay_report` 的最後一個參數、直送回報的最後一個名稱參數），300 秒沒更新就丟。Main 送 `down`（target, kind, id, part, total, chunk；6 個參數），序列化後每 6000 位元組一段，不是目標的中間主機照路徑往下轉，目標組好後呼叫 `downlink.on(kind)` 的處理。顯示端：非 Main 的 `server.feed(keys)` 自己的模組回報用本機的，其他 key 用 Main 送來的；畫面要的 key 每 5 秒以 `display_request`（{id, keys}）經 uplink 向 Main 要，Main 回 kind `display` = `feed.build(keys)`；沒有畫面要就不送。「開始監控」的主機狀態在非 Main 上也用 Main 的資料。
-- 機器讀取分批：`server.update()` 每次讀 `machineReadsPerUpdate`（8）台、輪流讀；狀態帶 `active`（`isMachineActive()`，沒有時 `hasWork()`）與 `sampledAt`（`computer.uptime()`，載入存檔時清掉）。讀取包 `pcall`，失敗沿用上一次狀態，只有「沒有介面」的接線提示照舊中斷程式。
+- 機器讀取分批：每 `machineRoundSeconds`（5）秒最多開始一輪，一輪內 `server.update()` 每次讀 `machineReadsPerUpdate`（8）台，讀完等下一輪（使用者要求降頻；以前讀完馬上重讀）；狀態帶 `active`（`isMachineActive()`，沒有時 `hasWork()`）與 `sampledAt`（`computer.uptime()`，載入存檔時清掉）。讀取包 `pcall`，失敗沿用上一次狀態，只有「沒有介面」的接線提示照舊中斷程式。
   - `isMachineActive()` 由 Computronics 提供；多方塊機器上 GT 在 MTEMultiBlockBase 設 `setActive(mMaxProgresstime > 0)`，等同 `hasWork()`。
 - `getSensorInformation()` 不是 direct 呼叫（每次 1 tick），一次讀取只呼叫一次。解析一律用 `lib/utils/sensor.lua` 依關鍵字找行，不用固定行號（2.9.2 格式已變、行數會隨狀態增減）：
   - 問題數：含 `Problems`／`问题` 的行；耗電：`Currently uses`／`大概功率`（只在 > 0 時出現）；效率：編碼字串 `GT5U.multiblock.scanner.efficiency\\數字`（只在 > 0 時出現）；LSC 維修：`maintenance_status.bad`／`.ok`；電池箱儲存／上限在第 2 行、用 `\\` 分隔。找不到一律當 0。
