@@ -98,11 +98,11 @@ local function save()
     settings.save("enabledModules", configurationData)
 end
 
---A module's own status (getStatus, e.g. autostocker "待命"): short text and explanation, or nil.
+--A module's own status (getStatus, e.g. autostocker "待命"): short text, explanation and color (optional), or nil.
 local function moduleStatusText(process)
     if process == nil or process.func == nil or process.func.getStatus == nil then return nil end
-    local ok, text, detail = pcall(process.func.getStatus)
-    if ok and type(text) == "string" then return text, detail end
+    local ok, text, detail, color = pcall(process.func.getStatus)
+    if ok and type(text) == "string" then return text, detail, (type(color) == "number" and color or nil) end
     return nil
 end
 
@@ -113,10 +113,11 @@ local function moduleStatus(entry)
     if runtime.loadError(entry.module) then return "錯誤", colors.red end
     if process == nil then return "停用", gui.borderColor() end
     if process.errorAt and computer.uptime() - process.errorAt < errorShownSeconds then return "錯誤", colors.red end
-    if running then
-        local text = moduleStatusText(process)
-        if text then return text, gui.accentColor() end
-        return "執行中", gui.primaryColor()
+    --區網連線暫停時也照樣連線（networkUpdate），所以暫停時也顯示它的連線狀態。
+    if running or entry.module == "server" then
+        local text, _, color = moduleStatusText(process)
+        if text then return text, color or gui.accentColor() end
+        if running then return "執行中", gui.primaryColor() end
     end
     return "暫停", gui.accentColor()
 end
@@ -290,7 +291,8 @@ local function drawStatusBar(force)
         {hostname.get(), 0xFFFFFF},
         {installedTag(), gui.accentColor()},
         {uplink, uplinkColor},
-        running and {"● 執行中", gui.primaryColor()} or {"‖ 暫停", gui.accentColor()}
+        running and {#runtime.list() == 0 and "● 執行中（沒有啟用的模組）" or "● 執行中", gui.primaryColor()}
+            or {"‖ 暫停", gui.accentColor()}
     }
     local signature = ""
     for _, segment in ipairs(segments) do signature = signature .. segment[1] .. "|" .. segment[2] .. ";" end
@@ -767,7 +769,9 @@ local function drawInfo(force)
     if entry.planned then
         bufferText(3, row, "規劃中的模組不能啟用。", gui.borderColor())
     else
-        bufferText(3, row, "點左側燈號啟用或停用；切換後按下方「儲存」才會記住。", gui.borderColor())
+        bufferText(3, row, "按上方「啟用」或清單上的燈號、狀態按鈕啟用或停用；切換後按下方「儲存」才會記住。", gui.borderColor())
+        row = row + 1
+        bufferText(3, row, "左下角「執行／暫停」只讓已啟用的模組開始或停下，不會啟用模組。", gui.borderColor())
     end
     graphics.context().gpu.setActiveBuffer(0)
     return true
@@ -996,6 +1000,13 @@ selectModule = function(entry, tab)
         table.insert(detail.pages, gui.smallButton(tabX, y + 1, label, selectModule, {entry, tabInfo[1]}, nil, color))
         tabX = tabX + gui.textWidth(label) + 3
     end
+    --啟用／停用按鈕（說明分頁，在分頁按鈕右邊）：和清單的燈號、狀態按鈕同一個 toggle。
+    --左下角的「執行／暫停」不會啟用模組，使用者曾以為它是啟用。
+    if detail.tab == "info" and not entry.settings and not entry.planned then
+        local label = findProcess(entry.module) ~= nil and "停用" or "啟用"
+        table.insert(detail.pages, gui.smallButton(tabX + 1, y + 1, label, toggle, {entry}, nil,
+            label == "啟用" and gui.primaryColor() or gui.accentColor()))
+    end
     --Module screen (e.g. the autostocker editor), when the module is enabled and has one
     local process = not entry.settings and findProcess(entry.module)
     local okWindow, window = false, nil
@@ -1025,7 +1036,7 @@ selectModule = function(entry, tab)
         local data, emptyText = entry.settings and menu or nil, "這個模組沒有設定。"
         if not entry.settings then
             local record = runtime.get(entry.module)
-            if record then data = record.func else emptyText = "請先點左側燈號啟用這個模組，再來設定。" end
+            if record then data = record.func else emptyText = "請先啟用這個模組（「說明」分頁的「啟用」或清單上的狀態按鈕），再來設定。" end
         end
         buildSettingsContent(data, contentX, y, contentWidth, height, emptyText)
     else
@@ -1079,6 +1090,11 @@ local function switchRunStatus()
     running = not running
     buildRunButton()
     refreshMenu(true)
+    --沒有啟用任何模組時按「執行」不會有事發生：提示怎麼啟用（使用者曾以為這顆是啟用）。
+    if running and #runtime.list() == 0 then
+        pcall(showNotice, detail.entry and not detail.entry.settings and detail.entry or (groups[1] and groups[1].modules[1]),
+            "還沒有啟用任何模組。「執行」只讓已啟用的模組開始運作；要啟用模組，按清單上模組後面的「停用」按鈕、燈號，或說明分頁上方的「啟用」。")
+    end
 end
 
 buildRunButton = function()

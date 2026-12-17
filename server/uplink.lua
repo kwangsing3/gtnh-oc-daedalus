@@ -90,7 +90,12 @@ local function setUplink(server)
         end
     end
 
+    --連線狀態給主選單清單（server.getStatus）：開始找上層的時間、最近一次自動搜尋 {at, responses}
+    local searchingSince = computer.uptime()
+    local lastAutoProbe = nil
+
     local function lose()
+        if state.mode ~= "searching" then searchingSince = computer.uptime() end
         state.mode = "searching"
         state.parent = nil
         state.depth = nil
@@ -117,6 +122,7 @@ local function setUplink(server)
     local function pickOffer()
         local list = offers or {}
         offers = nil
+        lastAutoProbe = {at = computer.uptime(), responses = #list}
         local preferred = report.getPreferredParent()
         local best = nil
         for _, offer in ipairs(list) do
@@ -222,7 +228,10 @@ local function setUplink(server)
             depth = state.depth,
             path = state.path,
             sentAgo = lastSent and (now - lastSent) or nil,
-            heardAgo = lastHeard and (now - lastHeard) or nil
+            heardAgo = lastHeard and (now - lastHeard) or nil,
+            searchingFor = state.mode == "searching" and (now - searchingSince) or nil,
+            lastProbeAgo = lastAutoProbe and (now - lastAutoProbe.at) or nil,
+            lastProbeResponses = lastAutoProbe and lastAutoProbe.responses or nil
         }
     end
 

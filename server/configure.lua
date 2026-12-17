@@ -10,7 +10,11 @@ local event = require("event")
 local function setConfigure(server)
     local selectedMachineAddress = "None"
     local currentConfigWindow = {}
+    --每次建立設定頁 + 1：搜尋結果只畫在還是目前這一頁時（設定頁重建後，舊的計時器不再畫到已換掉的緩衝區）。
+    local buildId = 0
     local function configure(x, y, page)
+        buildId = buildId + 1
+        local myBuild = buildId
         graphics.context().gpu.setActiveBuffer(page)
         --分頁按鈕（第 y 列）和下面的內容之間空一列：內容從 oy = y + 1 往下算（「宣告自己是 Main」在 oy + 1）。
         local oy = y + 1
@@ -118,6 +122,7 @@ local function setConfigure(server)
                 if rest ~= "" then graphics.text(3, 2 * (row + 1) - 1, gui.truncate(rest, 80), resultColor) end
             end
             local function showResult(message, resultColor)
+                if myBuild ~= buildId then return end
                 pcall(function()
                     local gpu = graphics.context().gpu
                     gpu.setActiveBuffer(page)
@@ -126,6 +131,7 @@ local function setConfigure(server)
                     renderer.update()
                 end)
             end
+            local watchSearch
             local function search()
                 local ok, started, reason = pcall(server.searchMain)
                 if not ok or not started then
@@ -133,9 +139,31 @@ local function setConfigure(server)
                     return
                 end
                 showResult("搜尋中……", gui.accentColor())
-                event.timer(4, function()
+                watchSearch()
+            end
+            --等搜尋結果：每秒看一次，結果出來（uplink.update 決定後）就畫上去，最多等 10 秒。
+            --結果存在 uplink（searchMainStatus），設定頁重建時也照樣顯示；搜尋中重建的頁面自己再等。
+            function watchSearch()
+                local tries, timerId, done = 0, nil, false
+                --event.timer 的回呼回傳值不會停掉計時器，結束時自己 cancel；done 防止 cancel 前多跑一次。
+                local function finish()
+                    done = true
+                    if timerId then event.cancel(timerId) end
+                end
+                timerId = event.timer(1, function()
+                    if done then return end
+                    tries = tries + 1
+                    if myBuild ~= buildId then finish() return end
                     local okStatus, status = pcall(server.searchMainStatus)
-                    if not okStatus or type(status) ~= "table" or status.searching then
+                    if okStatus and type(status) == "table" and status.searching then
+                        if tries >= 10 then
+                            showResult("搜尋逾時，稍後再試", 0xFF0000)
+                            finish()
+                        end
+                        return
+                    end
+                    finish()
+                    if not okStatus or type(status) ~= "table" or not status.text then
                         showResult("搜尋逾時，稍後再試", 0xFF0000)
                     else
                         showResult(status.text, status.ok and gui.primaryColor() or 0xFF0000)
@@ -156,7 +184,7 @@ local function setConfigure(server)
                             renderer.update()
                         end)
                     end
-                end, 1)
+                end, 10)
             end
             --診斷：網卡、最後送出、最後收到上層回覆
             pcall(function()
@@ -171,7 +199,10 @@ local function setConfigure(server)
             if server.searchMain then
                 table.insert(currentConfigWindow, gui.smallButton(x + 2, row, "搜尋 Main", search, nil, nil, gui.primaryColor()))
                 local okLast, last = pcall(server.searchMainStatus)
-                if okLast and type(last) == "table" and last.text then
+                if okLast and type(last) == "table" and last.searching then
+                    pcall(writeResult, "搜尋中……", gui.accentColor())
+                    pcall(watchSearch)
+                elseif okLast and type(last) == "table" and last.text then
                     pcall(writeResult, last.text, last.ok and gui.borderColor() or 0xFF0000)
                 end
             end

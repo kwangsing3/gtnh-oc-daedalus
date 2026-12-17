@@ -249,6 +249,30 @@ topologyDeps.ordered = function()
 end
 function server.windowButton() return {name = "主機狀態", func = topology.window} end
 
+--主選單清單與說明分頁的狀態（core/runtime.lua 的 getStatus）：文字、說明、顏色。
+--清單上原本只看得出「執行中」，看不出有沒有連上 Main。找超過 searchFailSeconds 秒還沒連上標「連不上」。
+local searchFailSeconds = 60
+function server.getStatus()
+    local colors = require("lib.graphics.colors")
+    if namespace.serverData.isMain == true then return "Main", "本機是 Main，收集其他主機的回報。", nil end
+    local status = uplink.status()
+    if status.mode == "direct" then
+        return "已連上", "直接連上 Main " .. tostring(status.parent) .. "。", nil
+    elseif status.mode == "relay" then
+        return "經" .. tostring(status.depth) .. "跳", "經由 " .. tostring(status.parent) .. " 連到 Main（" .. tostring(status.depth) .. " 跳）。", nil
+    end
+    local okModems, modemText = pcall(function() return require("lib.utils.modems").describeText() end)
+    local detail = "還沒連上 Main，每 " .. constants.uplinkRetryInterval .. " 秒自動搜尋一次。"
+    if status.lastProbeAgo then
+        detail = detail .. "最近一次搜尋：" .. math.floor(status.lastProbeAgo) .. " 秒前，收到 " .. tostring(status.lastProbeResponses) .. " 個回應。"
+    end
+    if okModems and modemText then detail = detail .. modemText end
+    if (status.searchingFor or 0) >= searchFailSeconds then
+        return "連不上", detail .. "請確認 Main 已勾「宣告自己是 Main」、在網卡範圍內（T1 無線網卡 16 格），並看 Main 設定頁的「最近收到的搜尋」。", colors.red
+    end
+    return "找Main", detail, colors.yellow
+end
+
 --For the menu's status bar and 回報來源 tab.
 function server.isMain()
     return namespace.serverData.isMain == true
