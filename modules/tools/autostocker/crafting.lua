@@ -267,6 +267,10 @@ local function failedReason(tracker)
     local ok, failed, why = pcall(method)
     if not ok or not failed then return nil end
     why = tostring(why or "原因不明")
+    --只信 OC 自己標的下單失敗（原因是 "request failed (…)"）。OC 1.12.71-GTNH 的 CraftingStatus.save()
+    --（世界存檔、區塊卸載時）把還沒做完的單設成 failed = true、原因留預設的 "no link"：單子其實還在 CPU
+    --上跑。以前把它當失敗、丟掉追蹤再重下，同一個物品因此佔了好幾台 CPU（使用者回報：鈦錠 5 台）。
+    if not why:find("request failed", 1, true) then return nil end
     --OC 的原因（NetworkControl.scala）翻成中文，原文附在後面
     if why:find("missing resources?", 1, true) then
         return "沒有可用的 CPU（都在忙、仅限玩家或放不下）(" .. why .. ")"
@@ -285,6 +289,7 @@ local function markFailed(pattern, amount, why)
 end
 
 local capLoggedAt = -math.huge
+local noCpuUntil = -math.huge -- AE 回「沒有可用的 CPU」後這段時間不下單
 local function requestCraft(pattern, amount)
     --同時最多佔用 maxCpus 台（0 = 不限）：追蹤中的單一張佔一台，滿了這一輪剩下的等下一輪
     local cap = math.floor(tonumber(config.maxCpus) or 4)
@@ -294,6 +299,10 @@ local function requestCraft(pattern, amount)
             capLoggedAt = computer.uptime()
             printLog("已佔用 " .. cap .. " 台 CPU（設定的上限），其他等做完再下")
         end
+        return
+    end
+    if computer.uptime() < noCpuUntil then
+        cpuBusyRound = true
         return
     end
     local free, busyBefore, cpuList = anyFreeCpu()
@@ -408,8 +417,15 @@ local function checkFinishedTasks()
                 record(tracker.pattern, "lost", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
+            elseif canceled and elapsed < planSeconds and why and why:find("missing resources?", 1, true) then
+                --AE 找不到可用的 CPU（都在忙、仅限玩家或放不下）：不是缺料，不冷卻，紀錄寫「沒CPU」，60 秒內不再下單
+                printLog("沒有可用的 CPU："..getName(tracker.pattern), colors.yellow)
+                record(tracker.pattern, "nocpu", tracker.amount, why)
+                noCpuUntil = computer.uptime() + 60
+                currentlyCrafting[tracker.pattern] = 0
+                table.remove(requestTrackers, i)
             elseif canceled and elapsed < planSeconds then
-                --下單後很快就被取消或失敗：AE 排不進去（可用的 CPU 都在忙或放不下、缺料）。記成下單失敗，下一輪再試。
+                --下單後很快就被取消或失敗：AE 算不出計畫（缺料）。記成下單失敗，下一輪再試。
                 printLog("F "..tostring(math.floor(tracker.amount or 0)).."x "..getName(tracker.pattern)..
                     (why and ("："..why) or ""), colors.red)
                 record(tracker.pattern, "failed", tracker.amount, why)

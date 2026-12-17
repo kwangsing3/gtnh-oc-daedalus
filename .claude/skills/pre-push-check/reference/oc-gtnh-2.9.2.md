@@ -68,7 +68,7 @@
 | 方法 | 回傳／用途 | 狀態 |
 | --- | --- | --- |
 | `isComputing()` | AE 還在算合成計畫 | 遊戲內 |
-| `hasFailed()` | `是否失敗, 原因`；沒失敗時原因是預設的 `"no link"` | 遊戲內 |
+| `hasFailed()` | `是否失敗, 原因`；沒失敗時原因是預設的 `"no link"`。**OC 1.12.71-GTNH 的 `save()`（世界存檔、區塊卸載）把還沒做完的單設成 `true, "no link"`**，單子其實還在跑：只信原因是 `request failed (…)` 的 | 遊戲內＋原始碼（tag 1.12.71-GTNH） |
 | `isCanceled()` | `是否取消, 原因`；電腦卸載期間單子結束、結果不明時回 `true, "job lost"` | 遊戲內 |
 | `isDone()` | `是否完成, 原因` | 遊戲內 |
 | `cancel` | **沒有**（OC 1.12.71-GTNH）。要取消用 `getCpus()` 那台的 `cpu.cancel()` | 遊戲內 |
