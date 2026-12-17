@@ -141,7 +141,7 @@
 - 中文名稱：`lib/utils/itemNames.lua` 查 `data/item-names.txt`（`docs/item-names.py` 從 GTNH-Translations 產生，流程在 `docs/development.md`）；只查樣板清單與目標量裡的名稱（每 10 秒看清單數量有沒有變），`update` 裡每次讀 300 行，讀完一輪刷新畫面。顯示用 `itemNames.display`，搜尋用 `itemNames.matches`（英文不分大小寫或中文）。存檔與鍵仍是英文。搜尋框（`gui.textInput`）收中文字元與貼上（`clipboard` 事件）。
 - 補貨監控（`lib/graphics/stockPanel.lua`，照定案草稿 artifact「Daedalus 自動補貨模擬」）：不列逐項庫存（使用者定案）。外框「自動補貨 · ME」：負責／待命、ME 一行「產 耗 淨 儲」（儲 = stored／maxStored）、補貨達成率（達標項目／全部）與計數（達標、合成中 `c`、排隊 `q`、缺料 `f`、逾時＝該物品最近一筆紀錄是 timeout／timeoutKept／lost 且未達標）、需要處理（缺料、逾時）、合成中（`crafts`：物品、CPU、分鐘）、排隊、CPU 概況（`cpus`）、最近補貨（時間 `os.date`）、寬版加 ME 近 1 小時產／耗趨勢（`powerLog`，每 60 秒一點留 60 點）。版面：寬 < 90 一欄、< 125 兩欄（左 ME＋最近補貨、右補貨）、更寬三欄（ME｜補貨｜最近補貨）加底部說明。ME 容量、物品種類不做。只用回報資料：自動補貨畫面底部「補貨監控」用本機最近一次回報（`crafting.reportData()`），每 2 秒檢查、有變才重畫；多螢幕的「自動補貨（主機）」面板用 feed 的回報；錯誤只畫在畫面上。中文名稱只有跑自動補貨的主機查得到。
 - 下單失敗後進入冷卻。
-- 每輪限制下單數量（節流）。
+- 下單檢查每 10 秒一輪（使用者要求，`crafting.lua` 的 `checkInterval`）：一輪開始時檢查完成／逾時、排好有目標量的項目，之後每次 update 查 10 項庫存分攤，查完等下一輪；以前模組沒設 interval，每次主迴圈（約每 tick）都查 10 項庫存、檢查所有追蹤中的單。沒有空閒 CPU 時這一輪剩下的不查，提示最多每 300 秒一次。回報（每秒有變才送）、ME 電力（10 秒）、CPU 指紋（10 秒）、畫面與背景讀樣板不受影響。
 - 所有 ME 呼叫一律包在 `pcall` 裡。
 - 電量低於門檻時暫停大量補貨。
 - 只查有設定目標量的項目：用 `getItemInNetwork({name=內部名稱, damage=...})` 精確查數量，不用 `allItems()`／`getItemsInNetwork(filter)` 掃整個 ME（後者在 OC 端仍會轉換全部物品）。

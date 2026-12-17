@@ -135,7 +135,9 @@ local function cancelStuckJob(tracker)
     return false
 end
 
-local cpuTimeout = 0
+-- 沒有空閒 CPU 時：這一輪剩下的項目不再試（等下一輪），提示最多每 300 秒一次
+local cpuBusyRound = false
+local cpuBusyLoggedAt = -math.huge
 local function requestCraft(pattern, amount)
     local hasFreeCpu, cpuName = pickFreeCpu()
     if hasFreeCpu then
@@ -171,9 +173,10 @@ local function requestCraft(pattern, amount)
             end
         end
     else
-        if cpuTimeout == 0 then
+        cpuBusyRound = true
+        if computer.uptime() - cpuBusyLoggedAt >= 300 then
+            cpuBusyLoggedAt = computer.uptime()
             printLog("沒有空閒的 CPU 可下單！")
-            cpuTimeout = 5000
         end
     end
 end
@@ -181,19 +184,25 @@ end
 local hysteresis = 0.05
 local filling = {} --[物品鍵] = true：正在分批補到目標量
 local itemsPerCycle = 10
-local itemIterator = nil
--- 只查有設定目標量的項目，每輪查 itemsPerCycle 項，不掃整個 ME
+-- 下單檢查每 checkInterval 秒一輪（使用者要求：不要每 tick 讀 ME）：
+-- 一輪開始時排好清單（只查有設定目標量的項目，不掃整個 ME），每次 update 查 itemsPerCycle 項分攤，
+-- 查完就等到下一輪；沒有空閒 CPU 時這一輪剩下的不查。
+local checkInterval = 10
+local lastRoundAt = -math.huge
 local pendingChecks = {}
-local function doCraftingTasks()
-    if #pendingChecks == 0 then
-        for label, level in pairs(shared.stockingLevels()) do
-            if type(level) == "number" and level > 0 then
-                table.insert(pendingChecks, label)
-            end
+local function startRound()
+    pendingChecks = {}
+    cpuBusyRound = false
+    for label, level in pairs(shared.stockingLevels()) do
+        if type(level) == "number" and level > 0 then
+            table.insert(pendingChecks, label)
         end
-        if #pendingChecks == 0 then return end
     end
+end
+local function doCraftingTasks()
+    if cpuBusyRound then pendingChecks = {} return end
     for i = 1, itemsPerCycle do
+        if cpuBusyRound then pendingChecks = {} break end
         local label = table.remove(pendingChecks)
         if label == nil then break end
         local stockingLevel = shared.stockingLevels()[label] or 0
@@ -379,14 +388,16 @@ function crafting.update()
     if meInterface() ~= nil then
         -- 同一個 ME 網路只有一台負責下單；待命時仍追蹤自己先前下的單
         local canOrder = lease.update(currentNetwork())
-        -- 檢查完成與逾時不受 CPU 等待影響，CPU 全忙時更需要檢查卡住的單
-        checkFinishedTasks()
-        if canOrder and cpuTimeout == 0 and config.enabled then
-            doCraftingTasks()
+        -- 每 checkInterval 秒一輪：先檢查完成與逾時（CPU 全忙時更需要檢查卡住的單），再排好要查庫存的清單
+        local now = computer.uptime()
+        if now - lastRoundAt >= checkInterval then
+            lastRoundAt = now
+            checkFinishedTasks()
+            if canOrder and config.enabled then startRound() else pendingChecks = {} end
         end
-    end
-    if cpuTimeout ~= 0 then
-        cpuTimeout = cpuTimeout - 1
+        if #pendingChecks > 0 then
+            if canOrder and config.enabled then doCraftingTasks() else pendingChecks = {} end
+        end
     end
 end
 
