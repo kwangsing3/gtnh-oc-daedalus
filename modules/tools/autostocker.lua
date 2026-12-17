@@ -671,7 +671,7 @@ function autostocker.update(data)
     if inView() and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
     end
-    if monitorOpen and computer.uptime() - lastMonitorDraw >= 2 then
+    if monitorOpen and computer.uptime() - lastMonitorDraw >= 5 then --補貨監控每 5 秒刷新（使用者定案）
         lastMonitorDraw = computer.uptime()
         pcall(drawMonitor, false)
     end

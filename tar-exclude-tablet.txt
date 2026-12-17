@@ -7,3 +7,4 @@ modules/microcontrollers
 modules/tools/*.lua
 modules/tools/autostocker/crafting.lua
 location-robot
+tools

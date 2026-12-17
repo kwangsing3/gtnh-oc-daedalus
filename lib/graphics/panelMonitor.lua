@@ -246,7 +246,8 @@ function panelMonitor.tick()
             end
         end
     end
-    if now - current.lastDraw < refreshSeconds then return end
+    local okRefresh, wait = pcall(panels.refreshSeconds, current.id)
+    if now - current.lastDraw < ((okRefresh and wait) or refreshSeconds) then return end
     current.lastDraw = now
     local ok, message = pcall(draw, false)
     if not ok then

@@ -145,6 +145,12 @@ function panels.list(index)
     return list
 end
 
+--面板多久檢查一次資料（秒）：自動補貨 5 秒（使用者定案），其他 2 秒
+function panels.refreshSeconds(id)
+    if id == "stock" or tostring(id):find("|modules.tools.autostocker", 1, true) then return 5 end
+    return 2
+end
+
 function panels.keys(id)
     if fixedModules[id] then return {"module|" .. fixedModules[id]} end
     return {id}

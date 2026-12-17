@@ -5,7 +5,37 @@
 --      true, name, entry for the first free CPU that has a name and is not reserved;
 --      true, nil, entry for a free unnamed CPU, only when nothing is reserved (AE then picks the CPU itself,
 --      which could be a reserved one); false when no CPU may be used.
+--  cpus.candidates(list, reserved)
+--      free CPUs that may be used, largest first (storage, then coprocessors, then name):
+--      {{name = 名稱 or nil, size = storage}, ...}; an unnamed CPU (name nil: AE picks itself) comes last and
+--      only when nothing is reserved. storage／coprocessors 欄位名稱未在遊戲內核對，讀不到當 0（照清單順序）。
 local cpus = {}
+
+function cpus.candidates(list, reserved)
+    reserved = reserved or {}
+    local named, unnamed = {}, false
+    for i = 1, #(list or {}) do
+        local entry = list[i]
+        if type(entry) == "table" and not entry.busy then
+            local name = entry.name
+            if name ~= nil and name ~= "" then
+                if not reserved[name] then
+                    table.insert(named, {name = name, size = tonumber(entry.storage) or 0,
+                        co = tonumber(entry.coprocessors) or 0, order = i})
+                end
+            else
+                unnamed = true
+            end
+        end
+    end
+    table.sort(named, function(a, b)
+        if a.size ~= b.size then return a.size > b.size end
+        if a.co ~= b.co then return a.co > b.co end
+        return a.order < b.order
+    end)
+    if unnamed and next(reserved) == nil then table.insert(named, {name = nil, size = 0}) end
+    return named
+end
 
 function cpus.list(me)
     if me == nil or me.getCpus == nil then return nil, "沒有 getCpus" end

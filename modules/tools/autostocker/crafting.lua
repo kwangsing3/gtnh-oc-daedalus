@@ -91,20 +91,28 @@ local function readPower()
     end
 end
 
--- 選一台空閒的 CPU，下單時指定它，之後才知道要取消哪一台。
--- 保留 CPU（設定裡逗號分隔）一律不用。有設定保留 CPU 時只用有名字的 CPU：
--- 不指定名稱會交給 AE 自己挑，可能挑到保留的那台。規則在 lib/utils/cpus.lua，注魔也用同一套。
-local function pickFreeCpu()
+-- 可以用的空閒 CPU，容量大的在前（使用者定案：CPU 依容量由大到小挑，AE 算不出來就換下一台）。
+-- 下單時指定名稱，之後才知道要取消哪一台。保留 CPU（設定裡逗號分隔）一律不用。有設定保留 CPU 時只用
+-- 有名字的 CPU：不指定名稱會交給 AE 自己挑，可能挑到保留的那台。規則在 lib/utils/cpus.lua。
+-- 回傳候選清單（可能是空的），讀不到 CPU 時回傳 nil。
+local function freeCpus()
     local me = meInterface()
-    if me == nil then return false, nil end
+    if me == nil then return nil end
     local list, reason = cpuLib.list(me)
     if list == nil then
         printLog("讀取 CPU 失敗："..tostring(reason), colors.red)
-        return false, nil
+        return nil
     end
-    local found, name = cpuLib.pickFree(list, (cpuLib.reservedSet(config.reservedCpus)))
-    return found, name
+    local ok, candidates = pcall(cpuLib.candidates, list, (cpuLib.reservedSet(config.reservedCpus)))
+    if not ok then return nil end
+    return candidates
 end
+
+-- 每個物品這一次補貨試過、AE 算不出來（被取消）的 CPU：[物品鍵] = {[CPU 名稱或 "*"] = true}。
+-- 做完一張單就清掉；全部試過還不行才記成下單失敗，下一輪再從最大的開始。
+local triedCpus = {}
+local planSeconds = 60 -- 下單後這麼久內被取消，當成 AE 算不出來（CPU 放不下或缺料），換下一台 CPU
+local function cpuKey(name) return name or "*" end
 
 -- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
 local function storedAmount(pattern)
@@ -148,41 +156,54 @@ end
 -- 沒有空閒 CPU 時：這一輪剩下的項目不再試（等下一輪），提示最多每 300 秒一次
 local cpuBusyRound = false
 local cpuBusyLoggedAt = -math.huge
+local function markFailed(pattern, amount)
+    if not failures[pattern] then
+        printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern), colors.red)
+        record(pattern, "failed", amount)
+    end
+    failures[pattern] = true
+end
+
 local function requestCraft(pattern, amount)
-    local hasFreeCpu, cpuName = pickFreeCpu()
-    if hasFreeCpu then
+    local candidates = freeCpus()
+    if candidates ~= nil and #candidates > 0 then
         local entry = resolvePattern(pattern)
-        if entry ~= nil then
-            local ok, tracker
-            if cpuName ~= nil then
-                ok, tracker = pcall(entry.request, amount, true, cpuName)
-            else
-                ok, tracker = pcall(entry.request, amount)
-            end
-            -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
-            if not ok or tracker == nil then shared.forgetPattern(pattern) end
-            local okStatus, canceled = false, true
-            if ok and tracker ~= nil then
-                okStatus, canceled = pcall(tracker.isCanceled)
-            end
-            if not okStatus or canceled then
-                if not failures[pattern] then
-                    --printLog("Ordering "..tostring(math.floor(amount)).."x failed:", 0xFFFFFF)
-                    printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern), colors.red)
-                    record(pattern, "failed", amount)
+        if entry == nil then return end
+        local tried = triedCpus[pattern] or {}
+        triedCpus[pattern] = tried
+        --容量大的先試；當場失敗（回傳 nil 或馬上取消）就換下一台
+        for _, cpu in ipairs(candidates) do
+            if not tried[cpuKey(cpu.name)] then
+                local cpuName = cpu.name
+                local ok, tracker
+                if cpuName ~= nil then
+                    ok, tracker = pcall(entry.request, amount, true, cpuName)
+                else
+                    ok, tracker = pcall(entry.request, amount)
                 end
-                failures[pattern] = true
-            else
-                table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName, startTime = computer.uptime(), amount = amount})
-                currentlyCrafting[pattern] = amount
-                --printLog("Ordered "..tostring(math.floor(amount)).."x of:", 0xFFFFFF)
-                printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern), colors.green)
-                if failures[pattern] then
-                    failures[pattern] = false
+                -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
+                if not ok or tracker == nil then
+                    shared.forgetPattern(pattern)
+                    markFailed(pattern, amount)
+                    return
                 end
+                local okStatus, canceled = pcall(tracker.isCanceled)
+                if okStatus and not canceled then
+                    table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, cpuName = cpuName,
+                        cpuKey = cpuKey(cpuName), startTime = computer.uptime(), amount = amount})
+                    currentlyCrafting[pattern] = amount
+                    printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern)..
+                        (cpuName and ("（" .. tostring(cpuName) .. "）") or ""), colors.green)
+                    if failures[pattern] then failures[pattern] = false end
+                    return
+                end
+                tried[cpuKey(cpuName)] = true
             end
         end
-    else
+        --空閒的 CPU 都試過了：記成下單失敗，下一輪再從最大的開始
+        triedCpus[pattern] = nil
+        markFailed(pattern, amount)
+    elseif candidates ~= nil then
         cpuBusyRound = true
         if computer.uptime() - cpuBusyLoggedAt >= 300 then
             cpuBusyLoggedAt = computer.uptime()
@@ -253,12 +274,23 @@ local function checkFinishedTasks()
                 record(tracker.pattern, "lost", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
+            elseif canceled and elapsed < planSeconds then
+                --下單後很快就被取消：多半是 AE 算不出來（這台 CPU 放不下整個合成計畫，或缺料）。
+                --記下這台，下一輪換下一台較小的 CPU 再試；全部試過才算下單失敗（requestCraft）。
+                local tried = triedCpus[tracker.pattern] or {}
+                tried[tracker.cpuKey or cpuKey(tracker.cpuName)] = true
+                triedCpus[tracker.pattern] = tried
+                printLog("換 CPU 重試 "..getName(tracker.pattern)..
+                    (tracker.cpuName and ("（" .. tostring(tracker.cpuName) .. " 算不出來）") or ""), gui.accentColor())
+                currentlyCrafting[tracker.pattern] = 0
+                table.remove(requestTrackers, i)
             elseif canceled then
                 printLog("- "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.accentColor())
                 record(tracker.pattern, "canceled", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif done then
+                triedCpus[tracker.pattern] = nil
                 printLog("R "..tostring(math.ceil(currentlyCrafting[tracker.pattern])).."x "..getName(tracker.pattern), gui.primaryColor())
                 record(tracker.pattern, "done", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0

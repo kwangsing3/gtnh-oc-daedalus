@@ -248,7 +248,8 @@ function screens.tick()
                 end
             end
         end
-        if now - s.lastDraw >= refreshSeconds then
+        local okRefresh, wait = pcall(panels.refreshSeconds, s.panel)
+        if now - s.lastDraw >= ((okRefresh and wait) or refreshSeconds) then
             s.lastDraw = now
             local ok, message = pcall(drawPanel, s, false)
             if not ok then showError(s, message) end
