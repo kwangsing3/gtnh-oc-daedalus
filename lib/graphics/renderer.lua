@@ -305,26 +305,26 @@ local function checkClick(_, screen, X, Y)
                 return
             end
         end
-        local lowPriorityObject = nil
-        local clicked = false
+        --一次點擊只觸發一個物件：先找出目標（後建立的畫在上面，取最後一個），找完才觸發。
+        --以前邊找邊觸發、觸發後還繼續找：按鈕的動作若重建畫面（例如主選單的啟用／停用），
+        --新建在同一位置的按鈕會被同一次點擊再觸發一次，啟用馬上又停用，看起來像點不開或自己切換。
+        local target, lowPriorityObject = nil, nil
         for i = 1, #objects do
             local o = objects[i]
-            if o ~= nil then
-                if o.clickable then
-                    local v1 = o.clickArea[1]
-                    local v2 = o.clickArea[2]
-                    if X >= v1[1] and X < v2[1] and Y >= v1[2] and Y < v2[2] then
-                        if o.lowPriority then
-                            lowPriorityObject = o
-                        else
-                            activate(o)
-                            clicked = true
-                        end
+            if o ~= nil and o.clickable then
+                local v1 = o.clickArea[1]
+                local v2 = o.clickArea[2]
+                if X >= v1[1] and X < v2[1] and Y >= v1[2] and Y < v2[2] then
+                    if o.lowPriority then
+                        lowPriorityObject = o
+                    else
+                        target = o
                     end
                 end
             end
         end
-        if not clicked and lowPriorityObject ~= nil then activate(lowPriorityObject) end
+        target = target or lowPriorityObject
+        if target ~= nil then activate(target) end
     end
 end
 
