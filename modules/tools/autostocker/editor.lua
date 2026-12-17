@@ -12,6 +12,7 @@ local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
 local colors = require("lib.graphics.colors")
 local itemNames = require("lib.utils.itemNames")
+local oreTypes = require("modules.tools.autostocker.oreTypes")
 
 return function(shared)
 local editor = {}
@@ -29,6 +30,10 @@ local page, pickPage = 1, 1
 local draft = nil           -- 編輯中的補貨單 {key, target, p, off, isNew}
 local confirmDelete = false
 local keyword = ""
+local pickType = oreTypes.ALL -- 選樣板目前的型態
+local showAll = false         -- 「含沒礦詞的」：預設只列有礦詞的
+local typePage = 1            -- 型態按鈕放不下時的頁
+local typeButtonW = 18        -- 寬螢幕左欄型態按鈕的寬度
 local searchSentAt = nil
 local notice, noticeColor = nil, white
 local objs = {}             -- 這個畫面建立的物件（重畫時整批移除）
@@ -73,7 +78,8 @@ local function layout()
     l.listW = l.wide and (w - l.editW - 1) or w
     l.editX = l.wide and (l.listW + 3) or 3
     l.panelW = l.wide and (l.editW - 3) or (w - 4)
-    l.top = 4
+    -- 選樣板在窄螢幕時第 4 列放型態按鈕，清單從第 5 列起
+    l.top = (mode == "pick" and not l.wide) and 5 or 4
     l.bottom = h - 3
     l.rows = math.max(1, l.bottom - l.top + 1)
     l.pagerY = h - 2
@@ -203,47 +209,36 @@ local function itemStatus(it)
     return "待補", white
 end
 
--- 選樣板的結果：本機在記憶體裡搜尋樣板清單；子主機請它搜尋、結果放在它的回報（search）
-local index, indexCount, indexEpoch = nil, -1, -1
-local resultCache = {kw = nil, list = nil, index = nil}
-local function patternIndex()
-    local list = shared.craftablesList()
-    local count = 0
-    for _ in pairs(list) do count = count + 1 end
-    local epoch = shared.namesEpoch()
-    if index == nil or count ~= indexCount or epoch ~= indexEpoch then
-        index, indexCount, indexEpoch = {}, count, epoch
-        for key in pairs(list) do
-            local label = shared.getName(key) or key
-            table.insert(index, {key = key, label = label, name = itemNames.display(label)})
-        end
-        table.sort(index, function(a, b) return a.name < b.name end)
-    end
-    return index
-end
-
+-- 選樣板的結果：本機在記憶體裡依型態篩選（分類在 autostocker.lua 算好，見 oreTypes.lua）；
+-- 子主機請它篩選並只回傳目前這一頁（放在它的回報 search）。
+-- 回傳 list, search（子主機的回應或 nil）, meta = {types = {{id, n}} 或 nil, total, remotePaged}
+local resultCache = {}
 local function pickResults()
     if host ~= nil then
         local data = hostRecord()
         local search = type(data) == "table" and data.search or nil
-        if type(search) ~= "table" or search.q ~= keyword then return nil, search end
+        if type(search) ~= "table" or search.q ~= keyword or (search.ty ~= nil and search.ty ~= pickType)
+            or (search.all ~= nil and (search.all and true or false) ~= showAll) or (search.pg ~= nil and search.pg ~= pickPage) then
+            return nil, search, {}
+        end
         local list = {}
         for _, r in ipairs(type(search.r) == "table" and search.r or {}) do
             if type(r) == "table" and type(r.k) == "string" then
-                table.insert(list, {key = r.k, label = shared.getName(r.k) or r.k, name = r.d or itemNames.display(shared.getName(r.k) or r.k)})
+                local label = shared.getName(r.k) or r.k
+                table.insert(list, {key = r.k, label = label, name = r.d or itemNames.display(label), oreText = r.o})
             end
         end
-        return list, search
+        local meta = {types = search.ores and type(search.types) == "table" and search.types or nil,
+            total = tonumber(search.n) or #list, remotePaged = search.pg ~= nil, cut = search.cut}
+        return list, search, meta
     end
-    local idx = patternIndex()
-    if resultCache.kw ~= keyword or resultCache.index ~= idx then
-        local list = {}
-        for _, e in ipairs(idx) do
-            if itemNames.matches(e.label, keyword) then table.insert(list, e) end
-        end
-        resultCache = {kw = keyword, list = list, index = idx}
+    local idx = shared.patternTypeIndex()
+    if resultCache.kw ~= keyword or resultCache.index ~= idx or resultCache.ty ~= pickType or resultCache.all ~= showAll then
+        resultCache = {kw = keyword, index = idx, ty = pickType, all = showAll,
+            list = oreTypes.filter(idx, pickType, showAll, keyword, itemNames.matches),
+            types = idx.hasOres and oreTypes.counts(idx, showAll) or nil}
     end
-    return resultCache.list, nil
+    return resultCache.list, nil, {types = resultCache.types, total = #resultCache.list}
 end
 
 local redraw -- 下面定義
@@ -322,13 +317,16 @@ end
 
 local function sendSearch()
     if host == nil then return end
-    local ok, reason = shared.sendRemote(host, {search = keyword})
+    local rows = L and L.rows or 20
+    local ok, reason = shared.sendRemote(host, {search = keyword, type = pickType, all = showAll, page = pickPage, rows = rows})
     searchSentAt = computer.uptime()
     if not ok then setNotice("搜尋送出失敗：" .. tostring(reason), red) end
 end
 
 local function openPicker()
     mode, pickPage, draft, confirmDelete, notice = "pick", 1, nil, false, nil
+    pickType, typePage = oreTypes.ALL, 1
+    L = layout() -- 選樣板的列數（子主機要照這個分頁）
     if host == nil then
         local status = shared.patternStatus()
         if not status.initialized and not status.loading and not status.meMissing then shared.startPatternLoad() end
@@ -361,7 +359,8 @@ local function emptyText(list, search)
         return {"清單是空的，按下方「＋新增」從樣板挑物品。"}
     end
     if host ~= nil then
-        if search == nil or search.q ~= keyword then
+        if search == nil or search.q ~= keyword or (search.pg ~= nil and search.pg ~= pickPage)
+            or (search.ty ~= nil and search.ty ~= pickType) then
             local waited = searchSentAt and (computer.uptime() - searchSentAt) or 0
             if waited > 40 then return {"等不到 " .. host .. " 的搜尋結果；那台可能是舊版，更新後再試。"} end
             return {"搜尋中…（等 " .. host .. " 回報，約 10 秒）"}
@@ -387,7 +386,8 @@ local function rowContent(i)
     local selected = draft ~= nil and draft.key == it.key
     if mode == "pick" then
         local mark = it.inList and "（已在清單）" or ""
-        return {it = it, selected = selected, mark = mark}, it.key .. "|" .. it.name .. mark .. tostring(selected)
+        return {it = it, selected = selected, mark = mark},
+            it.key .. "|" .. it.name .. "|" .. tostring(it.oreText) .. mark .. tostring(selected) .. L.rowW
     end
     local status, color = itemStatus(it)
     local sig = table.concat({it.key, it.name, fmt(it.t), fmt(it.s), status, tostring(selected), tostring(it.off)}, "|")
@@ -404,14 +404,21 @@ local function paintRow(i)
     g.setActiveBuffer(row.page)
     local bg = content.selected and gui.buttonBackground or 0x000000
     g.setBackground(bg)
-    g.fill(1, 1, L.listW, 1, " ")
+    g.fill(1, 1, L.rowW, 1, " ")
     local it = content.it
-    if content.line then put(3, 1, gui.truncate(content.line, L.listW - 4), content.color) end
+    if content.line then put(3, 1, gui.truncate(content.line, L.rowW - 4), content.color) end
     if it then
         if mode == "pick" then
+            -- 名稱｜礦詞（灰）｜（已在清單）
             local markW = gui.textWidth(content.mark)
-            put(2, 1, gui.truncate(it.name, L.listW - 3 - markW), white, bg)
-            if markW > 0 then put(L.listW - markW, 1, content.mark, grey, bg) end
+            local space = L.rowW - 3 - markW
+            local nameW = it.oreText and math.max(10, math.floor(space * 0.55)) or space
+            local name = gui.truncate(it.name, nameW)
+            put(2, 1, name, white, bg)
+            if it.oreText and space - nameW > 4 then
+                put(3 + nameW, 1, gui.truncate(it.oreText, space - nameW - 1), grey, bg)
+            end
+            if markW > 0 then put(L.rowW - markW, 1, content.mark, grey, bg) end
         else
             put(2, 1, gui.truncate(it.name, L.nameW), it.off and grey or white, bg)
             g.setBackground(bg)
@@ -426,22 +433,36 @@ local function paintRow(i)
     return true
 end
 
+local pickMeta = {}
 local function currentList()
     if mode == "pick" then
-        local list, search = pickResults()
+        local list, search, meta = pickResults()
+        pickMeta = meta or {}
         return list or {}, search
     end
+    pickMeta = {}
     local items = buildItems()
     return items, nil
 end
 
+-- 列的位置：清單從第 1 欄；選樣板在寬螢幕有型態時讓出左欄
+local function rowGeometry()
+    if mode == "pick" and L.wide and pickMeta.types then
+        L.rowX, L.rowW = typeButtonW + 2, L.listW - typeButtonW - 1
+    else
+        L.rowX, L.rowW = 1, L.listW
+    end
+end
+
 local function fillPage()
     local list, search = currentList()
+    rowGeometry()
     local current = mode == "pick" and pickPage or page
-    local pages = math.max(1, math.ceil(#list / L.rows))
+    local total = pickMeta.remotePaged and pickMeta.total or #list
+    local pages = math.max(1, math.ceil(total / L.rows))
     if current > pages then current = pages end
     if mode == "pick" then
-        pickPage = current
+        if not pickMeta.remotePaged then pickPage = current end
         local _, byKey = buildItems()
         for _, e in ipairs(list) do
             local existing = byKey[e.key]
@@ -454,9 +475,10 @@ local function fillPage()
         page = current
     end
     pageItems = {}
-    for i = 1, L.rows do pageItems[i] = list[(current - 1) * L.rows + i] end
+    local offset = pickMeta.remotePaged and 0 or (current - 1) * L.rows
+    for i = 1, L.rows do pageItems[i] = list[offset + i] end
     emptyLines = emptyText(list, search)
-    return list, current, pages, search
+    return list, current, pages, search, total
 end
 
 local function drawHeader(record)
@@ -500,9 +522,17 @@ local function drawColumns()
     if mode == "pick" then
         put(2, 3, "搜尋：", gui.accentColor())
         local x = 2 + gui.textWidth("搜尋：")
-        local width = math.max(10, L.listW - x - 12)
-        local text = keyword ~= "" and keyword or "（點這裡輸入，中英文都可）"
+        local toggle = showAll and "含沒礦詞的：開" or "含沒礦詞的：關"
+        local toggleW = gui.textWidth(toggle) + 2
+        local width = math.max(10, L.listW - x - 12 - toggleW - 1)
+        local hint = pickMeta.types and "（只在目前型態裡搜，中英文、礦詞都可）" or "（點這裡輸入，中英文都可）"
+        local text = keyword ~= "" and keyword or hint
         btn(x, 3, text, function() editKeyword(x + 1, width - 2) end, width, keyword ~= "" and white or grey)
+        btn(x + width + 1, 3, toggle, function()
+            showAll, pickType, pickPage, typePage = not showAll, oreTypes.ALL, 1, 1
+            sendSearch()
+            redraw()
+        end, toggleW, showAll and green or grey)
         btn(L.listW - 10, 3, "返回清單", closePicker, 10)
         return
     end
@@ -512,24 +542,88 @@ local function drawColumns()
     put(L.colSt, 3, "狀態", grey)
 end
 
+-- 型態按鈕：寬螢幕在左欄直排，窄螢幕在第 4 列橫排；放不下時最後一顆是「更多 ›」換頁
+local function drawTypes()
+    local types = pickMeta.types
+    L.typesDrawn = types ~= nil
+    L.typesSig = types and serialization.serialize(types) or nil
+    if types == nil then return end
+    local function choose(id)
+        pickType, pickPage = id, 1
+        sendSearch()
+        redraw()
+    end
+    local function label(t) return oreTypes.label(t.id) .. " " .. tostring(t.n) end
+    local slots = {}
+    if L.wide then
+        local perPage = math.max(2, L.rows)
+        local pages = math.max(1, math.ceil(#types / (perPage - 1)))
+        if #types <= perPage then pages = 1 end
+        if typePage > pages then typePage = 1 end
+        local first = pages == 1 and 1 or (typePage - 1) * (perPage - 1) + 1
+        local last = pages == 1 and #types or math.min(#types, first + perPage - 2)
+        for i = first, last do table.insert(slots, types[i]) end
+        for i, t in ipairs(slots) do
+            local id = t.id
+            btn(1, L.top + i - 1, label(t), function() choose(id) end, typeButtonW,
+                id == pickType and gui.accentColor() or gui.primaryColor())
+        end
+        if pages > 1 then
+            btn(1, L.top + #slots, "更多 ›（" .. typePage .. "/" .. pages .. "）", function()
+                typePage = typePage % pages + 1
+                redraw()
+            end, typeButtonW, grey)
+        end
+        return
+    end
+    -- 窄螢幕：第 4 列橫排，從 typePage 那顆開始放
+    local x = 1
+    local start = math.min(math.max(1, typePage), #types)
+    local shown = 0
+    for i = start, #types do
+        local t = types[i]
+        local text = label(t)
+        local w = gui.textWidth(text) + 2
+        if x + w > L.listW - 8 then break end
+        local id = t.id
+        btn(x, 4, text, function() choose(id) end, w, id == pickType and gui.accentColor() or gui.primaryColor())
+        x = x + w + 1
+        shown = shown + 1
+    end
+    if start > 1 or start + shown - 1 < #types then
+        btn(L.listW - 6, 4, "更多", function()
+            typePage = start + shown
+            if typePage > #types then typePage = 1 end
+            redraw()
+        end, 6, grey)
+    end
+end
+
 local function drawList()
-    local list, current, pages, search = fillPage()
+    local list, current, pages, search, total = fillPage()
+    if mode == "pick" then drawTypes() end
     rowObjs = {}
     for i = 1, L.rows do
         local y = L.top + i - 1
-        local obj = renderer.createObject(1, y, L.listW, 1)
+        local x, w = L.rowX, L.rowW
+        local obj = renderer.createObject(x, y, w, 1)
         table.insert(objs, obj)
-        renderer.setClickable(obj, function() selectItem(pageItems[i]) end, nil, {1, y}, {L.listW, y + 1}, true)
+        renderer.setClickable(obj, function() selectItem(pageItems[i]) end, nil, {x, y}, {x + w - 1, y + 1}, true)
         rowObjs[i] = {page = obj, sig = nil}
         paintRow(i)
     end
-    return list, current, pages
+    return list, current, pages, total
 end
 
 local function drawPager(count, current, pages)
     local y = L.pagerY
     btn(1, y, "‹ 上一頁", function()
-        if mode == "pick" then pickPage = math.max(1, pickPage - 1) else page = math.max(1, page - 1) end
+        if mode == "pick" then
+            pickPage = math.max(1, pickPage - 1)
+            sendSearch()
+        else
+            page = math.max(1, page - 1)
+        end
         redraw()
     end)
     local text = " " .. current .. " / " .. pages .. " "
@@ -538,7 +632,12 @@ local function drawPager(count, current, pages)
     put(px, y, text, white)
     px = px + gui.textWidth(text) + 1
     btn(px, y, "下一頁 ›", function()
-        if mode == "pick" then pickPage = pickPage + 1 else page = page + 1 end
+        if mode == "pick" then
+            pickPage = math.min(pages, pickPage + 1)
+            sendSearch()
+        else
+            page = page + 1
+        end
         redraw()
     end)
     px = px + gui.textWidth("下一頁 ›") + 4
@@ -552,6 +651,7 @@ end
 local function footerText(count)
     local data, record = hostRecord()
     local parts = {(mode == "pick" and "結果 " or "共 ") .. count .. " 項"}
+    if mode == "pick" and pickMeta.cut then table.insert(parts, "這頁太長，只列出一部分") end
     local version = host == nil and shared.listVersion() or (type(data) == "table" and data.listVersion)
     if version then table.insert(parts, "清單版本 v" .. tostring(version)) end
     if record then
@@ -652,8 +752,9 @@ local function drawPanel()
     put(x, 16, gui.truncate(statusText, w), statusColor)
     panelSig = stockText .. statusText
     local by = 18
-    btn(x, by, "儲存", saveDraft, 8, green)
-    local cx = x + 10
+    local saveLabel = draft.isNew and "加入清單" or "儲存"
+    btn(x, by, saveLabel, saveDraft, gui.textWidth(saveLabel) + 4, green)
+    local cx = x + gui.textWidth(saveLabel) + 6
     if not draft.isNew then
         local label = confirmDelete and "再按一次確認刪除" or "刪除"
         btn(cx, by, label, deleteDraft, gui.textWidth(label) + 2, red)
@@ -684,18 +785,20 @@ local function redrawUnsafe()
     local _, record = hostRecord()
     drawHeader(record)
     local narrowEdit = draft ~= nil and not L.wide
-    local list, current, pages = {}, 1, 1
+    local list, current, pages, total = {}, 1, 1, 0
     if not narrowEdit then
+        -- 先算一次清單（決定有沒有型態欄），再畫搜尋列與清單
+        if mode == "pick" then currentList() end
         drawColumns()
-        list, current, pages = drawList()
+        list, current, pages, total = drawList()
     else
-        list, current, pages = fillPage()
+        list, current, pages, _, total = fillPage()
     end
-    drawPager(#list, current, pages)
+    drawPager(total, current, pages)
     drawPanel()
     drawBottom()
     renderer.update()
-    drawFooter(#list)
+    drawFooter(total)
     shared.drawStatus()
     renderer.multicast()
 end
@@ -729,7 +832,15 @@ local function tickUnsafe()
         if version ~= nil then seenVersion[host] = version end
     end
     local narrowEdit = draft ~= nil and not L.wide
-    local list, current, pages = fillPage()
+    local list, current, pages, _, total = fillPage()
+    -- 選樣板：型態欄出現／消失或數量變了（子主機的回應到了），整頁重畫
+    if mode == "pick" and not narrowEdit then
+        local typesSig = pickMeta.types and serialization.serialize(pickMeta.types) or nil
+        if (pickMeta.types ~= nil) ~= (L.typesDrawn and true or false) or typesSig ~= L.typesSig then
+            redraw()
+            return
+        end
+    end
     local changed = {}
     if not narrowEdit then
         for i = 1, L.rows do
@@ -742,7 +853,7 @@ local function tickUnsafe()
         redraw()
         return
     end
-    drawFooter(#list)
+    drawFooter(total)
     if draft == nil then
         if L.wide then panelLog(L.editX, 9, L.panelW, L.bottom, true) end
     else

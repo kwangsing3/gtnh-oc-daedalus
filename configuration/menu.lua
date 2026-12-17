@@ -419,7 +419,6 @@ end
 --自動補貨／礦物處理（用本機回報），以及機器顯示、電力控制自己的監控畫面。選擇與每個面板都包 pcall。
 local panelMonitor = require("lib.graphics.panelMonitor")
 local panels = require("lib.graphics.panels")
-local reportPanels = {["modules.tools.autostocker"] = true, ["modules.tools.OreProcessing"] = true}
 
 local function serverModule()
     local record = findProcess("server")
@@ -427,60 +426,52 @@ local function serverModule()
     return nil
 end
 
---面板資料：有區網連線用它的 feed，否則本機回報（只有 report|本機|模組 拿得到）
+--面板資料：有區網連線用它的 feed（本機有的用本機、其他只從 Main 拿），否則只有本機回報
 local function monitorFeed(keys)
     local server = serverModule()
     if server then return server.feed(keys) end
     local result, own, snapshot = {}, hostname.get(), report.snapshot() or {}
     for _, key in ipairs(keys) do
         local host, module = tostring(key):match("^report|(.-)|(.+)$")
+        local wanted = tostring(key):match("^module|(.+)$")
         if host == own and snapshot[module] ~= nil then result[key] = snapshot[module] end
+        if wanted and snapshot[wanted] ~= nil then result[key] = {host = own, data = snapshot[wanted]} end
     end
     return result
 end
 
---可選的面板：{displayName, value = {id 或 legacy 模組}}
+--可選的面板：{displayName, value = {id 或 legacy 模組}, color}。使用者要求：固定五個一律列出（不看本機啟用了什麼），
+--沒資料的用灰字；Main 另列其他主機各自的自動補貨／礦物處理。沒有區網連線時，機器顯示與電力控制有啟用的
+--改用它們自己的監控畫面（本機資料）。
 local function monitorChoices()
-    local choices, seen = {}, {}
-    local function add(name, value)
-        local key = value.id or value.legacy
-        if seen[key] then return end
-        seen[key] = true
-        table.insert(choices, {displayName = name, value = value})
-    end
     local server = serverModule()
-    local own = hostname.get()
+    local index = nil
     if server then
-        add("主機狀態", {id = "hosts"})
-        add("機器", {id = "machines"})
-        add("電力", {id = "power"})
-    else
-        local machine = findProcess("modules.displays.machineDisplay")
-        if machine and type(machine.func) == "table" and machine.func.monitorView then
-            add("機器", {legacy = "modules.displays.machineDisplay"})
-        end
-        local power = findProcess("modules.tools.powerControl")
-        if power and type(power.func) == "table" and power.func.monitorView then
-            add("電力", {legacy = "modules.tools.powerControl"})
-        end
-    end
-    for module in pairs(reportPanels) do
-        if findProcess(module) then
-            add(panels.moduleName(module), {id = "report|" .. own .. "|" .. module})
-        end
-    end
-    if server then
-        --Main：其他主機有回報的自動補貨與礦物處理
         local okIndex, data = pcall(server.feed, {"index"})
-        for _, entry in ipairs(okIndex and type(data) == "table" and data.index or {}) do
-            if entry.host ~= own then
-                for _, module in ipairs(entry.modules or {}) do
-                    if reportPanels[module] then
-                        add(panels.moduleName(module) .. "（" .. tostring(entry.host) .. "）",
-                            {id = "report|" .. tostring(entry.host) .. "|" .. module})
-                    end
-                end
-            end
+        index = okIndex and type(data) == "table" and data.index or nil
+    end
+    local entries = panels.list(index)
+    local keys = {}
+    for _, entry in ipairs(entries) do
+        for _, key in ipairs(panels.keys(entry.id)) do table.insert(keys, key) end
+    end
+    local okData, data = pcall(monitorFeed, keys)
+    data = okData and type(data) == "table" and data or {}
+    local legacy = {}
+    if not server then
+        local machine = findProcess("modules.displays.machineDisplay")
+        if machine and type(machine.func) == "table" and machine.func.monitorView then legacy.machines = "modules.displays.machineDisplay" end
+        local power = findProcess("modules.tools.powerControl")
+        if power and type(power.func) == "table" and power.func.monitorView then legacy.power = "modules.tools.powerControl" end
+    end
+    local choices = {}
+    for _, entry in ipairs(entries) do
+        if legacy[entry.id] then
+            table.insert(choices, {displayName = entry.name, value = {legacy = legacy[entry.id]}})
+        else
+            local has = panels.hasData(entry.id, data)
+            table.insert(choices, {displayName = entry.name .. (has and "" or "（沒有資料）"), value = {id = entry.id},
+                color = (not has) and 0x808080 or nil})
         end
     end
     return choices
@@ -533,11 +524,6 @@ end
 
 local function startMonitor()
     local choices = monitorChoices()
-    if #choices == 0 then
-        showNotice(catalogEntry("server"),
-            "沒有可顯示的監控面板：先啟用「區網連線」、「機器顯示」、「電力控制」、「自動補貨」或「礦物處理」，再按「開始監控」。")
-        return
-    end
     local value = pickPanel(choices, graphics.context().width - 30, 2)
     if value == nil then return end
     stopBreathing()
@@ -1408,13 +1394,8 @@ local function start()
     end
     buildMenu()
     --Extra GPUs with their own screen show monitor panels; their data comes from 區網連線 (server.feed).
-    pcall(screens.init, function(keys)
-        local server = findProcess("server")
-        if server == nil or type(server.func) ~= "table" or server.func.feed == nil then
-            error("區網連線沒有啟用：其他螢幕沒有資料可顯示", 0)
-        end
-        return server.func.feed(keys)
-    end)
+    --沒有區網連線時只有本機回報（自動補貨、礦物處理），其他面板顯示沒資料的說明
+    pcall(screens.init, monitorFeed)
     event.listen("scroll", onScroll)
     while not interrupted do
         local ok, message = pcall(main)

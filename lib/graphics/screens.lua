@@ -3,9 +3,10 @@
 --(the two GPUs swap screens). The pick is saved per screen (settings/screenPanels) and kept after reboot.
 --Module settings stay single: the menu (on the main GPU's screen) changes them, every screen reads the same.
 --With one GPU nothing changes. A GPU without a free screen is ignored. Every screen draws in pcall: an error
---shows on that screen only. Panels draw straight on the screen (no GPU buffers) and only when their data
---changed.
---  screens.init(feedFn)   feedFn(keys) -> {[key] = data} (the 區網連線 module's server.feed), or nil
+--shows on that screen only. Panels draw into a GPU buffer per screen and only changed rows are copied to the
+--screen (lib/graphics/frameBuffer.lua), and only when their data changed. The list always has the five fixed
+--panels; panels without data are grey and open with a note (lib/graphics/panels.lua).
+--  screens.init(feedFn)   feedFn(keys) -> {[key] = data} (menu.lua 的 monitorFeed：區網連線的 server.feed 或本機回報)
 --  screens.tick()         from the menu's main loop; redraws every refreshSeconds
 --  screens.count()        number of extra screens
 local component = require("component")
@@ -44,7 +45,7 @@ local function ownSet()
 end
 
 local function feed(keys)
-    if feedFn == nil then return nil, "區網連線沒有啟用：其他螢幕沒有資料可顯示" end
+    if feedFn == nil then return nil, "還沒有資料來源" end
     local ok, data = pcall(feedFn, keys)
     if not ok then return nil, tostring(data) end
     return data or {}
@@ -74,6 +75,17 @@ local function drawPicker(s)
     gpu.set(2, 1, "這塊螢幕要顯示什麼？")
     local data = feed({"index"}) or {}
     local entries = panels.list(data.index)
+    --固定五個面板一律列出，沒資料的用灰字（使用者要求）
+    local keys = {}
+    for _, entry in ipairs(entries) do
+        for _, key in ipairs(panels.keys(entry.id)) do table.insert(keys, key) end
+    end
+    local current = feed(keys) or {}
+    for _, entry in ipairs(entries) do
+        if not panels.hasData(entry.id, current) then
+            entry.name, entry.empty = entry.name .. "（沒有資料）", true
+        end
+    end
     table.insert(entries, {id = "@menu", name = "把主選單移到這塊螢幕"})
     table.insert(entries, {id = "@cancel", name = "取消"})
     s.picker = {rows = {}, until_ = computer.uptime() + pickerSeconds}
@@ -87,7 +99,7 @@ local function drawPicker(s)
             local label = gui.truncate(entry.name, columnWidth - 4)
             gpu.setBackground(gui.buttonBackground)
             gpu.fill(x, y, columnWidth - 2, 1, " ")
-            gpu.setForeground(entry.id == s.panel and gui.accentColor() or 0xFFFFFF)
+            gpu.setForeground(entry.id == s.panel and gui.accentColor() or (entry.empty and 0x808080 or 0xFFFFFF))
             gpu.set(x + 1, y, label)
             gpu.setBackground(0x000000)
             table.insert(s.picker.rows, {x = x, y = y, width = columnWidth - 2, id = entry.id})

@@ -530,7 +530,7 @@ function gui.selectionBox(x, y, choices)
     graphics.rectangle(2+longestName, 1, 1, 4+2*#choices, borderColor)
     graphics.rectangle(2, 3, longestName, 2*#choices, colors.black)
     for i = 1, #choices do
-        graphics.text(3, 1+2*i, choices[i].displayName, accentColor)
+        graphics.text(3, 1+2*i, choices[i].displayName, choices[i].color or accentColor) --color：例如沒資料的面板用灰字
     end
     gpu.setActiveBuffer(0)
     local background = gpu.allocateBuffer(longestName+2, height)

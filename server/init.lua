@@ -225,8 +225,13 @@ function server.feed(keys)
     if namespace.serverData.isMain then return result end
     downlink.want(keys)
     local own = "report|" .. hostname.get() .. "|"
+    local me = hostname.get()
     for _, key in ipairs(keys or {}) do
-        if not (key:sub(1, #own) == own and result[key] ~= nil) then
+        --本機自己的回報（report|本機|…、本機有啟用的 module|…）用本機的，其他只從 Main 拿（使用者定案）
+        local local_ = result[key] ~= nil and (key:sub(1, #own) == own
+            or (key:sub(1, 7) == "module|" and type(result[key]) == "table" and result[key].host == me))
+        if not local_ then
+            result[key] = nil
             local remote = downlink.get(key)
             if remote ~= nil then result[key] = remote end
         end

@@ -7,6 +7,7 @@
 --  "power"                  {total = powerTotal, sources = powerSources}
 --  "index"                  {{host = name, modules = {module paths with report data}}, ...} for the panel menu
 --  "report|<host>|<module>" that host's module report data (the table the module publishes)
+--  "module|<module>"        {host, data}：本機有這個模組的回報就用本機的，否則（Main 上）依名稱第一台有回報的主機
 --  local feed = require("server.feed")(namespace, {topology = view})
 --  feed.build(keys) -> {[key] = data}   (keys missing or failing are left out)
 local state = require("core.state")
@@ -118,8 +119,22 @@ return function(namespace, deps)
         local hosts = nil
         for _, key in ipairs(keys or {}) do
             local host, module = tostring(key):match("^report|(.-)|(.+)$")
+            local wanted = tostring(key):match("^module|(.+)$")
             local ok, data
-            if host then
+            if wanted then
+                hosts = hosts or reportsByHost()
+                local own = hostname.get()
+                if hosts[own] and hosts[own][wanted] ~= nil then
+                    ok, data = true, {host = own, data = hosts[own][wanted]}
+                else
+                    local names = {}
+                    for name, reports in pairs(hosts) do
+                        if reports[wanted] ~= nil then table.insert(names, name) end
+                    end
+                    table.sort(names)
+                    if names[1] then ok, data = true, {host = names[1], data = hosts[names[1]][wanted]} end
+                end
+            elseif host then
                 hosts = hosts or reportsByHost()
                 ok, data = true, hosts[host] and hosts[host][module]
             elseif builders[key] then

@@ -6,6 +6,7 @@
 --  panels.keys(id)               feed keys the panel needs
 --  panels.draw(gpu, w, h, id, data)  draws; errors are the caller's (pcall)
 local gui = require("lib.graphics.gui")
+local computer = require("computer")
 
 local panels = {}
 
@@ -108,15 +109,31 @@ local reportDrawers = {
     ["modules.tools.OreProcessing"] = drawOre
 }
 
+--固定的五個面板（使用者要求：不看本機啟用了什麼，一律列出）。自動補貨、礦物處理用 feed 的 "module|<模組>"：
+--本機有啟用就是本機的回報，否則是 Main 送來的（Main 上依名稱找第一台有回報的主機）。
+local fixed = {
+    {id = "hosts", name = "主機狀態"},
+    {id = "machines", name = "機器"},
+    {id = "power", name = "電力"},
+    {id = "stock", name = "自動補貨"},
+    {id = "ore", name = "礦物處理"}
+}
+local fixedModules = {stock = "modules.tools.autostocker", ore = "modules.tools.OreProcessing"}
+local emptyText = {
+    hosts = "還沒有主機狀態資料",
+    machines = "還沒有機器資料",
+    power = "還沒有主機回報電力資料",
+    stock = "還沒有主機回報自動補貨資料",
+    ore = "還沒有主機回報礦物處理資料"
+}
+
+--index：feed 的 "index"（Main 才有其他主機）。固定的五個在前，後面是各主機各自的自動補貨、礦物處理。
 function panels.list(index)
-    local list = {
-        {id = "hosts", name = "主機狀態"},
-        {id = "machines", name = "機器狀態"},
-        {id = "power", name = "電力"}
-    }
+    local list = {}
+    for _, entry in ipairs(fixed) do table.insert(list, {id = entry.id, name = entry.name}) end
     for _, entry in ipairs(index or {}) do
         for _, module in ipairs(entry.modules or {}) do
-            if module ~= "modules.displays.machineDisplay" then
+            if module == fixedModules.stock or module == fixedModules.ore then
                 table.insert(list, {id = "report|" .. entry.host .. "|" .. module,
                     name = panels.moduleName(module) .. "（" .. entry.host .. "）"})
             end
@@ -126,21 +143,67 @@ function panels.list(index)
 end
 
 function panels.keys(id)
-    if id == "hosts" or id == "machines" or id == "power" then return {id} end
+    if fixedModules[id] then return {"module|" .. fixedModules[id]} end
     return {id}
 end
 
 function panels.name(id)
-    if id == "hosts" then return "主機狀態" elseif id == "machines" then return "機器狀態" elseif id == "power" then return "電力" end
+    for _, entry in ipairs(fixed) do
+        if entry.id == id then return entry.name end
+    end
     local host, module = tostring(id):match("^report|(.-)|(.+)$")
     if host then return panels.moduleName(module) .. "（" .. host .. "）" end
     return tostring(id)
 end
 
+--這個面板現在有沒有資料（選單用灰字標示沒資料的）
+function panels.hasData(id, data)
+    data = type(data) == "table" and data or {}
+    if id == "hosts" then return type(data.hosts) == "table" and next(data.hosts) ~= nil end
+    if id == "machines" then return type(data.machines) == "table" and next(data.machines) ~= nil end
+    if id == "power" then
+        local power = data.power
+        return type(power) == "table" and ((type(power.sources) == "table" and next(power.sources) ~= nil)
+            or (type(power.total) == "table" and next(power.total) ~= nil))
+    end
+    if fixedModules[id] then
+        local entry = data["module|" .. fixedModules[id]]
+        return type(entry) == "table" and type(entry.data) == "table"
+    end
+    return data[id] ~= nil
+end
+
+--最後一次有資料的時間（computer.uptime()），沒資料時畫面寫「最後更新 N 分前」
+local lastSeen = {}
+local empty = {}
+
 --畫面簽章另外要加的東西（screens.lua 與監控畫面用）：機器面板自動換頁，頁碼時鐘變了才重畫
+--沒資料時加上「幾分鐘前」，畫面上的最後更新時間才會跟著走
 function panels.signatureExtra(id)
-    if id == "machines" then return tostring(require("lib.graphics.machinePanel").page()) end
-    return ""
+    local extra = ""
+    if id == "machines" then extra = tostring(require("lib.graphics.machinePanel").page()) end
+    if empty[id] then
+        extra = extra .. "|" .. (lastSeen[id] and tostring(math.floor((computer.uptime() - lastSeen[id]) / 60)) or "never")
+    end
+    return extra
+end
+
+local function drawEmpty(gpu, width, height, id)
+    title(gpu, width, panels.name(id))
+    local y = math.max(3, math.floor(height / 2) - 1)
+    local function center(row, text, color)
+        text = gui.truncate(text, width - 2)
+        put(gpu, math.max(2, math.floor((width - gui.textWidth(text)) / 2) + 1), row, text, color)
+    end
+    center(y, emptyText[id] or "還沒有資料", white)
+    local seen = lastSeen[id]
+    local when = "從開機到現在還沒收到過"
+    if seen then
+        local minutes = math.floor((computer.uptime() - seen) / 60)
+        when = minutes < 1 and "最後更新：剛才" or ("最後更新：" .. minutes .. " 分前")
+    end
+    center(y + 2, when, gray)
+    center(y + 3, "本機沒啟用這個模組時，資料從 Main 拿：這台要啟用「區網連線」並連得到 Main", gray)
 end
 
 function panels.draw(gpu, width, height, id, data)
@@ -148,7 +211,20 @@ function panels.draw(gpu, width, height, id, data)
     gpu.setBackground(0x000000)
     gpu.fill(1, 1, width, height, " ")
     data = data or {}
-    if drawers[id] then
+    --沒資料：照樣打開，中間寫說明與最後更新時間
+    if panels.hasData(id, data) then
+        lastSeen[id], empty[id] = computer.uptime(), nil
+    else
+        empty[id] = true
+        drawEmpty(gpu, width, height, id)
+        gpu.setForeground(white)
+        return
+    end
+    if fixedModules[id] then
+        local entry = data["module|" .. fixedModules[id]]
+        local drawer = reportDrawers[fixedModules[id]]
+        drawer(gpu, width, height, entry.data, tostring(entry.host or ""), fixedModules[id])
+    elseif drawers[id] then
         drawers[id](gpu, width, height, data)
     else
         local host, module = tostring(id):match("^report|(.-)|(.+)$")

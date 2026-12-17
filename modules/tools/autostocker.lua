@@ -13,6 +13,7 @@ local renderer = require("lib.graphics.renderer")
 local report = require("lib.utils.report")
 
 local craftablesList = {}
+local patternEpoch = 0 -- 樣板清單每改一次 +1（選樣板的型態分類據此重算）
 local stockingLevels = {}
 local currentConfigWindow = {}
 -- initialized：選樣板用的樣板清單是否已讀好（自動補貨本身不需要它）。畫面是否開著看 editor.isOpen()。
@@ -181,7 +182,8 @@ end
 local function loadPatternCache()
     local saved = settings.load(patternCacheName, nil)
     if type(saved) ~= "table" then return false end
-    for key in pairs(saved) do craftablesList[key] = true end
+    for key, value in pairs(saved) do craftablesList[key] = value end -- 值是礦詞清單，舊存檔是 true
+    patternEpoch = patternEpoch + 1
     return next(craftablesList) ~= nil
 end
 
@@ -244,6 +246,7 @@ local function finishPatternLoad(state)
     if state.fromStart then
         craftablesList = state.found -- 完整一輪：拿掉已刪除的樣板
     end
+    patternEpoch = patternEpoch + 1
     savePatternCache()
     settings.save(progressName, {done = true})
     initialized = next(craftablesList) ~= nil
@@ -287,7 +290,7 @@ local function stepPatternLoadUnsafe()
         if type(saved) == "table" and not saved.done and saved.total == state.total and tonumber(saved.index) then
             state.index = math.min(tonumber(saved.index), state.total)
             state.fromStart = saved.fromStart and true or false
-            for key in pairs(craftablesList) do state.found[key] = true end
+            for key, value in pairs(craftablesList) do state.found[key] = value end
             if state.index > 0 then printLog("接著上次讀到的第 "..tostring(state.index).." 個繼續", gui.primaryColor()) end
         else
             state.fromStart = true
@@ -305,10 +308,20 @@ local function stepPatternLoadUnsafe()
         local itemStack = craftableStack(craftable)
         if itemStack ~= nil and itemStack.label ~= nil then
             local key = itemStack.label.."|"..tostring(itemStack.damage or 0)
-            state.found[key] = true
-            if not craftablesList[key] then
-                craftablesList[key] = true -- 讀到就先加進清單
-                state.added = state.added + 1
+            -- 值存礦詞清單（選樣板依型態分類用），讀不到礦詞時是 true
+            local ores = true
+            if type(itemStack.oreNames) == "table" and itemStack.oreNames[1] ~= nil then
+                ores = {}
+                for _, ore in ipairs(itemStack.oreNames) do
+                    if type(ore) == "string" then table.insert(ores, ore) end
+                end
+                if ores[1] == nil then ores = true end
+            end
+            state.found[key] = ores
+            if craftablesList[key] == nil or craftablesList[key] == true then
+                if craftablesList[key] == nil then state.added = state.added + 1 end
+                craftablesList[key] = ores -- 讀到就先加進清單
+                patternEpoch = patternEpoch + 1
             end
         end
     end
@@ -495,28 +508,50 @@ end
 --   {resend = true}：下次回報整包重送（Main 發現版本或項目數對不上）
 --   {search = 關鍵字}：在這台的樣板清單搜尋，結果放進回報的 search，給 Main 的選樣板用
 local searchResult = nil
-local searchLimitBytes = 4500 -- 結果是一個頂層鍵，序列化後要在單段回報上限（6000）以內
-local function searchPatterns(keyword)
-    keyword = tostring(keyword or "")
-    local result = {q = keyword, r = {}, n = 0}
+local searchLimitBytes = 4200 -- 結果是一個頂層鍵，序列化後要在單段回報上限（6000）以內
+local oreTypes = require("modules.tools.autostocker.oreTypes")
+local typeIndex, typeIndexPatterns, typeIndexEpoch, typeIndexBuiltAt = nil, -1, -1, -math.huge
+local namesEpochRef = function() return 0 end -- 後面換成中文名稱讀完的計數
+local function patternTypeIndex()
+    -- 背景讀取時清單一直在變：最多每 10 秒重算一次（要排序幾千筆）
+    local changed = patternEpoch ~= typeIndexPatterns or namesEpochRef() ~= typeIndexEpoch
+    if typeIndex == nil or (changed and (patternLoad == nil or computer.uptime() - typeIndexBuiltAt >= 10)) then
+        typeIndex = oreTypes.build(craftablesList, getName, itemNames.display)
+        typeIndexPatterns, typeIndexEpoch, typeIndexBuiltAt = patternEpoch, namesEpochRef(), computer.uptime()
+    end
+    return typeIndex
+end
+-- 請求 {search = 關鍵字, type, all, page, rows}；回應放進回報的 search：
+-- {q, ty, all, pg, rows, n 總數, r = {{k 物品鍵, d 顯示名稱, o 礦詞}}, types = {{id, n}}, ores 有沒有礦詞, cut, loading}
+local function searchPatterns(request)
+    local keyword = tostring(request.search or "")
+    local typeId = type(request.type) == "string" and request.type or oreTypes.ALL
+    local showAll = request.all and true or false
+    local page = math.max(1, math.floor(tonumber(request.page) or 1))
+    local rows = math.max(1, math.min(60, math.floor(tonumber(request.rows) or 30)))
+    local result = {q = keyword, ty = typeId, all = showAll, pg = page, rows = rows, r = {}, n = 0}
     if not initialized then
         result.loading = patternLoad and patternLoad.total and string.format("%d / %d", patternLoad.index, patternLoad.total)
             or (patternLoad and "準備中" or "沒有樣板清單，到那台按「重新讀取樣板」")
     end
-    local matches = {}
-    for key in pairs(craftablesList) do
-        local label = getName(key) or key
-        if itemNames.matches(label, keyword) then
-            table.insert(matches, {k = key, d = itemNames.display(label)})
+    local index = patternTypeIndex()
+    result.ores = index.hasOres
+    local size = 0
+    if index.hasOres then
+        result.types = {}
+        for _, t in ipairs(oreTypes.counts(index, showAll)) do
+            table.insert(result.types, {id = t.id, n = t.n})
+            size = size + #t.id + 12
         end
     end
-    table.sort(matches, function(a, b) return a.d < b.d end)
+    local matches = oreTypes.filter(index, typeId, showAll, keyword, itemNames.matches)
     result.n = #matches
-    local size = 0
-    for _, m in ipairs(matches) do
-        size = size + #m.k + #m.d + 16
-        if size > searchLimitBytes then result.more = true break end
-        table.insert(result.r, m)
+    for i = (page - 1) * rows + 1, math.min(#matches, page * rows) do
+        local m = matches[i]
+        local ores = m.oreText and gui.truncate(m.oreText, 40) or nil
+        size = size + #m.key + #m.name + (ores and #ores or 0) + 20
+        if size > searchLimitBytes then result.cut = true break end
+        table.insert(result.r, {k = m.key, d = m.name, o = ores})
     end
     return result
 end
@@ -551,7 +586,7 @@ local function registerRemoteHandler()
         end
         if change.resend then report.resend() end
         if change.search ~= nil then
-            local ok, result = pcall(searchPatterns, change.search)
+            local ok, result = pcall(searchPatterns, change)
             searchResult = ok and result or {q = tostring(change.search), r = {}, n = 0, loading = "搜尋出錯：" .. tostring(result)}
         end
     end)
@@ -572,6 +607,7 @@ crafting = require("modules.tools.autostocker.crafting")({
 })
 
 local namesEpoch = 0
+namesEpochRef = function() return namesEpoch end
 editor = require("modules.tools.autostocker.editor")({
     config = config,
     stockingLevels = function() return stockingLevels end,
@@ -587,6 +623,7 @@ editor = require("modules.tools.autostocker.editor")({
     remoteHosts = remoteHosts,
     sendRemote = sendRemote,
     craftablesList = function() return craftablesList end,
+    patternTypeIndex = patternTypeIndex,
     patternStatus = function()
         local loading = nil
         if patternLoad ~= nil then
