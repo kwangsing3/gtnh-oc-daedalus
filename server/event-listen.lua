@@ -24,18 +24,46 @@ local serverResponseTime = constants.networkResponseTime
 --
 
 local function listen(server)
-    local function updateMachineList(_, address, _)
-        local comp = component.proxy(address)
-        if comp.type == "waypoint" or comp.type == "gt_machine" or comp.type == "gt_batterybuffer" then
+    --監聽器的錯誤不往外丟（OpenOS 會直接印在主介面上），改記進 stepErrors，
+    --由 server.getProblem() 在主選單標錯誤（30 秒內）；不回傳值（回傳 false 會被取消登記）
+    local function record(name, message)
+        server.stepErrors = server.stepErrors or {}
+        server.stepErrors[name] = {message = tostring(message), at = computer.uptime()}
+    end
+    local function safe(fn)
+        return function(...)
+            local ok, message = pcall(fn, ...)
+            if not ok then record("收訊息", message) end
+        end
+    end
+    --新元件接上時，路徑點與機器加進已知機器。
+    --事件本身帶元件類型，先看類型，只有要的才碰元件；元件接上又馬上斷開（區塊邊緣載入／卸載、
+    --元件數超過上限、適配器重新掃描）時，到這裡已經 proxy 不到（nil），以前直接 index 而一直報
+    --「event-listen.lua:29: attempt to index a nil value (local 'comp')」。整段包 pcall：
+    --監聽器的錯誤 OpenOS 會印在畫面上，不能讓它打壞主流程。
+    local wantedTypes = {waypoint = true, gt_machine = true, gt_batterybuffer = true}
+    local function updateMachineList(_, address, componentType)
+        local ok, message = pcall(function()
+            if type(address) ~= "string" then return end
+            local kind = componentType
+            if kind == nil then
+                local comp = component.proxy(address)
+                kind = comp and comp.type
+            end
+            if not wantedTypes[kind] then return end
+            if component.proxy(address) == nil then return end
             addRobotMachine(address)
             event.timer(
                 robotResponseTime + 0.5,
                 function()
-                    server.knownMachines = settings.load("known-machines", server.knownMachines)
-                    state.set("knownMachines", server.knownMachines)
+                    pcall(function()
+                        server.knownMachines = settings.load("known-machines", server.knownMachines)
+                        state.set("knownMachines", server.knownMachines)
+                    end)
                 end
             )
-        end
+        end)
+        if not ok then record("新元件", message) end
     end
     event.listen("component_added", updateMachineList)
 
@@ -49,7 +77,7 @@ local function listen(server)
                 modems.send(localAddress, sender, portNumber, "I_am_the_main_server")
             end
         end
-        event.listen("modem_message", identifyAsMainServer)
+        event.listen("modem_message", safe(identifyAsMainServer))
 
         modems.broadcast(portNumber, "get_status")
     end
@@ -76,7 +104,7 @@ local function listen(server)
                 end
             end
         end
-        event.listen("modem_message", sendStatuses)
+        event.listen("modem_message", safe(sendStatuses))
     end
 
     -- Reports to the main server. A report arrives directly (modem_message) or relayed by another
@@ -141,7 +169,7 @@ local function listen(server)
             server.handleReport(sender, messageName, args[count + 1], table.unpack(args, 1, count))
         end
     end
-    event.listen("modem_message", receiveReport)
+    event.listen("modem_message", safe(receiveReport))
 end
 
 return listen
