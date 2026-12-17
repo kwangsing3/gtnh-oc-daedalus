@@ -114,10 +114,11 @@ local function anyFreeCpu()
     return free, busy
 end
 
--- 認出 AE 挑了哪台 CPU（使用者定案：逾時要自動取消）：下單後，找「下單前空閒、現在忙碌、正在做這個物品」
--- 而且沒被其他追蹤中的單認走的 CPU，剛好一台才認（多台或沒有就不猜，逾時只提示）。
--- 物品比對用 CPU 物件的 finalOutput（要有合成監控器）、pendingItems、activeItems（OC 原始碼有，回傳格式未 dump，
--- 用 label＋damage 比對）。取消前再核對同一索引的名稱、容量、協處理器沒變、還在做這個物品。
+-- 認出 AE 挑了哪台 CPU（使用者定案：逾時要自動取消；只看 CPU 忙／閒，在記憶體計時）：
+-- 下單前記下忙碌的 CPU；計畫算完後，「下單前空閒、現在忙碌、沒被其他單認走」的剛好一台就是這張單的。
+-- 同時有多台變忙（同一輪下了好幾張、或玩家剛好也下單）時，才用物品比對分（CPU 物件的 finalOutput、
+-- pendingItems、activeItems，回傳格式未 dump，用 label＋damage）；還分不出就不猜，逾時只提示手動取消。
+-- 認到之後每輪看那台：被看到空閒或名稱／容量／協處理器變了，就是單已結束（不再取消它）。
 local function patternParts(pattern)
     local label, damage = string.match(pattern, "^(.*)|(%-?%d+)$")
     return label or pattern, tonumber(damage)
@@ -156,14 +157,24 @@ local function identifyCpus(list)
         if t.cpuIndex == nil and t.busyBefore and computer.uptime() - (t.startTime or 0) < identifySeconds then
             local okComputing, computing = pcall(t.tracker.isComputing)
             if okComputing and not computing then
-                local found = nil
+                local candidates = {}
                 for i = 1, #list do
                     local entry = list[i]
-                    if type(entry) == "table" and entry.busy and not t.busyBefore[i] and not claimed[i]
-                        and cpuMakes(entry, t.pattern) then
-                        if found then found = false break end
-                        found = i
+                    if type(entry) == "table" and entry.busy and not t.busyBefore[i] and not claimed[i] then
+                        table.insert(candidates, i)
                     end
+                end
+                local found = nil
+                if #candidates == 1 then
+                    found = candidates[1]
+                elseif #candidates > 1 then
+                    for _, i in ipairs(candidates) do
+                        if cpuMakes(list[i], t.pattern) then
+                            if found then found = nil break end
+                            found = i
+                        end
+                    end
+                    if found == nil then t.cpuAmbiguous = true end
                 end
                 if found then
                     t.cpuIndex = found
@@ -172,6 +183,15 @@ local function identifyCpus(list)
                     if name ~= nil and name ~= "" then t.cpuName = name end
                     claimed[found] = true
                 end
+            end
+        end
+    end
+    --已認到的：那台被看到空閒，或換了一台（名稱、容量、協處理器不同），單就結束了，不再取消它
+    for _, t in ipairs(requestTrackers) do
+        if t.cpuIndex and not t.cpuEnded then
+            local entry = list[t.cpuIndex]
+            if type(entry) ~= "table" or not entry.busy or cpuFingerprint(entry) ~= t.cpuFingerprint then
+                t.cpuEnded = true
             end
         end
     end
@@ -200,15 +220,15 @@ end
 -- 取消卡住的單：只取消這台下單時指定名稱的 CPU。
 -- 沒有指定 CPU 的單不取消：用物品名稱找 CPU 可能取消到別台主機或玩家手動下的同一物品的單。
 local function cancelStuckJob(tracker)
-    if tracker.cpuIndex == nil then return false end
+    if tracker.cpuIndex == nil or tracker.cpuEnded then return false end
     local me = meInterface()
     if me == nil then return false end
     local ok, cpus = pcall(me.getCpus)
     if not ok or type(cpus) ~= "table" then return false end
     local entry = cpus[tracker.cpuIndex]
-    --同一台（名稱、容量、協處理器沒變）、還在忙、還在做這個物品才取消
+    --同一台（名稱、容量、協處理器沒變）、從認到起一直在忙才取消
     if type(entry) ~= "table" or not entry.busy or entry.cpu == nil then return false end
-    if cpuFingerprint(entry) ~= tracker.cpuFingerprint or not cpuMakes(entry, tracker.pattern) then return false end
+    if cpuFingerprint(entry) ~= tracker.cpuFingerprint then return false end
     local okCancel, canceled = pcall(entry.cpu.cancel)
     return okCancel and canceled
 end
@@ -335,11 +355,8 @@ local function doCraftingTasks()
 end
 
 local function checkFinishedTasks()
-    --還沒認出 CPU 的單：讀一次 CPU 清單來認（認不出逾時就不能自動取消）
-    local needIdentify = false
-    for _, t in ipairs(requestTrackers) do
-        if t.cpuIndex == nil and computer.uptime() - (t.startTime or 0) < identifySeconds then needIdentify = true break end
-    end
+    --每輪讀一次 CPU 清單：認還沒認出的單、看已認到的那台還在不在忙（認不出逾時就不能自動取消）
+    local needIdentify = #requestTrackers > 0
     if needIdentify then
         local me = meInterface()
         local list = me and cpuLib.list(me)
