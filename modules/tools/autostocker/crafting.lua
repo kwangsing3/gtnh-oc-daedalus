@@ -22,6 +22,16 @@ local meInterface = shared.meInterface
 local resolvePattern = shared.resolvePattern
 local printLog = shared.printLog
 local getName = shared.getName
+--回報用的名稱：中文（使用者定案：補貨主機送出前就換成中文，Main、子主機、平板不需要中文名稱檔）。
+--名稱檔還沒讀到時是英文，讀到後下一次回報就換成中文。存檔、紀錄與物品鍵仍是英文。
+local function reportName(english)
+    if english == nil then return nil end
+    if shared.displayName then
+        local ok, name = pcall(shared.displayName, english)
+        if ok and type(name) == "string" and name ~= "" then return name end
+    end
+    return english
+end
 local currentlyCrafting = {}
 local lastStored = {} -- [label] = 上次查到的庫存（回報給 Main，讓 Main 的自動補貨看得到這台的補貨清單）
 local requestTrackers = {}
@@ -294,14 +304,19 @@ local function publishReport()
         failed = failed,
         power = power,       -- ME 控制器電力（AE/t）：injection 產、usage 耗、idle 待機、stored、maxStored
         powerLog = powerLog, -- 近 1 小時產／耗，[序號] = {p, u}，每 60 秒一點
-        history = history,   -- 最近補貨紀錄，見上方 record()
+        history = nil,       -- 最近補貨紀錄（下方換成中文名稱的複本），見上方 record()
         lowPercent = math.floor((1 - hysteresis) * 100 + 0.5), -- 低於目標量這個 % 才開始補
         cpus = cpuSummary    -- {stock 補貨用, free 空閒, reserved 玩家保留, reservedBusy 保留中使用中, other 其他人用}
     }
-    -- 合成中的單：[i] = {i 物品名稱, cpu CPU 名稱, m 已經過分鐘}
+    local shownHistory = {}
+    for seq, entry in pairs(history) do
+        shownHistory[seq] = {time = entry.time, item = reportName(entry.item), result = entry.result, amount = entry.amount}
+    end
+    data.history = shownHistory
+    -- 合成中的單：[i] = {i 物品名稱（中文）, cpu CPU 名稱, m 已經過分鐘}
     local crafts = {}
     for _, t in ipairs(requestTrackers) do
-        table.insert(crafts, {i = getName(t.pattern) or t.pattern, cpu = t.cpuName,
+        table.insert(crafts, {i = reportName(getName(t.pattern) or t.pattern), cpu = t.cpuName,
             m = math.floor((now - (t.startTime or now)) / 60)})
     end
     data.crafts = crafts
@@ -315,7 +330,7 @@ local function publishReport()
         if type(level) == "number" and level > 0 then
             local o = options[label] or {}
             count = count + 1
-            data["item:" .. label] = {n = getName(label), t = level, s = lastStored[label],
+            data["item:" .. label] = {n = reportName(getName(label)), t = level, s = lastStored[label],
                 c = (currentlyCrafting[label] or 0) > 0 or nil,
                 f = failures[label] or nil,   -- 下單失敗（多半缺料），冷卻中
                 q = filling[label] or nil,    -- 低於下限、正在分批補（沒在合成就是排隊）

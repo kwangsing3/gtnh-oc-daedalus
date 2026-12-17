@@ -616,6 +616,7 @@ crafting = require("modules.tools.autostocker.crafting")({
     forgetPattern = function(pattern) resolved[pattern] = nil end,
     printLog = printLog,
     getName = getName,
+    displayName = function(english) return itemNames.display(english) end,
     itemOptions = function() return itemStore.items end,
     listVersion = function() return itemStore.version end,
     searchResult = function() return searchResult end
