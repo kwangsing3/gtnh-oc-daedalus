@@ -35,21 +35,60 @@
 
 - **只有 `me_controller`（轉接器貼 ME 控制器）有網路方法**；`me_interface`、`fluid_interface` 只有介面設定方法；轉接器接 P2P 只會出現 `aemultipart`。（遊戲內）
 - 一律經 `lib/utils/me.lua` 的 `me.get(方法名)` 取元件，不要直接 `component.me_interface`。
+- 原始碼出處：GTNH OpenComputers 的 `src/main/scala/li/cil/oc/integration/appeng/NetworkControl.scala`（網路方法、Craftable、Cpu、CraftingStatus）；AE2 行為看 GTNH `Applied-Energistics-2-Unofficial` 的 `appeng/me/cache/CraftingGridCache.java`。
+- 物品表（`getItemInNetwork`、`getItemsInNetwork`、`getStack`、`finalOutput`、CPU 的物品清單）都經 OC 同一個物品轉換（`AEStackFactory.convert`）：`name`、`label`、`damage`、`size`、`isCraftable`、`oreNames`（礦詞，遊戲內用過）等。
+
+### 網路（me_controller）
 
 | 方法 | 回傳／用途 | 狀態 |
 | --- | --- | --- |
-| `getItemInNetwork({name=, damage=})` | 單一物品，精確查數量（自動補貨用這個，不掃整個 ME） | 遊戲內 |
+| `getItemInNetwork(名稱[, damage[, nbt]])` 或 `getItemInNetwork({name=, damage=})` | 單一物品，精確查數量（自動補貨用這個，不掃整個 ME） | 遊戲內 |
 | `getItemsInNetwork([filter])` | 物品清單。OC 端會轉換全部物品，很慢；只有礦物處理（專用子網路）與自動補貨的 `{isCraftable = true}` 快速讀法可用 | 遊戲內 |
+| `getItemsInNetworkById(filter)` | filter 是物品 ID 陣列 | 原始碼／文件 |
 | `allItems()` | 迭代器（注魔用） | 未核對 |
+| `store(filter, 資料庫位址[, 起始格[, 數量]])` | 把符合的物品存進資料庫元件 | 原始碼／文件 |
+| `getFluidsInNetwork()`、`getFluidInNetwork([名稱 或 detail])` | 流體清單 | 遊戲內（前者） |
 | `getCraftables([filter])` | Craftable 清單 | 遊戲內 |
-| Craftable `getStack()` | 樣板產物。OC 1.12.24-GTNH 起從 `getItemStack()` 改名，舊名只當退路 | 原始碼／文件（回傳欄位未 dump） |
-| Craftable `request(數量, 優先, CPU 名稱)` | 合成追蹤物件；回傳 nil（含 `nil, 錯誤訊息`）時要清掉快取 | 遊戲內 |
-| 追蹤物件 `isDone()`、`isCanceled()` | 狀態。**OC 1.12.71-GTNH 沒有 `cancel`** | 遊戲內 |
-| `getCpus()` | CPU 清單；每筆有 `name`、`busy`、`cpu`（`cpu.cancel()`、`cpu.finalOutput()`） | 遊戲內 |
-| `getFluidsInNetwork()` | 流體清單 | 遊戲內 |
-| `getAvgPowerInjection()`、`getAvgPowerUsage()`、`getIdlePowerUsage()`、`getStoredPower()`、`getMaxStoredPower()` | ME 網路電力（AE/t，儲存量為 AE）。自動補貨每 10 秒讀一次回報；方法不在時略過 | 原始碼／文件（AE2 的 OC 網路控制驅動；未 dump） |
+| `getCraftable(detail, type)` | 單一 Craftable，沒有樣板回 nil | 原始碼／文件 |
+| `getCpus()` | CPU 清單，每筆 `{name, storage, coprocessors, busy, cpu}`（`storage` 是可用容量）。**讀不到 CPU 的允許模式（仅限玩家／仅限自動）**。名稱可以重複、可以是空的 | 遊戲內 |
+| `getAvgPowerInjection()`、`getAvgPowerUsage()`、`getIdlePowerUsage()`、`getStoredPower()`、`getMaxStoredPower()` | ME 網路電力（AE/t，儲存量為 AE）。自動補貨每 10 秒讀一次回報；方法不在時略過 | 原始碼／文件（未 dump） |
+| `setItemEventSubscription(bool)`、`isItemEventSubscription()`、`setFluidEventSubscription(bool)`、`isFluidEventSubscription()` | 訂閱 `network_item_changed`／`network_fluid_changed` 事件 | 原始碼／文件 |
 | `getEssentiaInNetwork()` | 源質（Thaumic Energistics） | 未核對 |
 | `getInterfacePattern(slot)` | **只有 me_interface 有**。注魔的 `find-matching-pattern.lua` 目前用 `me_controller` 的位址呼叫，要在遊戲內確認 | 未核對 |
+
+### Craftable（`getCraftables` 的每一項）
+
+| 方法 | 回傳／用途 | 狀態 |
+| --- | --- | --- |
+| `getStack()` | 樣板產物的物品表。OC 1.12.24-GTNH 起從 `getItemStack()` 改名，舊名只當退路 | 遊戲內 |
+| `request([數量[, prioritizePower[, cpuName[, ignoreMissing[, lite]]]]])` | 回傳合成追蹤物件（CraftingStatus）；回傳 nil（含 `nil, 錯誤訊息`）時要清掉快取。見下面「下單行為」 | 遊戲內 |
+
+### 合成追蹤物件（CraftingStatus，`request` 的回傳）
+
+| 方法 | 回傳／用途 | 狀態 |
+| --- | --- | --- |
+| `isComputing()` | AE 還在算合成計畫 | 遊戲內 |
+| `hasFailed()` | `是否失敗, 原因`；沒失敗時原因是預設的 `"no link"` | 遊戲內 |
+| `isCanceled()` | `是否取消, 原因`；電腦卸載期間單子結束、結果不明時回 `true, "job lost"` | 遊戲內 |
+| `isDone()` | `是否完成, 原因` | 遊戲內 |
+| `cancel` | **沒有**（OC 1.12.71-GTNH）。要取消用 `getCpus()` 那台的 `cpu.cancel()` | 遊戲內 |
+
+### CPU 物件（`getCpus()` 每筆的 `cpu`）
+
+| 方法 | 回傳／用途 | 狀態 |
+| --- | --- | --- |
+| `cancel()` | 取消這台目前的單；不忙時回 false | 遊戲內 |
+| `isBusy()`、`isActive()` | 忙碌、已成形 | 遊戲內（方法存在） |
+| `finalOutput()` | 這張單最後的產物（物品表）。**這台 CPU 要接合成監控器**，沒有回 `nil, "No crafting monitor"`；沒在做回 `nil, "Nothing is crafted"` | 原始碼／文件（回傳未 dump） |
+| `activeItems()`、`pendingItems()`、`storedItems()` | 正在做、等著做、CPU 裡存的物品清單 | 原始碼／文件（回傳未 dump） |
+
+### 下單行為（原始碼）
+
+- `request` 是非同步的：另一條執行緒算計畫（`isComputing` = true），算完才在伺服器執行緒 `submitJob` 送到 CPU。剛下單時 `getCpus()` 裡那台 CPU 還是空閒。
+- 指定 `cpuName`：取 CPU 清單裡**第一台**同名的（`collectFirst`，不看忙不忙），而且**不檢查允許模式**，「仅限玩家」的也會被用。那台忙或放不下時 `submitJob` 回 null，`hasFailed` = `true, "request failed (missing resources?)"`。
+- 不指定 `cpuName`：AE 自己挑。條件：已成形、空閒、可用容量放得下；機器（OC）來源不用「仅限玩家」（ONLY_PLAYER）的，玩家來源不用「仅限自動」（ONLY_NONPLAYER）的。`prioritizePower = true` 時協處理器多的優先，再來容量大的，再依名稱。找不到可用的 CPU 一樣是 `"request failed (missing resources?)"`。
+- 計畫算不出來（缺料等）時 future 被取消：`"request failed (missing resources)"`（沒有問號）。
+- 自動補貨的做法（不指定 CPU、認出 AE 挑的 CPU 來做逾時取消）寫在 CLAUDE.md「自動補貨」。
 
 ## 轉運器 transposer
 

@@ -192,6 +192,7 @@
 ## 核對資料
 
 - 機器讀值文字、物品名稱、LSC 元件與 API 名稱，都要先在遊戲內 dump 核對過再寫進程式；不可照猜測或舊版行號寫。
+- OC API 參考（各元件方法、回傳、出處與核對狀態，AE2 的下單與挑 CPU 行為）：`.claude/skills/pre-push-check/reference/oc-gtnh-2.9.2.md`。用到新方法或查到新行為時更新它，方法名加進同目錄的 `api-methods.txt`。
 
 ## 遊戲內顯示文字
 

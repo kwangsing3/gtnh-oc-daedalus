@@ -257,3 +257,20 @@ getSize
 getState
 play
 setTranslation
+
+# ---- AE2 網路控制（GTNH OpenComputers NetworkControl.scala，見 oc-gtnh-2.9.2.md） ----
+getCraftable
+getItemsInNetworkById
+getFluidInNetwork
+store
+setItemEventSubscription
+isItemEventSubscription
+setFluidEventSubscription
+isFluidEventSubscription
+isComputing
+hasFailed
+isActive
+isBusy
+activeItems
+pendingItems
+storedItems
