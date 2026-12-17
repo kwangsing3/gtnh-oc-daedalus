@@ -18,10 +18,12 @@ local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
 local panels = require("lib.graphics.panels")
 local frameBuffer = require("lib.graphics.frameBuffer")
+local screenSize = require("lib.graphics.screenSize")
 
 local screens = {}
 
 local refreshSeconds = 2
+local sizeCheckSeconds = 10 --每 10 秒比對螢幕拼法（getAspectRatio），變了就重設解析度、整頁重畫
 local pickerSeconds = 20
 local settingsName = "screenPanels"
 local list = {}        --{gpu (proxy), screen, panel, picker, signature, lastDraw, error, fb（畫面緩衝，lib/graphics/frameBuffer.lua）}
@@ -142,10 +144,8 @@ local function moveMenu(s)
     renderer.setOwnScreens(ownSet())
     renderer.setPrimaryScreen(target)
     s.picker, s.signature = nil, nil
-    pcall(function()
-        local w, h = s.gpu.maxResolution()
-        s.gpu.setResolution(w, h)
-    end)
+    pcall(screenSize.apply, s.gpu, s.screen)
+    s.sizeSignature = nil
     save()
     --Redraw the menu (its objects) on the screen it now has.
     pcall(renderer.switchWindow, renderer.activeWindow())
@@ -209,8 +209,7 @@ function screens.init(fn)
         if screen == nil then break end
         local ok = pcall(function()
             gpu.bind(screen, false)
-            local w, h = gpu.maxResolution()
-            gpu.setResolution(w, h)
+            screenSize.apply(gpu, screen) --解析度依這塊螢幕拼了幾格（lib/graphics/screenSize.lua）
         end)
         if ok then
             table.insert(list, {gpu = gpu, screen = screen, panel = saved[screen] or "hosts", lastDraw = -math.huge})
@@ -234,6 +233,20 @@ function screens.tick()
     for _, s in ipairs(list) do
         if s.picker and now > s.picker.until_ then
             s.picker, s.signature = nil, nil
+        end
+        if now - (s.sizeCheckedAt or -math.huge) >= sizeCheckSeconds then
+            s.sizeCheckedAt = now
+            local okSig, signature = pcall(screenSize.signature, s.gpu, s.screen)
+            if okSig and signature ~= s.sizeSignature then
+                local first = s.sizeSignature == nil
+                s.sizeSignature = signature
+                local okApply, changed = pcall(screenSize.apply, s.gpu, s.screen)
+                if okApply and changed and not first and s.picker == nil then
+                    s.signature = nil
+                    if s.fb then s.fb:invalidate() end
+                    s.lastDraw = -math.huge
+                end
+            end
         end
         if now - s.lastDraw >= refreshSeconds then
             s.lastDraw = now

@@ -9,6 +9,7 @@ local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
 local panels = require("lib.graphics.panels")
 local frameBuffer = require("lib.graphics.frameBuffer")
+local screenSize = require("lib.graphics.screenSize")
 local serialization = require("serialization")
 local computer = require("computer")
 local event = require("event")
@@ -18,8 +19,29 @@ local panelMonitor = {}
 local windowName = "panelMonitor"
 local refreshSeconds = 2
 local barSeconds = 5
+local sizeCheckSeconds = 10
+--監控期間解析度依這塊螢幕拼了幾格（lib/graphics/screenSize.lua），返回選單時恢復主選單的解析度。
+local restoreContext = nil --{gpu, width, height}
+local sizeSignature, sizeCheckedAt = nil, -math.huge
+
+local function primaryScreen()
+    local ok, screen = pcall(renderer.getPrimaryScreen)
+    return ok and screen or nil
+end
+
+--依螢幕拼法設定畫面大小（graphics 的 context；renderer.update 會照它設解析度）。回傳有沒有變。
+local function fitContext()
+    local context = graphics.context()
+    local ok, w, h = pcall(screenSize.fit, context.gpu, primaryScreen())
+    if not ok or w == nil then return false end
+    if w == context.width and h == context.height then return false end
+    graphics.setContext({gpu = context.gpu, width = w, height = h})
+    pcall(context.gpu.setResolution, w, h)
+    return true
+end
 local current = nil --{id, feed, onExit, onSwitch, signature, lastDraw}
 local bar, barTimer = nil, nil
+local clickArea = nil --整頁的低優先點擊區
 --畫面緩衝：先畫進緩衝區，只把有變的列貼上螢幕（lib/graphics/frameBuffer.lua）
 local fb = frameBuffer.new()
 
@@ -80,7 +102,13 @@ local function close(callback)
     if barTimer then event.cancel(barTimer) end
     barTimer, bar = nil, nil
     current = nil
+    clickArea = nil
     fb:free()
+    if restoreContext then
+        graphics.setContext(restoreContext)
+        pcall(restoreContext.gpu.setResolution, restoreContext.width, restoreContext.height)
+        restoreContext = nil
+    end
     renderer.switchWindow("main")
     renderer.clearWindow(windowName)
     if callback then callback() end
@@ -101,20 +129,56 @@ local function showBar()
     barTimer = event.timer(barSeconds, hideBar, 1)
 end
 
-function panelMonitor.open(id, feedFn, onExit, onSwitch)
-    current = {id = id, feed = feedFn, onExit = onExit, onSwitch = onSwitch, signature = nil, lastDraw = computer.uptime()}
+--整個螢幕的低優先點擊區（見 renderer.setClickable），點了出現底部按鈕
+local function buildWindow()
+    if bar then
+        for _, object in ipairs(bar) do pcall(renderer.removeObject, object) end
+        bar = nil
+    end
+    if clickArea then pcall(renderer.removeObject, clickArea) clickArea = nil end
     renderer.switchWindow(windowName)
     local context = graphics.context()
-    --整個螢幕的低優先點擊區（見 renderer.setClickable），點了出現底部按鈕
-    local clickArea = renderer.createObject(1, 1, 1, 1)
+    pcall(context.gpu.setActiveBuffer, 0)
+    context.gpu.setBackground(0x000000)
+    context.gpu.fill(1, 1, context.width, context.height, " ")
+    clickArea = renderer.createObject(1, 1, 1, 1)
     renderer.setClickable(clickArea, showBar, nil, {1, 1}, {context.width + 1, context.height + 1}, true)
     renderer.update()
+end
+
+function panelMonitor.open(id, feedFn, onExit, onSwitch)
+    local context = graphics.context()
+    if restoreContext == nil then
+        restoreContext = {gpu = context.gpu, width = context.width, height = context.height}
+    end
+    current = {id = id, feed = feedFn, onExit = onExit, onSwitch = onSwitch, signature = nil, lastDraw = computer.uptime()}
+    pcall(fitContext)
+    local okSig, signature = pcall(screenSize.signature, context.gpu, primaryScreen())
+    sizeSignature, sizeCheckedAt = okSig and signature or nil, computer.uptime()
+    buildWindow()
     draw(true)
 end
 
 function panelMonitor.tick()
     if current == nil then return end
     local now = computer.uptime()
+    --螢幕拼法變了（每 10 秒比對）：重設大小、整頁重畫
+    if now - sizeCheckedAt >= sizeCheckSeconds then
+        sizeCheckedAt = now
+        local okSig, signature = pcall(screenSize.signature, graphics.context().gpu, primaryScreen())
+        if okSig and signature ~= sizeSignature then
+            sizeSignature = signature
+            local okFit, changed = pcall(fitContext)
+            if okFit and changed then
+                if barTimer then event.cancel(barTimer) barTimer = nil end
+                pcall(buildWindow)
+                fb:invalidate()
+                current.lastDraw = now
+                pcall(draw, true)
+                return
+            end
+        end
+    end
     if now - current.lastDraw < refreshSeconds then return end
     current.lastDraw = now
     local ok, message = pcall(draw, false)
