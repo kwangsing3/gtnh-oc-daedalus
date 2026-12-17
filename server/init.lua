@@ -223,6 +223,36 @@ local downlink = require("server.downlink")(namespace, uplink, feed)
 server.downlink = downlink
 namespace.downlink = downlink
 --Main：全部自己算。其他主機（顯示端）：自己的模組回報用本機的，其他向 Main 要（每 5 秒，只要畫面要的）。
+local mergeOwnPower
+--非 Main 的電力面板：Main 送來的清單裡，本機那一筆換成本機最新讀值（沒有就加上），加總重算；
+--Main 的資料還沒到時只用本機的。本機沒接電力緩衝時照用 Main 的。
+mergeOwnPower = function(own, remote, me)
+    local ownSource = nil
+    for _, source in ipairs(type(own) == "table" and own.sources or {}) do
+        if source.isLocal and type(source.status) == "table" and source.status.storedEU then ownSource = source end
+    end
+    if ownSource == nil then return remote end
+    if type(remote) ~= "table" or type(remote.sources) ~= "table" then return own end
+    local list, replaced = {}, false
+    for _, source in ipairs(remote.sources) do
+        if tostring(source.name) == me then
+            local entry = {}
+            for k, v in pairs(source) do entry[k] = v end
+            entry.status, entry.stale, entry.secondsAgo, entry.isLocal = ownSource.status, false, 0, true
+            table.insert(list, entry)
+            replaced = true
+        else
+            table.insert(list, source)
+        end
+    end
+    if not replaced then table.insert(list, ownSource) end
+    local merged = {}
+    for k, v in pairs(remote) do merged[k] = v end
+    merged.sources = list
+    merged.total = power.getPowerTotal(list)
+    return merged
+end
+
 function server.feed(keys)
     local result = feed.build(keys)
     if namespace.serverData.isMain then return result end
@@ -234,8 +264,15 @@ function server.feed(keys)
         local local_ = result[key] ~= nil and (key:sub(1, #own) == own
             or (key:sub(1, 7) == "module|" and type(result[key]) == "table" and result[key].host == me))
         if not local_ then
+            local own_ = result[key]
             result[key] = nil
             local remote = downlink.get(key)
+            if key == "power" then
+                --電力：本機自己的那一筆用本機最新讀值（使用者回報：藍波頓接在子主機，子主機的電力不會更新；
+                --以前連自己的讀值也只用 Main 轉回來的那份），其他主機的照 Main 的，加總重算
+                local okMerge, merged = pcall(mergeOwnPower, own_, remote, me)
+                if okMerge and merged ~= nil then remote = merged end
+            end
             if remote ~= nil then result[key] = remote end
         end
     end
