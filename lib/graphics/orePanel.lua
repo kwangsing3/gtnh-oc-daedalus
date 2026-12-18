@@ -5,6 +5,7 @@
 --不做各礦物比重（使用者定案：產物回主網，子網路裡幾乎都是 0）。
 --版面：寬 < 90 一欄；更寬兩欄（左總數＋各階段，右機器）。
 local gui = require("lib.graphics.gui")
+local panelKit = require("lib.graphics.panelKit")
 
 local orePanel = {}
 
@@ -16,31 +17,14 @@ local kindLabels = {ore = "礦石", rawOre = "粗礦", crushed = "粉碎礦石",
     crushedCentrifuged = "離心礦石", dustImpure = "含雜粉", dustPure = "洗淨粉"}
 
 local gpu
-local function put(x, y, text, color)
-    gpu.setForeground(color or white)
-    gpu.set(x, y, text)
-end
-local function putRight(x, y, w, text, color)
-    text = gui.truncate(text, w)
-    put(x + w - gui.textWidth(text), y, text, color)
-end
+local pen = panelKit.pen({empty = dim})
+local put, putRight, drawFrame = pen.put, pen.putRight, pen.frame
 local function number(value)
     value = tonumber(value)
     if value == nil then return "?" end
     local text = tostring(math.floor(math.abs(value) + 0.5)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
     if text:sub(1, 1) == "," then text = text:sub(2) end
     return (value < 0 and "-" or "") .. text
-end
-local function drawFrame(w, h, title)
-    put(1, 1, "┌─", frame)
-    put(3, 1, " " .. title .. " ", white)
-    local used = 2 + gui.textWidth(title) + 2
-    put(1 + used, 1, string.rep("─", math.max(0, w - used - 1)) .. "┐", frame)
-    for row = 2, h - 1 do
-        put(1, row, "│", frame)
-        put(w, row, "│", frame)
-    end
-    put(1, h, "└" .. string.rep("─", w - 2) .. "┘", frame)
 end
 
 local function machineState(m)
@@ -116,6 +100,7 @@ end
 
 function orePanel.draw(target, width, height, data, host)
     gpu = target
+    pen.bind(target)
     data = type(data) == "table" and data or {}
     pcall(gpu.setActiveBuffer, 0)
     gpu.setBackground(0x000000)

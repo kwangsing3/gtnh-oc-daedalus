@@ -13,6 +13,7 @@
 --  「需要處理」在樹下面；寬 ≥ 125，或寬 ≥ 90 且高 < 36（2×1 的 96×24）時改放右側欄，下面接「各主機模組」。
 --  下面還有空間時加「各主機模組」；高 ≥ 30 時最後一列是圖例。
 local gui = require("lib.graphics.gui")
+local panelKit = require("lib.graphics.panelKit")
 local unicode = require("unicode")
 
 local hostPanel = {}
@@ -23,14 +24,8 @@ local frame, white, label, green, red, yellow, magenta, dim =
 local statusColors = {ok = green, timeout = yellow, error = yellow, offline = red, display = 0x40C8FF}
 
 local gpu
-local function put(x, y, text, color)
-    gpu.setForeground(color or white)
-    gpu.set(x, y, text)
-end
-local function putRight(x, y, w, text, color)
-    text = gui.truncate(text, w)
-    put(x + w - gui.textWidth(text), y, text, color)
-end
+local pen = panelKit.pen({empty = dim})
+local put, putRight, drawFrame = pen.put, pen.putRight, pen.frame
 
 --舊版 Main 送來的節點沒有 status，用 offline／error／顏色推回來
 local function statusOf(node)
@@ -383,24 +378,13 @@ local function drawModules(items, x, y, w, maxRows)
     return need
 end
 
-local function drawFrame(w, h, title)
-    put(1, 1, "┌─", frame)
-    put(3, 1, " " .. title .. " ", white)
-    local used = 2 + gui.textWidth(title) + 2
-    put(1 + used, 1, string.rep("─", math.max(0, w - used - 1)) .. "┐", frame)
-    for row = 2, h - 1 do
-        put(1, row, "│", frame)
-        put(w, row, "│", frame)
-    end
-    put(1, h, "└" .. string.rep("─", w - 2) .. "┘", frame)
-end
-
 local function clockText(opts)
     return opts and opts.clock and ("更新 " .. tostring(opts.clock)) or nil
 end
 
 function hostPanel.draw(target, width, height, ordered, opts)
     gpu = target
+    pen.bind(target)
     opts = opts or {}
     pcall(gpu.setActiveBuffer, 0)
     gpu.setBackground(0x000000)
@@ -508,6 +492,7 @@ end
 
 function hostPanel.drawDynamic(target, layout, ordered, opts)
     gpu = target
+    pen.bind(target)
     if type(layout) ~= "table" then return end
     pcall(gpu.setActiveBuffer, 0)
     local items = normalize(ordered)

@@ -10,6 +10,7 @@
 --每台那一行：● 名稱 主機 忙碌率條 % 平均EU/t（近 1 小時；欄寬不夠時省略長條）。
 --machinePanel.describe(m) -> 狀態文字, 顏色；machinePanel.formatEU(值) -> "12.3k" 這種短字（AR 投影共用）
 local gui = require("lib.graphics.gui")
+local panelKit = require("lib.graphics.panelKit")
 local hostname = require("lib.utils.hostname")
 local computer = require("computer")
 
@@ -20,36 +21,8 @@ local frame, white, label, green, red, yellow, cyan, magenta, dim =
 local pageSeconds = 10
 
 local gpu
-local function put(x, y, text, color)
-    gpu.setForeground(color or white)
-    gpu.set(x, y, text)
-end
-local function putRight(x, y, w, text, color)
-    text = gui.truncate(text, w)
-    put(x + w - gui.textWidth(text), y, text, color)
-end
-local function line(x, y, w, left, leftColor, right, rightColor)
-    local rw = right and gui.textWidth(right) or 0
-    if left then put(x, y, gui.truncate(left, math.max(1, w - rw - 1)), leftColor) end
-    if right then putRight(x, y, w, right, rightColor) end
-end
-local function bar(x, y, w, ratio, color)
-    if w < 1 then return end
-    local filled = math.max(0, math.min(w, math.floor(w * (ratio or 0) + 0.5)))
-    put(x, y, string.rep("█", filled), color)
-    put(x + filled, y, string.rep("░", w - filled), dim)
-end
-local function drawFrame(w, h, title)
-    put(1, 1, "┌─", frame)
-    put(3, 1, " " .. title .. " ", white)
-    local used = 2 + gui.textWidth(title) + 2
-    put(1 + used, 1, string.rep("─", math.max(0, w - used - 1)) .. "┐", frame)
-    for row = 2, h - 1 do
-        put(1, row, "│", frame)
-        put(w, row, "│", frame)
-    end
-    put(1, h, "└" .. string.rep("─", w - 2) .. "┘", frame)
-end
+local pen = panelKit.pen({empty = dim})
+local put, putRight, line, bar, drawFrame = pen.put, pen.putRight, pen.line, pen.bar, pen.frame
 
 --忙碌率：回報是 0～100 的整數，也收 0～1
 local function ratio(value)
@@ -197,6 +170,7 @@ end
 
 function machinePanel.draw(target, width, height, list)
     gpu = target
+    pen.bind(target)
     pcall(gpu.setActiveBuffer, 0)
     gpu.setBackground(0x000000)
     gpu.fill(1, 1, width, height, " ")

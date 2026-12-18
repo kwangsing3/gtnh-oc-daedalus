@@ -8,6 +8,7 @@
 --  local powerPanel = require("lib.graphics.powerPanel")
 --  powerPanel.draw(gpu, width, height, power)   power = {total, sources, history}；錯誤由呼叫端 pcall
 local gui = require("lib.graphics.gui")
+local panelKit = require("lib.graphics.panelKit")
 local computer = require("computer")
 
 local powerPanel = {}
@@ -16,10 +17,8 @@ local frame, white, label, green, red, yellow = 0x5A5A5A, 0xFFFFFF, 0x7A7A7A, 0x
 local magenta, cyan, empty, text = 0xFF40FF, 0x40D8FF, 0x2A2A2A, 0xD0D0D0
 
 local gpu = nil
-local function put(x, y, s, color)
-    gpu.setForeground(color or text)
-    gpu.set(x, y, s)
-end
+local pen = panelKit.pen({text = text, empty = empty})
+local put, bar, box = pen.put, pen.bar, pen.box
 local function right(x2, y, s, color) put(x2 - gui.textWidth(s) + 1, y, s, color) end
 
 local function num(value)
@@ -84,24 +83,7 @@ local function eta(stored, capacity, net)
     return "空 " .. etaDuration(stored / -net / 20)
 end
 
-local function bar(x, y, width, ratio, color)
-    if width < 1 then return end
-    local filled = math.max(0, math.min(width, math.floor(width * (tonumber(ratio) or 0) + 0.5)))
-    put(x, y, string.rep("█", filled), color)
-    put(x + filled, y, string.rep("░", width - filled), empty)
-end
 
-local function box(x, y, w, h, title)
-    put(x, y, "┌─", frame)
-    put(x + 2, y, " " .. title .. " ", white)
-    local used = 2 + gui.textWidth(title) + 2
-    put(x + used, y, string.rep("─", math.max(0, w - used - 1)) .. "┐", frame)
-    for row = y + 1, y + h - 2 do
-        put(x, row, "│", frame)
-        put(x + w - 1, row, "│", frame)
-    end
-    put(x, y + h - 1, "└" .. string.rep("─", w - 2) .. "┘", frame)
-end
 
 local function ratioOf(status)
     local s, c = tonumber(status and status.storedEU), tonumber(status and status.EUCapacity)
@@ -261,6 +243,7 @@ end
 
 function powerPanel.draw(target, width, height, power)
     gpu = target
+    pen.bind(target)
     power = type(power) == "table" and power or {}
     pcall(gpu.setActiveBuffer, 0)
     gpu.setBackground(0x000000)

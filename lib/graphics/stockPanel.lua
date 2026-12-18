@@ -6,6 +6,7 @@
 --版面依寬度：< 90 一欄；< 125 兩欄（左 ME＋最近補貨，右補貨）；更寬三欄（ME｜補貨｜最近補貨）。
 --ME 容量與物品種類數不顯示（使用者定案）。
 local gui = require("lib.graphics.gui")
+local panelKit = require("lib.graphics.panelKit")
 local itemNames = require("lib.utils.itemNames")
 
 local stockPanel = {}
@@ -21,10 +22,8 @@ local resultLabels = {
 local timeoutResults = {timeout = "逾時已取消", timeoutKept = "逾時未取消", lost = "追蹤失敗"}
 
 local gpu
-local function put(x, y, text, color)
-    gpu.setForeground(color or white)
-    gpu.set(x, y, text)
-end
+local pen = panelKit.pen({empty = dim})
+local put, putRight, line, drawFrame = pen.put, pen.putRight, pen.line, pen.frame
 
 local function number(value)
     value = tonumber(value)
@@ -39,17 +38,8 @@ local function name(english)
 end
 
 --右對齊放在 x..x+w-1 的最右邊
-local function putRight(x, y, w, text, color)
-    text = gui.truncate(text, w)
-    put(x + w - gui.textWidth(text), y, text, color)
-end
 
 --一列「左邊文字 …… 右邊文字」
-local function line(x, y, w, left, leftColor, right, rightColor)
-    local rw = right and gui.textWidth(right) or 0
-    if left then put(x, y, gui.truncate(left, math.max(1, w - rw - 1)), leftColor) end
-    if right then putRight(x, y, w, right, rightColor) end
-end
 
 --右上「更新 HH:MM:SS」（使用者定案：三種版面都有）。row 2 右邊放得下就放那裡，否則放在外框頂線右邊。
 local function clockText()
@@ -67,17 +57,6 @@ local function drawClock(w, usedUntil)
     end
 end
 
-local function drawFrame(w, h, title)
-    put(1, 1, "┌─", frame)
-    put(3, 1, " " .. title .. " ", white)
-    local used = 2 + gui.textWidth(title) + 2
-    put(1 + used, 1, string.rep("─", math.max(0, w - used - 1)) .. "┐", frame)
-    for row = 2, h - 1 do
-        put(1, row, "│", frame)
-        put(w, row, "│", frame)
-    end
-    put(1, h, "└" .. string.rep("─", w - 2) .. "┘", frame)
-end
 
 --把回報整理成畫面要的東西
 local function summarize(data)
@@ -314,6 +293,7 @@ end
 
 function stockPanel.draw(target, width, height, data, host)
     gpu = target
+    pen.bind(target)
     data = type(data) == "table" and data or {}
     pcall(gpu.setActiveBuffer, 0)
     gpu.setBackground(0x000000)
