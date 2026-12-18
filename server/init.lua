@@ -144,9 +144,30 @@ local power = require("server.power")(namespace, uplink, net)
 local remoteMachines = require("server.remote-machines")(namespace)
 local componentsLimitLib = require("lib.utils.components-limit")
 --主機狀態畫面（「開始監控」與說明分頁的「開啟畫面」），見 server/topology-view.lua
+--TPS 卡（可選）：每次主機狀態回報（5 秒）讀一次，存起來給回報與 Main 的本機節點共用，不在畫面重畫時讀卡。
+--  {dimMs, dimTps, serverMs, serverTps}；沒插卡 {missing = true}；讀失敗 {error = 訊息}（只顯示在面板的 TPS 欄，
+--  不算模組錯誤、不影響其他回報）。見 lib/components/tpsCard.lua。
+local tpsCard = require("lib.components.tpsCard")
+local lastTps = nil
+local function readTps()
+    local proxy = tpsCard.find()
+    if proxy == nil then
+        lastTps = {missing = true}
+        return lastTps
+    end
+    local ok, reading, reason = pcall(tpsCard.read, proxy)
+    if ok and type(reading) == "table" then
+        lastTps = reading
+    else
+        local message = tostring(ok and reason or reading):gsub("[\r\n]+", " ")
+        lastTps = {error = message:sub(1, 80)}
+    end
+    return lastTps
+end
 local topologyDeps = {
     getReports = function() return namespace.moduleReportStore.getModuleReports() end,
-    components = function() return componentsLimitLib.get(state.get("componentBus")) end
+    components = function() return componentsLimitLib.get(state.get("componentBus")) end,
+    tps = function() return lastTps end
 }
 local topology = require("server.topology-view")(namespace, topologyDeps)
 
@@ -156,6 +177,7 @@ local topology = require("server.topology-view")(namespace, topologyDeps)
 --  mode, depth uplink mode ("main", "direct", "relay", "searching") and hops to the main server
 --  errors      [module path] = {message, kind = "load"|"run", secondsAgo} (core/runtime.lua runtime.errors)
 --  components  {count, limit, bus}: limit = CPU/APU limit + the 元件匯流排 setting, nil when the CPU is unknown
+--  tps         TPS 卡讀值（見上面 readTps）；舊版沒有這個欄位
 local componentsLimit = require("lib.utils.components-limit")
 local lastServerReport = -math.huge
 local function publishServerReport()
@@ -182,6 +204,8 @@ local function publishServerReport()
     end
     local okComponents, components = pcall(componentsLimit.get, state.get("componentBus"))
     if okComponents then host.components = components end
+    local okTps, tps = pcall(readTps)
+    if okTps then host.tps = tps end
     --顯示端（平板）：Main 的主機狀態標成「顯示端」，拿走或離開範圍不算沒回報
     local okDisplay, display = pcall(function() return require("lib.utils.displayMode").isDisplay() end)
     if okDisplay and display then host.display = true end

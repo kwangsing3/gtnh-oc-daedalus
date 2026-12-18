@@ -13,6 +13,7 @@
 | GT | GTNewHorizons/GT5-Unofficial（5.09.54.277） | `MTEMultiBlockBase.java` 的 `getInfoData()`；字串 `resources/assets/gregtech/lang/en_US.lang`（中文 `zh_CN.lang`） |
 | GTNHLib | GTNewHorizons/GTNHLib | `NumberFormatUtil.java`（`formatNumber`） |
 | AE2 | GTNewHorizons/Applied-Energistics-2-Unofficial | `appeng/me/cache/CraftingGridCache.java`（挑 CPU） |
+| OC（TPS 卡） | 同 OC | `server/component/TpsCard.scala`（見「tps_card」） |
 | OG | OpenGlasses：**不在 GTNewHorizons 組織**（GTNH 用的是外部分支），方法只照舊程式與文件，沒對過原始碼 | — |
 
 狀態欄：
@@ -145,6 +146,25 @@
 | `transferItem(來源面, 目的面[, 數量[, 來源格[, 目的格]]])` | 回傳搬了幾個 | 原始碼 |
 | `transferFluid(來源面, 目的面[, 數量[, 來源槽]])` | 回傳 `是否成功, 搬的量` | 原始碼 |
 | 編程電路板 | `gregtech:gt.integrated_circuit`，輸入匯流排最後一格，不算「有東西」 | 未核對 |
+
+## tps_card（TPS 卡，OC 本體）
+
+出處：OC（1.12.71-GTNH）`src/main/scala/li/cil/oc/server/component/TpsCard.scala`（元件）、`integration/opencomputers/DriverTpsCard.scala`（卡槽）；物品 `oc:tpsCard`，中文名「TPS卡」。元件名 `tps_card`，插在電腦或伺服器的卡槽（不是適配器）。所有方法**都不是 direct**，每次呼叫佔 1 tick。tick 時間是 Minecraft 伺服器最近 100 tick 的平均（`worldTickTimes`／`tickTimeArray` 取平均 × 1e-6），單位毫秒。Daedalus 用 `lib/components/tpsCard.lua`。狀態：原始碼（未在遊戲內 dump）。
+
+| 方法 | 回傳 | 備註 |
+| --- | --- | --- |
+| `getTickTimeInDim([維度 id])` | 毫秒（數字） | 不給參數 = 卡所在的維度。維度沒載入時 Java 端空指標丟錯，要 `pcall` |
+| `getOverallTickTime()` | 毫秒 | 整台伺服器（所有維度加起來的一個 tick） |
+| `convertTickTimeIntoTps(毫秒)` | TPS | `1000 / 毫秒`，最高 20。Daedalus 在 Lua 自己算，省一次呼叫 |
+| `getAllTickTimes()` | 表 [維度 id] = 毫秒 | 已載入的維度 |
+| `getAllDims()` | 表 [維度 id] = 名稱 | |
+| `getNameForDim(維度 id)` | 名稱 | 沒載入回 `nil, "Dimension not loaded: id"` |
+| `getOverallTileEntitiesLoaded()`、`getOverallChunksLoaded()`、`getOverallEntitiesLoaded()`、`getOverallDimsLoaded()` | 數字 | 全伺服器的 TE、區塊、實體、維度數 |
+| `getChunksLoadedForDim(維度 id)` | 數字 | |
+| `getEntitiesListForDim(維度 id)`、`getTileEntitiesListForDim(維度 id)` | 表 [Java 類別名] = 數量 | 實體多時表很大 |
+| `getCoordinatesForEntityClassInDim(類別名, 維度 id)` | 座標清單 | 卡沒綁玩家時回 `nil, "Access denied"` |
+
+讀不到「這台在哪個維度」的 id（沒有直接的方法）；要名稱只能先 `getAllDims()` 再對。
 
 ## 其他元件
 

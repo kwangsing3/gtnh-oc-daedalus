@@ -8,10 +8,15 @@
 --平常只覆寫元件數字與更新時間。回報封包不畫（使用者定案：不需要動畫）。
 --狀態與顏色（使用者定案）：在線綠；模組錯誤黃；逾時（45 秒沒收到、還不到離線）黃；沒回報（離線）紅。
 --版面：樹由左往右：Main 在左、子主機往右分支，子主機串的子主機再往右一層。
---  寬 ≥ 90 且放得下：每台一個 5 列的框（名稱、元件長條、模組縮寫或狀態）；否則每台 2 列（● 名稱、元件 n/m）；
+--  寬 ≥ 90 且放得下：每台一個 6 列的框（名稱、元件長條、TPS、模組縮寫或狀態）；否則每台 2 列（● 名稱、元件 n/m，
+--  欄寬 ≥ 24 時後面接 TPS）；
 --  再放不下（層數太多、主機太多）退回直式清單（每台一列、依層縮排、多欄）。
 --  「需要處理」在樹下面；寬 ≥ 125，或寬 ≥ 90 且高 < 36（2×1 的 96×24）時改放右側欄，下面接「各主機模組」。
 --  下面還有空間時加「各主機模組」；高 ≥ 30 時最後一列是圖例。
+--TPS（可選，TPS 卡）：每台顯示自己所在維度的 TPS 與平均 tick 毫秒（node.tps.dimTps／dimMs，≥ 19 綠、≥ 15 黃、其他紅）；
+--  沒插卡寫「缺少TPS卡」、讀失敗寫「TPS讀取失敗」、舊版主機沒回報寫「TPS ?」；顯示端（平板）不寫。
+--  標題列計數右邊（更新時間左邊）是整台伺服器的 TPS（任一台有讀值的主機的 serverTps，先找 Main）。
+--  TPS 數字跟元件數字一樣只覆寫不整頁重畫；有沒有卡、讀不讀得到才算拓撲改變。
 local gui = require("lib.graphics.gui")
 local panelKit = require("lib.graphics.panelKit")
 local unicode = require("unicode")
@@ -60,6 +65,45 @@ local function moduleList(node)
     return #list > 0 and table.concat(list, "、") or "沒有模組資料"
 end
 
+--TPS 欄的文字與顏色；顯示端回傳 nil（不寫）
+local function tpsText(node, short)
+    if node.display then return nil end
+    local tps = node.tps
+    if type(tps) ~= "table" then return "TPS ?", label end
+    if tps.missing then return "缺少TPS卡", label end
+    local value = tonumber(tps.dimTps)
+    if tps.error or value == nil then return "TPS讀取失敗", yellow end
+    local color = value >= 19 and green or (value >= 15 and yellow or red)
+    local text = string.format("%.1f", value)
+    if short then return "TPS " .. text, color end
+    local ms = tonumber(tps.dimMs)
+    if ms then text = text .. " · " .. string.format("%.1f", ms) .. "ms" end
+    return text, color
+end
+
+--TPS 欄的種類（缺卡、失敗、有值）：變了才整頁重畫
+local function tpsKind(node)
+    local tps = node.tps
+    if node.display then return "" end
+    if type(tps) ~= "table" then return "none" end
+    if tps.missing then return "missing" end
+    if tps.error or tonumber(tps.dimTps) == nil then return "error" end
+    return "value"
+end
+
+--整台伺服器的 TPS：先找 Main，再找其他有讀值的主機
+local function serverTpsText(items)
+    for _, item in ipairs(items) do
+        local tps = item.node.tps
+        local value = type(tps) == "table" and tonumber(tps.serverTps)
+        if value then
+            local color = value >= 19 and green or (value >= 15 and yellow or red)
+            return "伺服器 TPS " .. string.format("%.1f", value), color
+        end
+    end
+    return nil
+end
+
 local function countText(node)
     local count, limit = tonumber(node.count), tonumber(node.limit)
     if count == nil then return "?" end
@@ -104,8 +148,10 @@ function hostPanel.layoutKey(ordered, width, height)
         end
         table.insert(parts, table.concat({item.depth, item.name, item.status, tostring(n.isMain), tostring(n.heartbeatOnly),
             tostring(n.error), table.concat(errors, ";"), moduleList(n), tostring(n.limit == nil), tostring(n.count == nil),
-            n.display and tostring(n.label) or ""}, "|"))
+            n.display and tostring(n.label) or "", tpsKind(n)}, "|"))
     end
+    local items = normalize(ordered)
+    table.insert(parts, serverTpsText(items) and "serverTps" or "")
     return table.concat(parts, "\n")
 end
 
@@ -128,7 +174,7 @@ end
 ----------------------------------------------------------------------------------------------------------------
 --樹的配置：每個葉節點佔一格（slotH 列），有子節點的對齊中間那個子節點（只有一個子節點時同一列）
 
-local box = {w = 24, h = 5, slot = 6, anchor = 1}
+local box = {w = 24, h = 6, slot = 7, anchor = 1}
 local line = {h = 2, slot = 3, anchor = 0}
 
 local function assignSlots(items)
@@ -246,9 +292,16 @@ local function statusLine(item)
     return short, label
 end
 
---元件數字（與長條）的格子：整頁畫與只改數字共用同一個畫法
+--元件數字（與長條）、TPS 的格子：整頁畫與只改數字共用同一個畫法
 local function drawCell(cell, item)
     local n = item.node
+    if cell.kind == "tps" or cell.kind == "tpsShort" then
+        gpu.setBackground(0x000000)
+        gpu.fill(cell.x, cell.y, cell.w, 1, " ")
+        local text, color = tpsText(n, cell.kind == "tpsShort")
+        if text then put(cell.x, cell.y, gui.truncate(text, cell.w), color) end
+        return
+    end
     local color = item.color
     local count, limit = tonumber(n.count), tonumber(n.limit)
     if count and limit and count > limit then color = red end
@@ -278,26 +331,36 @@ local function drawTree(items, plan, cells)
             local top = plan.top + (plan.slots[index] - 1) * box.slot
             local c = item.color
             put(x, top, "┌" .. string.rep("─", w - 2) .. "┐", c)
-            for row = top + 1, top + 3 do
+            for row = top + 1, top + 4 do
                 put(x, row, "│", c)
                 put(x + w - 1, row, "│", c)
             end
-            put(x, top + 4, "└" .. string.rep("─", w - 2) .. "┘", c)
+            put(x, top + 5, "└" .. string.rep("─", w - 2) .. "┘", c)
             put(x + 2, top + 1, gui.truncate(item.name, w - 4), nameColor)
             put(x + 2, top + 2, "元件", label)
             local cell = {kind = "bar", index = index, x = x + 7, y = top + 2, w = w - 9}
             table.insert(cells, cell)
             drawCell(cell, item)
+            if not item.node.display then put(x + 2, top + 3, "TPS", label) end
+            local tpsCell = {kind = "tps", index = index, x = x + 7, y = top + 3, w = w - 9}
+            table.insert(cells, tpsCell)
+            drawCell(tpsCell, item)
             local text, color = statusLine(item)
-            put(x + 2, top + 3, gui.truncate(text, w - 4), color)
+            put(x + 2, top + 4, gui.truncate(text, w - 4), color)
         else
             local row = anchorRow(plan, index)
             put(x, row, "●", item.color)
             put(x + 2, row, gui.truncate(item.name, w - 2), nameColor)
             put(x + 2, row + 1, "元件", item.color)
-            local cell = {kind = "text", index = index, x = x + 7, y = row + 1, w = math.max(3, w - 7)}
+            local wide = w >= 24
+            local cell = {kind = "text", index = index, x = x + 7, y = row + 1, w = wide and 7 or math.max(3, w - 7)}
             table.insert(cells, cell)
             drawCell(cell, item)
+            if wide then
+                local tpsCell = {kind = "tpsShort", index = index, x = x + 15, y = row + 1, w = w - 15}
+                table.insert(cells, tpsCell)
+                drawCell(tpsCell, item)
+            end
         end
     end
 end
@@ -414,6 +477,13 @@ function hostPanel.draw(target, width, height, ordered, opts)
     if counts.display > 0 then table.insert(parts, {"顯示端 " .. counts.display, statusColors.display}) end
     local x = innerX
     local limit = innerX + innerW - (clock and clockW + 2 or 0)
+    --整台伺服器的 TPS 放在更新時間左邊（固定寬度，之後只覆寫數字）
+    local serverText = serverTpsText(items)
+    local serverW = 16
+    if serverText and limit - serverW - 2 >= innerX + 20 then
+        layout.serverTps = {x = limit - serverW, y = 2, w = serverW}
+        limit = limit - serverW - 2
+    end
     for _, part in ipairs(parts) do
         local w = gui.textWidth(part[1])
         if x + w > limit then break end
@@ -424,6 +494,10 @@ function hostPanel.draw(target, width, height, ordered, opts)
     if clock and innerW >= clockW + 20 then
         layout.clock = {x = innerX + innerW - clockW, y = 2, w = clockW}
         put(layout.clock.x, 2, clock, label)
+    end
+    if layout.serverTps then
+        local text, color = serverTpsText(items)
+        putRight(layout.serverTps.x, 2, layout.serverTps.w, text, color)
     end
 
     --圖例（最後一列）
@@ -499,6 +573,12 @@ function hostPanel.drawDynamic(target, layout, ordered, opts)
     for _, cell in ipairs(layout.cells or {}) do
         local item = items[cell.index]
         if item then drawCell(cell, item) end
+    end
+    if layout.serverTps then
+        local text, color = serverTpsText(items)
+        gpu.setBackground(0x000000)
+        gpu.fill(layout.serverTps.x, layout.serverTps.y, layout.serverTps.w, 1, " ")
+        if text then putRight(layout.serverTps.x, layout.serverTps.y, layout.serverTps.w, text, color) end
     end
     local clock = clockText(opts)
     if layout.clock and clock then

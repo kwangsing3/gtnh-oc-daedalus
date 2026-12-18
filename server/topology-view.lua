@@ -1,6 +1,6 @@
 --主機狀態畫面（主伺服器的監控畫面）：Main 與各子主機畫成樹，父子用子主機回報的上層主機名稱接起來。
---資料：Main 自己讀本機（主機名稱、runtime 的模組與錯誤、元件數量／上限）；子主機讀模組回報
---server._host（parent、errors、components，見 server/init.lua）與模組清單、最後收到的時間。
+--資料：Main 自己讀本機（主機名稱、runtime 的模組與錯誤、元件數量／上限、TPS 卡）；子主機讀模組回報
+--server._host（parent、errors、components、tps，見 server/init.lua）與模組清單、最後收到的時間。
 --狀態（使用者定案，node.status）：ok 在線綠；error 模組錯誤黃；timeout 逾時（超過 timeoutSeconds 沒收到）黃；
 --offline 沒回報（超過 constants.sourceStaleTime）紅。畫面是 lib/graphics/hostPanel.lua（定案草稿「網路拓撲」）。
 --畫面直接畫在螢幕（緩衝區 0）：拓撲變了才整頁重畫，平常只改元件數字與更新時間（使用者定案）；
@@ -51,7 +51,8 @@ return function(namespace, deps)
     local layout = nil       --hostPanel.draw 的配置（只改數字用）
     local exitButton, exitTimer = nil, nil
 
-    --Nodes: {name, parent, status, color, label, count, limit, modules = {names}, error, secondsAgo}
+    --Nodes: {name, parent, status, color, label, count, limit, tps, modules = {names}, error, secondsAgo}
+    --tps：TPS 卡讀值 {dimMs, dimTps, serverMs, serverTps}／{missing = true}／{error}；舊版子主機沒有（nil）
     local function localNode()
         local node = {name = hostname.get(), modules = {}, isMain = true}
         local okRuntime, runtime = pcall(require, "core.runtime")
@@ -66,6 +67,10 @@ return function(namespace, deps)
         local okComponents, components = pcall(deps.components)
         if okComponents and type(components) == "table" then
             node.count, node.limit = components.count, components.limit
+        end
+        if deps.tps then
+            local okTps, tps = pcall(deps.tps)
+            if okTps and type(tps) == "table" then node.tps = tps end
         end
         return node
     end
@@ -84,6 +89,7 @@ return function(namespace, deps)
         if type(host.components) == "table" then
             node.count, node.limit = tonumber(host.components.count), tonumber(host.components.limit)
         end
+        if type(host.tps) == "table" then node.tps = host.tps end
         return node
     end
 

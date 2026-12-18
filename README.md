@@ -91,7 +91,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 ![監控牆：主機狀態拓撲、電力與主選單](docs/monitor-wall.png)
 
-左上是「主機狀態」：Main 在左，子主機往右分支，每台標元件用量與狀態；右邊是「電力」：總儲電、輸入／輸出、充滿或耗盡預估、各台 LSC 與近 2 小時歷史；左下是主選單。
+左上是「主機狀態」：Main 在左，子主機往右分支，每台標元件用量與狀態；主機裝了 TPS 卡（可選）就多顯示它所在維度的 TPS 與每 tick 毫秒，標題列右邊是整台伺服器的 TPS，沒裝卡的寫「缺少TPS卡」；右邊是「電力」：總儲電、輸入／輸出、充滿或耗盡預估、各台 LSC 與近 2 小時歷史；左下是主選單。
 
 ![自動補貨監控牆](docs/autostocker-wall.png)
 

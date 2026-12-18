@@ -299,3 +299,19 @@ getComparatorInput
 getWakeThreshold
 # OC ItemStackArrayValue（transposer getAllStacks）
 getAll
+
+# ---- OC TpsCard.scala（tps_card，見 oc-gtnh-2.9.2.md「tps_card」）----
+getTickTimeInDim
+getOverallTickTime
+convertTickTimeIntoTps
+getAllTickTimes
+getAllDims
+getNameForDim
+getOverallTileEntitiesLoaded
+getOverallChunksLoaded
+getOverallEntitiesLoaded
+getOverallDimsLoaded
+getChunksLoadedForDim
+getEntitiesListForDim
+getTileEntitiesListForDim
+getCoordinatesForEntityClassInDim
