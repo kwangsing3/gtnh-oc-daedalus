@@ -30,7 +30,7 @@
 | 網卡 | `component.modem` 只是主要網卡。所有網卡都開 port，廣播每張都送，回覆用收到訊息的那張（事件第 2 個參數）。T1 無線網卡範圍 16 格。 | 原始碼／文件 |
 | direct 呼叫 | 非 direct 的方法每次呼叫佔 1 tick（例如 `getSensorInformation`），一次讀取只呼叫一次。 | 原始碼／文件 |
 | 文字寬度 | 中文字佔 2 格：用 `unicode.wlen`／`gui.textWidth`、`gui.truncate`。 | 遊戲內 |
-| OC 設定（預設值） | `misc.maxNetworkPacketSize` 8192、`misc.maxNetworkPacketParts` 8、`misc.maxWirelessRange` [16, 400]（T1、T2）、`misc.allowItemStackInspection` true（轉運器 `getAllStacks` 要它）、`misc.mfuRange` 16（0～128）、`debug.insertIdsInConverters` **false**（物品表的 `id`、`oreNames` 只在它開著時有）。整合包可能改過，以 `config/opencomputers.cfg` 為準 | 原始碼（OC `application.conf`） |
+| OC 設定（預設值） | `misc.maxNetworkPacketSize` 8192、`misc.maxNetworkPacketParts` 8、`misc.maxWirelessRange` [16, 400]（T1、T2）、`misc.allowItemStackInspection` true（轉運器 `getAllStacks` 要它）、`misc.mfuRange` 16（0～128）、`debug.insertIdsInConverters` **false**（物品表的 `id`、`oreNames` 只在它開著時有；GTNH 整合包是開的，遊戲內讀得到 `oreNames`）。整合包可能改過，以 `config/opencomputers.cfg` 為準 | 原始碼（OC `application.conf`） |
 | 物品表欄位 | OC `ConverterItemStack`：`name`、`label`、`damage`、`maxDamage`、`size`、`maxSize`、`hasTag`，有 lore／附魔才有 `lore`、`enchantments`；`id`、`oreNames` 只在 `insertIdsInConverters` 開時。AE 的物品（`AEStackFactory`）先走同一個轉換，再加 `isCraftable`，流體另有 `amount`（Long） | 原始碼（OC） |
 | 流體表欄位 | `ConverterFluidStack`：`name`、`label`、`amount`、`hasTag`（`id` 同上）；槽資訊 `capacity`、`amount` | 原始碼（OC） |
 
@@ -73,7 +73,7 @@
 - **只有 `me_controller`（轉接器貼 ME 控制器）有網路方法**；`me_interface`、`fluid_interface` 只有介面設定方法；轉接器接 P2P 只會出現 `aemultipart`。（遊戲內）
 - 一律經 `lib/utils/me.lua` 的 `me.get(方法名)` 取元件，不要直接 `component.me_interface`。
 - 原始碼出處：OC `integration/appeng/NetworkControl.scala`（網路方法、Craftable、Cpu、CraftingStatus；除了 `is*EventSubscription` 都**不是 direct**，每次 1 tick）；AE2 行為看 AE2 `CraftingGridCache.java`。
-- 物品表（`getItemInNetwork`、`getItemsInNetwork`、`getStack`、`finalOutput`、CPU 的物品清單）都經 OC 同一個物品轉換（`AEStackFactory.convert` → `ConverterItemStack`）：`name`、`label`、`damage`、`size`、`isCraftable` 等（見「共通限制」的物品表欄位）。**`oreNames` 只在 OC 設定 `debug.insertIdsInConverters = true` 時才有**（OC 預設 false）：自動補貨的型態分類靠它，讀不到時整份樣板退回純搜尋清單；要在遊戲內確認整合包的 `opencomputers.cfg`。
+- 物品表（`getItemInNetwork`、`getItemsInNetwork`、`getStack`、`finalOutput`、CPU 的物品清單）都經 OC 同一個物品轉換（`AEStackFactory.convert` → `ConverterItemStack`）：`name`、`label`、`damage`、`size`、`isCraftable` 等（見「共通限制」的物品表欄位）。**`oreNames` 只在 OC 設定 `debug.insertIdsInConverters = true` 時才有**（OC 預設 false；GTNH 2.9.2 整合包遊戲內讀得到 `oreNames`，使用者確認，所以整合包是開的）：自動補貨的型態分類靠它，讀不到時整份樣板退回純搜尋清單。
 - AE2-NH 另有 `PartP2POpenComputers`（OC 的 P2P 通道，只轉送元件連線，本身沒有方法）。
 
 ### 網路（me_controller）
