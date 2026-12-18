@@ -7,6 +7,7 @@ local constants = require("configuration.constants")
 local flags = require("core.flags")
 local states = require("server.entities.states")
 local getMultiblockStatus = require("server.usecases.get-multiblock-status")
+local gtMachine = require("lib.components.gtMachine")
 local components = require("core.components")
 
 return function(namespace)
@@ -53,15 +54,10 @@ return function(namespace)
     end
 
     --機器座標（AR 眼鏡投影到機器上方用）：設定裡有三個數字的座標（舊的定位機器人流程填的）就用它，
-    --否則向機器問一次 getCoordinates()（GT5U 的 gt_machine 驅動；回傳格式未 dump，收三個數字或一個 {x, y, z} 表）。
+    --否則向機器問一次 getCoordinates()（lib/components/gtMachine.lua 的 coordinates：Computronics 回傳三個數字）。
     --每台每次開機只問一次，失敗 300 秒後再試；不存檔。座標是控制器方塊的世界座標。
     local coordinates = {} --[address] = {x, y, z} 或 {retryAt = 時間}
-    local function validLocation(location)
-        if type(location) ~= "table" then return nil end
-        local x, y, z = tonumber(location[1] or location.x), tonumber(location[2] or location.y), tonumber(location[3] or location.z)
-        if x and y and z then return {x, y, z} end
-        return nil
-    end
+    local validLocation = gtMachine.validLocation
     local function locate(address, machine)
         local configured = validLocation(machine.location)
         if configured then return configured end
@@ -69,11 +65,8 @@ return function(namespace)
         if cached and cached[1] then return cached end
         if cached and computer.uptime() < cached.retryAt then return nil end
         coordinates[address] = {retryAt = computer.uptime() + 300}
-        local proxy = components.proxy(address)
-        if proxy == nil or proxy.getCoordinates == nil then return nil end
-        local ok, a, b, c = pcall(proxy.getCoordinates)
+        local ok, found = pcall(gtMachine.coordinates, components.proxy(address))
         if not ok then return nil end
-        local found = type(a) == "table" and validLocation(a) or validLocation({a, b, c})
         if found then coordinates[address] = found end
         return found
     end

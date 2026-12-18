@@ -56,6 +56,7 @@ return myModule
 
 - 錯誤不用自己吞：`init`、`update`、`stop`、`ctx:on`／`ctx:every` 的回呼都由 runtime 包 `pcall`，出錯只在主選單把這個模組標成「錯誤」，主流程照跑。會出錯的元件呼叫照樣包 `pcall`，讀不到時就略過這一輪。
 - 主選單直接呼叫的 `configure`、`windowButton`、`monitorView`、`getStatus`、`getProblem` 照舊寫在模組表上。只有啟用（`init` 跑過）的模組才會被呼叫，所以可以用 `init` 存下的 `context`。
+- 讀元件經元件存取層 `lib/components/`（例如 GT 機器用 `gtMachine.read(proxy)` 拿解析好的讀值，不自己呼叫 `getSensorInformation`）。新元件照 `gtMachine.lua` 的寫法加一個檔案：開頭寫方法、回傳與出處，錯誤往外丟給呼叫端 `pcall`。
 - 新的元件方法先查 `.claude/skills/pre-push-check/reference/oc-gtnh-2.9.2.md`，並把方法名加進 `api-methods.txt`。
 - 監控面板用 `lib/graphics/panelKit.lua` 的畫筆，只用傳進來的 gpu 畫。
 - 模組要放進主選單，加到 `configuration/menu.lua` 的 `groups`。

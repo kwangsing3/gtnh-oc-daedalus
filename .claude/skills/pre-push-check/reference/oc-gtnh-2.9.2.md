@@ -36,6 +36,8 @@
 
 ## gt_machine、gt_batterybuffer（Computronics 的 GT5 驅動，經適配器）
 
+程式裡經 `lib/components/gtMachine.lua` 讀（`read`、`state`、`coordinates`）。
+
 出處：CT `DriverMachine.java`（元件 `gt_machine`）、`DriverBaseMetaTileEntity.java`（所有 GT 方塊）、`DriverDeviceInformation.java`、`DriverBatteryBuffer.java`（元件 `gt_batterybuffer`）。除了 `getSensorInformation` 都是 direct。
 
 | 方法 | 回傳／用途 | 出處 | 狀態 |
