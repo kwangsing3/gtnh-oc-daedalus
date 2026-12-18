@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lua 5.3 檢查：裝 lua5.3，跑 check.lua（luac5.3 -p 全部 .lua，加上一個發佈 tag 之後新增呼叫的 SDK 規則）。
-# CI-master 的 lua job 與手動執行的 Lua-check 共用。需要完整歷史（checkout 的 fetch-depth: 0）。
+# CI-master、CI-dev（推 master）的 lua job 與手動執行的 Lua-check 共用。需要完整歷史（checkout 的 fetch-depth: 0）。
 set -euo pipefail
 sudo apt-get update -qq
 sudo apt-get install -y -qq lua5.3

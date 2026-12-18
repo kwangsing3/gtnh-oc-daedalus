@@ -1,0 +1,65 @@
+# 開發版安裝包（使用者定案）：每次推 master 先跑 Lua 5.3 檢查，過了才打包，固定覆蓋同一個預先發行版
+# auto-release-master（先刪舊的 Release 與 tag 再建，tag 指向這次的 commit；Releases 不會堆）。
+# 開發者模式的 setup dev／主選單檢查更新從這裡拿 master 最新的一份（setup.lua 的 latestTag）。
+# auto-release* 的 tag：CI-master 略過（tags-ignore）、CI-test 只看分支、CI-delete 只處理分支，setup 一般模式也略過。
+# 正式版與 dev- tag 仍只由 CI-master 發佈，這裡不碰。
+name: CI-dev
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+# 同時推好幾次時排隊跑完（不中途取消：取消在「刪舊的、建新的」之間會讓開發版暫時不見）
+concurrency:
+  group: ci-dev
+  cancel-in-progress: false
+
+jobs:
+  lua:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Lua 5.3 編譯與 SDK 呼叫檢查
+        run: bash .github/scripts/lua-check.sh
+
+  build:
+    needs: lua
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Build packages
+        run: |
+          tar -cvf NIDAS.tar .shrc --exclude-from=tar-exclude.txt *
+          tar -cvf NIDAS-tablet.tar .shrc --exclude-from=tar-exclude.txt --anchored --no-wildcards-match-slash --exclude-from=tar-exclude-tablet.txt *
+      - name: Read version
+        id: version
+        run: echo "version=$(grep -o '[0-9][0-9.]*' nidas_version.lua | head -n 1)" >> "$GITHUB_OUTPUT"
+      - name: Remove previous master build
+        run: gh release delete auto-release-master --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SECRET }}
+      # body 裡的 daedalus-version= 給 setup.lua 讀（開發版代號 master-<版本>@<commit 前 7 碼>），不要改格式
+      - uses: softprops/action-gh-release@v3
+        with:
+          token: ${{ secrets.RELEASE_SECRET }}
+          tag_name: auto-release-master
+          name: 'master ${{ steps.version.outputs.version }} (${{ github.sha }})'
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: |
+            NIDAS.tar
+            NIDAS-tablet.tar
+            data/item-names.txt
+          overwrite_files: true
+          body: |
+            master 最新的開發版（每次推 master 自動覆蓋），開發者模式的 setup dev 會裝這份。
+            daedalus-version=${{ steps.version.outputs.version }}
+            commit=${{ github.sha }}

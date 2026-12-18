@@ -1,5 +1,5 @@
 # 手動執行的 Lua 5.3 檢查（Actions 頁「Run workflow」），不發 release。
-# 發 release 時 CI-master 自己的 lua job 跑同一支 .github/scripts/lua-check.sh。push master 不會觸發。
+# 發 release 時 CI-master 自己的 lua job 跑同一支 .github/scripts/lua-check.sh。推 master 時 CI-dev 也跑同一支（.github/workflows/dev-build.yml）。
 name: Lua-check
 
 on:

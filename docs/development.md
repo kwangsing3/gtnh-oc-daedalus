@@ -213,7 +213,7 @@ return myModule
 - 主螢幕：選擇連接到電腦的螢幕中，哪一台作為主螢幕。
 - 自動執行：電腦開機後是否立即執行程式。
 - 多重投放（Multicasting）：是否讓所有連接的螢幕顯示相同畫面。
-- 開發者模式：顯示除錯資訊，例如已配置的記憶體；檢查更新時也會看 `dev-` 開頭的開發版 tag（見 README 的「[更新](../README.md#更新)」）。
+- 開發者模式：顯示除錯資訊，例如已配置的記憶體；檢查更新時也會看 `dev-` 開頭的 tag 與 master 最新的開發版（見 README 的「[更新](../README.md#更新)」）。
 
 ## **主伺服器**
 
@@ -300,7 +300,8 @@ return myModule
 
 ## **發佈的觸發方式**
 
-- **推 tag（`auto-release*` 以外）才會產生正式 Release**，由 `CI-master` 執行。它的觸發條件只寫了 `tags-ignore: auto-release*`，沒有寫 `branches`，所以推 `master` 不會發佈。
+- **推 tag（`auto-release*` 以外）才會產生正式 Release**，由 `CI-master` 執行。它的觸發條件只寫了 `tags-ignore: auto-release*`，沒有寫 `branches`，所以推 `master` 不會發正式版。
+- **推 `master` 會更新開發版**：`CI-dev`（`.github/workflows/dev-build.yml`）先跑 Lua 檢查，過了才打包 `NIDAS.tar`、`NIDAS-tablet.tar`、`item-names.txt`，刪掉舊的再建同一個預先發行版 `auto-release-master`（tag 指向這次的 commit）。內文的 `daedalus-version=` 是那個 commit 的 `nidas_version`。開發者模式（`setup dev`、主選單檢查更新）把它當成 `master-<版本>@<commit 前 7 碼>`，和 tag 比版本號取新：數字相同時開發版較新，commit 不同就算有新版。檢查沒過就不更新，留著上一份；刪掉與建好之間的幾秒下載會失敗，舊版不受影響。
 - 發佈步驟：
   1. 在 `master` 上調高 `nidas_version.lua` 的版本號（主選單顯示用），並推上去。
   2. 再推 tag：正式版用 `v1.67` 這種一般 tag；開發版用 `dev-` 開頭，例如 `dev-1.67`、`dev-1.67.1`。
@@ -309,7 +310,7 @@ return myModule
 - `dev-` 開頭的 tag 會發成**預先發行版**，也不會被標成 latest，所以正式版使用者（`setup`、`releases/latest`）不會裝到。其他 tag 發成正式版並標成 latest。
 - 版本依 tag 裡的數字逐段比較：`1.66` 比 `1.65` 新，`1.66.1` 比 `1.66` 新；但 `1.7` 會被當成比 `1.66` 舊（7 < 66），小版號請維持兩位數。數字相同時，一般 tag 比 `dev-` tag 新（`v1.67` 比 `dev-1.67` 新）。
 - `CI-test` 在推 `master` 以外的分支時執行。
-- 三個 workflow 都使用 repo secret `RELEASE_SECRET`。
+- 會發佈的 workflow（CI-master、CI-dev、CI-test、CI-delete）都使用 repo secret `RELEASE_SECRET`。
 
 ## **遊戲內安裝（`setup.lua`）**
 

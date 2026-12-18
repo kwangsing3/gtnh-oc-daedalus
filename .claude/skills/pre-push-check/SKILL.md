@@ -5,11 +5,11 @@ description: Daedalus（gtnh-oc-daedalus）的推送與發佈檢查流程：推 
 
 # 推送與發佈檢查（pre-push-check）
 
-使用者決定：**推送前不在本機檢查 Lua，也不在本機安裝 Lua**；不推檢查分支。Lua 檢查只在發新 release 時由 GitHub Actions 跑。
+使用者決定：**推送前不在本機檢查 Lua，也不在本機安裝 Lua**；不推檢查分支。Lua 檢查由 GitHub Actions 跑：推 master（`CI-dev`）與發新 release（`CI-master`）。
 
 ## 推 master
 
-1. 直接推 `master`（不跑 Lua、不推 `check-*` 分支）。
+1. 直接推 `master`（本機不跑 Lua、不推 `check-*` 分支）。推上去後 `CI-dev` 跑同一支 Lua 檢查，過了才覆蓋開發版 `auto-release-master`；看結果用 `gh run list --workflow CI-dev`，沒過就照 log 修好再推。
 2. 推之前，新增的元件呼叫要先對照 `reference/oc-gtnh-2.9.2.md` 與 `reference/api-methods.txt`；用到清單沒有的方法，先確認遊戲裡真的有（遊戲內 dump、官方原始碼），補進兩份 reference 再推。發 release 時 `lua` job 會照下面的規則再擋一次。
 
 ## 發 release（推 tag）

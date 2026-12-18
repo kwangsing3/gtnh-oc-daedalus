@@ -45,7 +45,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 它會下載最新的正式版、裝到 `/home/NIDAS`，然後自動重新開機進入 Daedalus。
 
-想直接裝開發版（`dev-` 開頭，含開發者模式），把最後的 `setup` 換成 `setup dev`：
+想直接裝開發版（master 最新或 `dev-` 開頭，含開發者模式），把最後的 `setup` 換成 `setup dev`：
 
 ```shell
 wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/setup.lua && setup dev
@@ -124,7 +124,7 @@ wget -f https://raw.githubusercontent.com/kwangsing3/gtnh-oc-daedalus/master/set
 
 有新版時，頂端會出現 **有可用更新！**，點下去就會安裝，設定會保留。也可以在 shell 輸入 `setup`。
 
-想試開發版：在全域設定打開「開發者模式」，就會連 `dev-` 開頭的預先發行版一起檢查。
+想試開發版：在全域設定打開「開發者模式」，就會連 `dev-` 開頭的預先發行版和 master 最新的開發版（每次改程式就更新）一起檢查，裝最新的那一份。
 
 > **從 v1.66 更新**：v1.66 的選單更新會直接裝到最新正式版（v1.71 起），之後打開「開發者模式」就能在選單裡更新 `dev-` 版。
 

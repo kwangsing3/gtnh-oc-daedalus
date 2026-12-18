@@ -207,21 +207,40 @@ end
 
 local availableTag = nil
 
+--Version ids, the same rules as setup.lua's newerTag: a tag ("v1.95", "dev-1.96") or a master build
+--("master-1.95@abc1234": nidas_version of that commit, then the commit; CI-dev overwrites auto-release-master
+--on every push to master). Numbers first; on equal numbers a master build is newer than a tag, two master
+--builds with different commits count the first as newer, and a normal tag is newer than a dev- tag.
+local function idNumbers(id)
+    local text = id:sub(1, 7) == "master-" and (id:match("^master%-([%d%.]+)") or "") or id
+    local list = {}
+    for number in text:gmatch("%d+") do table.insert(list, tonumber(number)) end
+    return list
+end
+local function newerId(a, b)
+    local pa, pb = idNumbers(a), idNumbers(b)
+    for i = 1, math.max(#pa, #pb) do
+        local x, y = pa[i] or 0, pb[i] or 0
+        if x ~= y then return x > y end
+    end
+    local ma, mb = a:sub(1, 7) == "master-", b:sub(1, 7) == "master-"
+    if ma or mb then
+        if ma and mb then return a ~= b end
+        return ma
+    end
+    return b:sub(1, 4) == "dev-" and a:sub(1, 4) ~= "dev-"
+end
+
 --Tag of this installation: written by setup.lua; older installs fall back to "v" .. nidas_version.
 --The record can be stale: v1.66's setup.lua does not write it, so updating from v1.66 keeps an older
 --record (for example "v1.66" written by a newer setup.lua earlier). nidas_version.lua comes with every
---package, so when it is newer than the record, it wins. dev- packages keep the last release's
---nidas_version (lower than their tag), so a dev- record stays.
+--package, so when its number is higher than the record's, it wins. dev- packages keep the last release's
+--nidas_version (lower than their tag), so a dev- record stays; a master build's record has its own version.
 local function installedTag()
     local fromVersion = "v" .. tostring(require("nidas_version"))
     local tag = (settings.loadText("installedTag") or ""):match("^[^\r\n]*")
     if tag == nil or tag == "" then return fromVersion end
-    local function parts(text)
-        local list = {}
-        for number in text:gmatch("%d+") do table.insert(list, tonumber(number)) end
-        return list
-    end
-    local a, b = parts(fromVersion), parts(tag)
+    local a, b = idNumbers(fromVersion), idNumbers(tag)
     for i = 1, math.max(#a, #b) do
         local x, y = a[i] or 0, b[i] or 0
         if x ~= y then
@@ -233,33 +252,21 @@ local function installedTag()
 end
 
 --Update check and install use the same lookup, in setup.lua ("setup query [dev]"), so the version found
---is the version installed. Developer mode (configurationData.debug) also looks at "dev-" tags;
---otherwise only the newest normal tag (the latest release) counts.
+--is the version installed. Developer mode (configurationData.debug) also looks at "dev-" tags and the
+--newest master build; otherwise only the newest normal tag (the latest release) counts.
 local function updateAvailable()
     availableTag = nil
     local script = loadfile("/home/NIDAS/setup.lua") or loadfile("/home/setup.lua")
     if script == nil then return false end
     local ok, tag = pcall(script, "query", configurationData.debug and "dev" or nil)
     if not ok or type(tag) ~= "string" then return false end
-    --Same comparison as setup.lua: by number parts; on equal numbers a normal tag is newer than a dev- tag.
-    local function parts(text)
-        local list = {}
-        for number in text:gmatch("%d+") do table.insert(list, tonumber(number)) end
-        return list
-    end
     local current = installedTag()
     if tag == current then return false end
-    local a, b = parts(tag), parts(current)
-    for i = 1, math.max(#a, #b) do
-        local x, y = a[i] or 0, b[i] or 0
-        if x ~= y then
-            if x > y then availableTag = tag end
-            return x > y
-        end
+    if newerId(tag, current) then
+        availableTag = tag
+        return true
     end
-    local newer = current:sub(1, 4) == "dev-" and tag:sub(1, 4) ~= "dev-"
-    if newer then availableTag = tag end
-    return newer
+    return false
 end
 
 local function installUpdate()

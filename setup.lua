@@ -3,7 +3,8 @@
 --
 -- 用法：
 --   setup              安裝最新的正式版（最新的一般 tag，例如 v1.66）
---   setup dev          安裝一般 tag 與 dev- tag 中最新的一版（開發者模式）
+--   setup dev          開發者模式：一般 tag、dev- tag 與 master 最新的開發版（auto-release-master，CI-dev
+--                      每次推 master 覆蓋）中最新的一版；開發版記成 master-<版本>@<commit>，commit 變了就算新版
 --   （不帶參數時，存檔的開發者模式打開就等於 setup dev；要強制裝正式版用 setup latest）
 --   setup <tag>        安裝指定的 tag（例如 setup v1.66、setup dev-1.67）
 --   setup query [dev]  不安裝、不畫畫面，只回傳查到的 tag（主選單檢查更新用，和安裝用同一套查法）
@@ -22,19 +23,35 @@ local function isDevTag(tag)
     return tag:sub(1, 4) == "dev-"
 end
 
+-- 開發版（CI-dev 每次推 master 覆蓋的預先發行版 auto-release-master）：代號 "master-<版本>@<commit 前 7 碼>"，
+-- 版本是那個 commit 的 nidas_version（Release 內文的 daedalus-version=）。下載時換回 auto-release-master。
+local masterTag = "auto-release-master"
+local function isMasterId(id)
+    return id:sub(1, 7) == "master-"
+end
+local function idVersion(id)
+    if isMasterId(id) then return id:match("^master%-([%d%.]+)") or "" end
+    return id
+end
+
 local function versionParts(tag)
     local parts = {}
     for number in tag:gmatch("%d+") do table.insert(parts, tonumber(number)) end
     return parts
 end
 
---a 比 b 新時回傳 true。
+--a 比 b 新時回傳 true。開發版用它的版本號比（使用者定案：master 和 tag 取新）。
 local function newerTag(a, b)
     if b == nil then return true end
-    local pa, pb = versionParts(a), versionParts(b)
+    local pa, pb = versionParts(idVersion(a)), versionParts(idVersion(b))
     for i = 1, math.max(#pa, #pb) do
         local x, y = pa[i] or 0, pb[i] or 0
         if x ~= y then return x > y end
+    end
+    -- 版本號相同：開發版比 tag 新（tag 之後的 commit 都在 master 上）；兩個開發版 commit 不同就當 a 較新
+    if isMasterId(a) or isMasterId(b) then
+        if isMasterId(a) and isMasterId(b) then return a ~= b end
+        return isMasterId(a)
     end
     -- 數字相同：一般 tag 比 dev- tag 新
     return isDevTag(b) and not isDevTag(a)
@@ -67,6 +84,15 @@ local function latestTag(dev)
         local segment = body:sub(finish + 1, nextStart - 1)
         local draft = segment:match('"draft"%s*:%s*(%a+)') == "true"
         local prerelease = segment:match('"prerelease"%s*:%s*(%a+)') == "true"
+        -- 開發者模式也看 master 最新的開發版（附了安裝包、內文有版本與 commit 才算）
+        if dev and tag == masterTag and not draft and segment:find("NIDAS.tar", 1, true) then
+            local version = segment:match("daedalus%-version=([%d%.]+)")
+            local commit = segment:match('"target_commitish"%s*:%s*"(%x+)"')
+            if version and commit and #commit >= 7 then
+                local id = "master-" .. version .. "@" .. commit:sub(1, 7)
+                if newerTag(id, best) then best = id end
+            end
+        end
         local usable = not draft and tag:sub(1, 13) ~= "auto-release-" and tag:match("%d") ~= nil
         if usable then
             if isDevTag(tag) then
@@ -170,15 +196,17 @@ elseif arg[1] == "dev" or arg[1] == "staging" then
 else
     installTag = arg[1]
 end
+-- 開發版的代號（master-版本@commit）從 auto-release-master 下載；記錄仍寫代號，主選單才比得出有沒有新 commit
+local downloadTag = installTag ~= nil and isMasterId(installTag) and masterTag or installTag
 if installTag ~= nil then
-    NIDAS = downloadBase .. installTag .. "/NIDAS.tar"
+    NIDAS = downloadBase .. downloadTag .. "/NIDAS.tar"
 else
     -- 查不到 tag（例如 API 次數用完）時，正式版退回 releases/latest（dev- 不會被標成 latest）
     NIDAS = latestDownload
 end
 -- 物品中文名稱對照（約 850 KB）不放進 NIDAS.tar，是 Release 的另一個附件：換上新版、刪掉舊版之後才下載，
 -- 硬碟不夠就略過（畫面照舊顯示英文）。安裝時舊版、NIDAS.tar、解開的新版同時佔空間，放在 tar 裡會裝不下。
-local itemNamesUrl = installTag ~= nil and (downloadBase .. installTag .. "/item-names.txt")
+local itemNamesUrl = installTag ~= nil and (downloadBase .. downloadTag .. "/item-names.txt")
     or ("https://github.com/" .. repo .. "/releases/latest/download/item-names.txt")
 local itemNamesBytes = 900 * 1024
 
