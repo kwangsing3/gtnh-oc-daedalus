@@ -1424,6 +1424,7 @@ end
 
 local lastRefresh = 0
 local screens = require("lib.graphics.screens")
+local interaction = require("lib.utils.interaction")
 
 local function main()
     lastLoopAt = computer.uptime()
@@ -1462,6 +1463,8 @@ local function main()
         local ok, message = pcall(refreshMenu)
         if not ok and event.onError then event.onError("主選單更新失敗：" .. tostring(message)) end
     end
+    --玩家操作中（lib/utils/interaction.lua）：正在操作的畫面每 3 tick 刷新，閒置 10 秒回到原本的頻率
+    interaction.pump()
     os.sleep()
 end
 
@@ -1525,15 +1528,18 @@ local function start()
     --沒有區網連線時只有本機回報（自動補貨、礦物處理），其他面板顯示沒資料的說明
     pcall(screens.init, monitorFeed)
     event.listen("scroll", onScroll)
+    interaction.start()
     while not interrupted do
         local ok, message = pcall(main)
         if not ok then
             event.ignore("scroll", onScroll)
+            interaction.stop()
             runtime.stopAll()
             error(message, 0)
         end
     end
     event.ignore("scroll", onScroll)
+    interaction.stop()
     pcall(screens.stop)
     runtime.stopAll() --their listeners and timers must not outlive the program (命令列)
 end

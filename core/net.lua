@@ -54,7 +54,7 @@ return function(namespace, uplink)
 
     local function sendModuleReports(isMain)
         local now = computer.uptime()
-        if now - lastModuleReport < constants.moduleReportInterval then return end
+        if not report.takeSoon() and now - lastModuleReport < constants.moduleReportInterval then return end
         lastModuleReport = now
         if isMain then
             namespace.moduleReportStore.setLocal(hostname.get(), report.getEnabledModules(), report.snapshot())

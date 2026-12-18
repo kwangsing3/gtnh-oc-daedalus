@@ -427,7 +427,9 @@ end
 local stockPanel = require("lib.graphics.stockPanel")
 local monitorBuffer = require("lib.graphics.frameBuffer").new() -- 先畫進緩衝區，只貼有變的列
 local crafting --下單邏輯，檔案後面載入（modules/tools/autostocker/crafting.lua）
-local monitorOpen, monitorSignature, lastMonitorDraw = false, nil, -math.huge
+local monitorOpen, monitorSignature = false, nil
+local interaction = require("lib.utils.interaction")
+local monitorTick = {} -- interaction.due 的節流狀態：平常 5 秒（使用者定案），玩家操作中 3 tick
 local function drawMonitor(force)
     local context = graphics.context()
     local gpu, w, h = context.gpu, context.width, context.height
@@ -453,8 +455,13 @@ local function drawMonitor(force)
         monitorBuffer:invalidate()
     end
 end
+local function tickMonitor()
+    if not monitorOpen or not interaction.due(monitorTick, 5) then return end
+    pcall(drawMonitor, false)
+end
 local function closeMonitor()
     monitorOpen, monitorSignature = false, nil
+    interaction.clearForeground("autostockerMonitor")
     monitorBuffer:free()
     renderer.switchWindow("main")
     renderer.clearWindow("autostockerMonitor")
@@ -463,6 +470,7 @@ local function closeMonitor()
 end
 local function monitorToMenu()
     monitorOpen, monitorSignature = false, nil
+    interaction.clearForeground("autostockerMonitor")
     monitorBuffer:free()
     saveLevels()
     renderer.switchWindow("main")
@@ -480,7 +488,12 @@ local function openMonitor()
     gui.smallButton(20, graphics.context().height, "補貨編輯", closeMonitor, {}, nil, gui.primaryColor())
     renderer.update()
     pcall(drawMonitor, true)
-    lastMonitorDraw = computer.uptime()
+    monitorTick = {}
+    interaction.due(monitorTick, 5) -- 剛整頁畫過，從現在起算
+    interaction.setForeground("autostockerMonitor", function()
+        graphics.context().gpu.setActiveBuffer(0)
+        tickMonitor()
+    end)
 end
 
 local function displayView()
@@ -613,13 +626,18 @@ local function registerRemoteHandler()
                 printLog(who .. " 改了補貨單：" .. tostring(displayName(change.label)) .. " → " .. target, gui.accentColor())
             end
             if editor then editor.redraw() end
+            report.soon() --改的那台不用等 10 秒一次的回報才看到結果
         end
         if change.enabled ~= nil then
             config.enabled = change.enabled and true or false
             saveConfig()
             printLog(who .. " " .. (config.enabled and "開啟" or "關閉") .. "了自動下單", gui.accentColor())
+            report.soon()
         end
-        if change.resend then report.resend() end
+        if change.resend then
+            report.resend()
+            report.soon()
+        end
         if change.search ~= nil then
             local ok, result = pcall(searchPatterns, change)
             searchResult = ok and result or {q = tostring(change.search), r = {}, n = 0, loading = "搜尋出錯：" .. tostring(result)}
@@ -752,10 +770,7 @@ function autostocker.update(data)
     if inView() and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
     end
-    if monitorOpen and computer.uptime() - lastMonitorDraw >= 5 then --補貨監控每 5 秒刷新（使用者定案）
-        lastMonitorDraw = computer.uptime()
-        pcall(drawMonitor, false)
-    end
+    tickMonitor() --補貨監控每 5 秒刷新（使用者定案）；玩家操作中每 3 tick
     pcall(registerRemoteHandler)
     local okConvert, convertError = pcall(convertLegacyKeys)
     if not okConvert then

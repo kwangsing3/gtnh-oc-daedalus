@@ -1,6 +1,6 @@
 -- 補貨編輯頁（照定案草稿 artifact「Daedalus 補貨編輯模擬」）：自動補貨的「開啟畫面」。
 -- 清單優先：上方切換主機（本機、各子主機），每列 物品／目標／目前／狀態，分頁（不用滾輪），
--- 每 2 秒只重畫內容有變的列。點一列在右側（窄螢幕蓋住清單）修改：補貨至、每次下單%、啟用，
+-- 每 2 秒只重畫內容有變的列（玩家操作中每 3 tick，見 lib/utils/interaction.lua）。點一列在右側（窄螢幕蓋住清單）修改：補貨至、每次下單%、啟用，
 -- 儲存／刪除（按兩次確認）／取消。「＋新增」換成選樣板：搜尋（中英文）＋分頁結果，挑一個填進右側。
 -- 子主機的清單以子主機為正本：Main 的改動經 downlink "autostocker_set" 送過去，
 -- 那一列顯示「同步中」直到子主機的回報對上；回報帶清單版本與項目數，對不上就請子主機整包重送。
@@ -17,6 +17,7 @@ local gui = require("lib.graphics.gui")
 local colors = require("lib.graphics.colors")
 local itemNames = require("lib.utils.itemNames")
 local oreTypes = require("modules.tools.autostocker.oreTypes")
+local interaction = require("lib.utils.interaction")
 
 return function(shared)
 local editor = {}
@@ -50,7 +51,8 @@ local pageItems = {}        -- 目前頁面上每列的項目（點擊時才查�
 local pending = {}          -- [主機][物品鍵] = {expect = {t, p, off} 或 {deleted = true}, sentAt, late}
 local resendAsked = {}      -- [主機] = 上次請它整包重送的時間
 local seenVersion = {}      -- [主機] = 上次看到的清單版本
-local lastTick = -math.huge
+local tickState = {}          -- interaction.due 的節流狀態：平常 2 秒，玩家操作中 3 tick
+local tickSeconds = 2
 local footerSig, panelSig = nil, nil
 
 local function gpu() return graphics.context().gpu end
@@ -698,10 +700,11 @@ local function drawFooter(count)
     --窄螢幕（平板）沒有右側說明欄：提示（送出結果、送不出去）放這一列
     local showNotice = notice ~= nil and not L.wide and draft == nil
     local text = gui.truncate(showNotice and notice or footerText(count), width)
-    if text == footerSig then return end
+    if text == footerSig then return false end
     footerSig = text
     gpu().fill(x, L.pagerY, width, 1, " ")
     put(x, L.pagerY, text, showNotice and noticeColor or grey)
+    return true
 end
 
 local logSig = nil
@@ -709,7 +712,7 @@ local function panelLog(x, y, width, bottom, onlyIfChanged)
     local log = shared.getLog()
     local first = log[1]
     local sig = #log .. "|" .. tostring(type(first) == "table" and first.text or "")
-    if onlyIfChanged and sig == logSig then return end
+    if onlyIfChanged and sig == logSig then return false end
     logSig = sig
     put(x, y, (host == nil or remoteOnly) and "紀錄" or "本機紀錄", grey)
     local row = y + 1
@@ -723,6 +726,7 @@ local function panelLog(x, y, width, bottom, onlyIfChanged)
         end
     end
     while row <= bottom do gpu().fill(x, row, width, 1, " ") row = row + 1 end
+    return true
 end
 
 local function draftStatus(byKey)
@@ -883,7 +887,8 @@ redraw = function()
     end
 end
 
--- 每 2 秒：只重畫內容有變的列、底部版本／同步時間、右側紀錄或編輯中項目的庫存
+-- 每 2 秒（玩家操作中每 3 tick）：只重畫內容有變的列、底部版本／同步時間、右側紀錄或編輯中項目的庫存。
+-- 什麼都沒變就不呼叫 renderer.multicast（整頁複製到同步螢幕，3 tick 一次太重）。
 local function tickUnsafe()
     --遠端模式還沒選到主機（開的時候 Main 的清單還沒到）：有主機了就選第一台
     if remoteOnly and host == nil then
@@ -925,9 +930,10 @@ local function tickUnsafe()
         redraw()
         return
     end
-    drawFooter(total)
+    local drew = #changed > 0
+    if drawFooter(total) then drew = true end
     if draft == nil then
-        if L.wide then panelLog(L.editX, 9, L.panelW, L.bottom, true) end
+        if L.wide and panelLog(L.editX, 9, L.panelW, L.bottom, true) then drew = true end
     else
         local _, byKey = buildItems()
         local stockText, statusText, statusColor = draftStatus(byKey)
@@ -936,16 +942,15 @@ local function tickUnsafe()
             gpu().fill(L.editX, 15, L.panelW, 2, " ")
             put(L.editX, 15, gui.truncate(stockText, L.panelW), white)
             put(L.editX, 16, gui.truncate(statusText, L.panelW), statusColor)
+            drew = true
         end
     end
-    renderer.multicast()
+    if drew then renderer.multicast() end
 end
 
 function editor.tick()
     if not open or renderer.focused() then return end
-    local now = computer.uptime()
-    if now - lastTick < 2 then return end
-    lastTick = now
+    if not interaction.due(tickState, tickSeconds) then return end
     local ok, message = pcall(tickUnsafe)
     if not ok then
         if tostring(message):find("interrupted") then error(message, 0) end
@@ -962,7 +967,13 @@ function editor.open(target)
         if hosts[1] then host = hosts[1].name end
     end
     objs = {}
-    lastTick = computer.uptime()
+    tickState = {}
+    interaction.due(tickState, tickSeconds) -- 下面整頁畫，從現在起算
+    --前景畫面：玩家操作中，主迴圈與 runtime 在模組之間也跑這個 tick（不必等自動補貨這個模組輪到）
+    interaction.setForeground(windowName, function()
+        pcall(gpu().setActiveBuffer, 0)
+        editor.tick()
+    end)
     if host ~= nil then requestResend(host, true) end
     redraw()
 end
@@ -970,6 +981,7 @@ end
 -- 離開畫面（物件由呼叫端清掉視窗）
 function editor.close()
     open = false
+    interaction.clearForeground(windowName)
     objs, rowObjs = {}, {}
     draft, confirmDelete = nil, false
 end

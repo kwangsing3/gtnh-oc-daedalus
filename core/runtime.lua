@@ -36,6 +36,7 @@ local computer = require("computer")
 local event = require("event")
 local flags = require("core.flags")
 local state = require("core.state")
+local interaction = require("lib.utils.interaction")
 
 local runtime = {}
 
@@ -282,6 +283,8 @@ function runtime.tick()
                 end
                 --模組之間先處理排隊的事件（點擊等），點擊不必等整輪跑完才有反應。
                 if took > 0.05 then os.sleep(0) end
+                --玩家操作中（lib/utils/interaction.lua）：前景畫面照 3 tick 刷新，不等整輪跑完
+                interaction.pump()
             end
         end
     end

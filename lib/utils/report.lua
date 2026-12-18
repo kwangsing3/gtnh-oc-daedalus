@@ -140,6 +140,21 @@ function report.resend()
     forceFull = true
 end
 
+--過 seconds 秒（預設 2）後就送一次差異，不等 moduleReportInterval（10 秒）：
+--別台改了這台的設定（例如補貨清單），要讓改的那台快點看到結果。等 2 秒是讓模組先 publish 新資料。
+local soonAt = nil
+function report.soon(seconds)
+    local at = require("computer").uptime() + (tonumber(seconds) or 2)
+    if soonAt == nil or at < soonAt then soonAt = at end
+end
+
+--到時間了就回傳 true 並清掉（core/net.lua 每次 update 檢查）
+function report.takeSoon()
+    if soonAt == nil or require("computer").uptime() < soonAt then return false end
+    soonAt = nil
+    return true
+end
+
 --把一個模組的 patch 依頂層鍵切成數段，每段序列化後不超過 maxPayload。
 local function split(module, patch, full)
     local whole = {module = module, full = full, patch = patch}

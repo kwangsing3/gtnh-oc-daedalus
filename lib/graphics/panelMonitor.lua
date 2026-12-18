@@ -1,7 +1,8 @@
 --「開始監控」的面板畫面：主選單那塊螢幕整頁畫一個 lib/graphics/panels.lua 的面板（主機狀態、機器、電力、
 --自動補貨、礦物處理……），資料來自 feed。點畫面出現底部「返回選單」與「切換面板」，5 秒後收起。
 --  panelMonitor.open(id, feedFn, onExit, onSwitch)   feedFn(keys) -> {[key] = data}
---  panelMonitor.tick()     主選單主迴圈呼叫；每 2 秒檢查，資料（與機器面板的頁碼）沒變不重畫
+--  panelMonitor.tick()     主選單主迴圈呼叫；每 2 秒檢查（玩家操作中每 3 tick，lib/utils/interaction.lua），
+--                          資料（與機器面板的頁碼）沒變不重畫
 --  panelMonitor.isOpen()
 --每次畫與取資料都包 pcall：錯誤只畫在畫面上，不打壞主流程。
 --自動補貨面板（stock、report|主機|modules.tools.autostocker）點畫面另有「補貨編輯」：關掉面板、開遠端補貨編輯頁
@@ -16,6 +17,7 @@ local screenSize = require("lib.graphics.screenSize")
 local serialization = require("serialization")
 local computer = require("computer")
 local event = require("event")
+local interaction = require("lib.utils.interaction")
 
 local panelMonitor = {}
 
@@ -42,7 +44,7 @@ local function fitContext()
     pcall(context.gpu.setResolution, w, h)
     return true
 end
-local current = nil --{id, feed, onExit, onSwitch, signature, lastDraw}
+local current = nil --{id, feed, onExit, onSwitch, signature, tickState}
 local bar, barTimer = nil, nil
 local clickArea = nil --整頁的低優先點擊區
 --畫面緩衝：先畫進緩衝區，只把有變的列貼上螢幕（lib/graphics/frameBuffer.lua）
@@ -121,6 +123,7 @@ local function hideBar()
 end
 
 local function close(callback)
+    interaction.clearForeground(windowName)
     if barTimer then event.cancel(barTimer) end
     barTimer, bar = nil, nil
     current = nil
@@ -215,15 +218,16 @@ function panelMonitor.open(id, feedFn, onExit, onSwitch)
     if restoreContext == nil then
         restoreContext = {gpu = context.gpu, width = context.width, height = context.height}
     end
-    current = {id = id, feed = feedFn, onExit = onExit, onSwitch = onSwitch, signature = nil, lastDraw = computer.uptime()}
+    current = {id = id, feed = feedFn, onExit = onExit, onSwitch = onSwitch, signature = nil, tickState = {}}
+    --前景畫面：玩家點這塊螢幕後 10 秒內，主迴圈與 runtime 在模組之間也跑 tick（3 tick 一次）
+    interaction.setForeground(windowName, panelMonitor.tick)
     pcall(fitContext)
     local okSig, signature = pcall(screenSize.signature, context.gpu, primaryScreen())
     sizeSignature, sizeCheckedAt = okSig and signature or nil, computer.uptime()
     buildWindow()
     local okLoading = pcall(drawLoading, context.gpu, graphics.context().width, graphics.context().height - 1, id)
     if not okLoading then pcall(draw, true) return end
-    --下一次 tick 就取資料畫面板
-    current.lastDraw = computer.uptime() - refreshSeconds
+    --下一次 tick 就取資料畫面板（tickState 是空的，interaction.due 第一次一定回 true）
 end
 
 function panelMonitor.tick()
@@ -240,15 +244,15 @@ function panelMonitor.tick()
                 if barTimer then event.cancel(barTimer) barTimer = nil end
                 pcall(buildWindow)
                 fb:invalidate()
-                current.lastDraw = now
+                current.tickState = {}
+                interaction.due(current.tickState, refreshSeconds)
                 pcall(draw, true)
                 return
             end
         end
     end
     local okRefresh, wait = pcall(panels.refreshSeconds, current.id)
-    if now - current.lastDraw < ((okRefresh and wait) or refreshSeconds) then return end
-    current.lastDraw = now
+    if not interaction.due(current.tickState, (okRefresh and wait) or refreshSeconds) then return end
     local ok, message = pcall(draw, false)
     if not ok then
         if tostring(message):find("interrupted") then error(message, 0) end

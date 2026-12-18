@@ -24,11 +24,13 @@ local serialization = require("serialization")
 local constants = require("configuration.constants")
 local modems = require("lib.utils.modems")
 local hostname = require("lib.utils.hostname")
+local interaction = require("lib.utils.interaction")
 
 local portNumber = constants.machineStatusPort
 local chunkBytes = 6000
 local routeSeconds = 300
 local requestSeconds = 5
+local fastRequestSeconds = 1 --玩家正在操作畫面時（lib/utils/interaction.lua）每秒向 Main 要一次
 local wantSeconds = 15
 local partSeconds = 30
 
@@ -205,7 +207,8 @@ return function(namespace, uplink, feed)
         for key, entry in pairs(cache) do
             if now - entry.at > 120 then cache[key] = nil end
         end
-        if isMain() or now - lastRequest < requestSeconds then return end
+        local wait = interaction.active() and fastRequestSeconds or requestSeconds
+        if isMain() or now - lastRequest < wait then return end
         local keys = {}
         for key, at in pairs(wanted) do
             if now - at <= wantSeconds then table.insert(keys, key) else wanted[key] = nil end
