@@ -109,7 +109,7 @@
 - 模組的設定頁（`configure(x, y, gui, graphics, renderer, page)`）是照「面板在第 1 列」寫的，混用緩衝區列與螢幕列。詳情面板因此讓設定頁的緩衝區列等於螢幕列，只顯示面板內那段（`renderer.setSourceOffset`），傳入的 `y` 是分頁列；設定頁的文字列一律寫成相對於 `y`，不要寫死列號。
   - 捲動（`buildSettingsContent`、`scrollSettings`）：捲 s 列時，用 `y - s` 重建整個設定頁、緩衝區多 s 列，所以按鈕、輸入框與點下去開的東西都在真正的螢幕列上，「儲存設定」（`y + 緩衝區高 - 4`）不動。建立時 `renderer.hold(true)` 不畫，建好後移除分頁列到「儲存設定」之間以外的物件（`renderer.objectsFrom`）。可捲多少只在未捲動（s = 0）時量：有些設定頁依緩衝區高決定清單列數，只有那時剛好放得下面板。滑鼠滾輪（`scroll` 事件）每次 3 列，右側邊框有 ▲▼ 與捲軸可點。換模組或分頁時歸零。
 - 模組的載入、啟用、排程與錯誤保護在 `core/runtime.lua`，主選單只負責畫面（`runtime.enable/disable/get/list/tick/loadError`）：
-  - 新介面（`module.interface == 2`）：`interval`、`init(ctx)`、`update(ctx, now)`、`stop(ctx)`；`ctx:on(事件, fn)`、`ctx:every(秒, fn)` 登記的監聽與計時器在停用或程式結束時自動清掉，`ctx:data()` 是主伺服器上一次成功的資料。舊介面（`update(serverData)`，主伺服器 `update()` 回傳資料）由 runtime 包一層轉接。
+  - 新介面（`module.interface == 2`）：`interval`、`init(ctx)`、`update(ctx, now)`、`stop(ctx)`；`ctx:on(事件, fn)`、`ctx:every(秒, fn)` 登記的監聽與計時器在停用或程式結束時自動清掉，`ctx:data()` 是主伺服器上一次成功的資料；`ctx:config(名稱, 預設值)`（回傳 表, save）、`ctx:throttle(名稱, 秒)`、`ctx:server()`（＝ `runtime.serverModule()`，舊介面的檔案也用它，不要再自己 `runtime.get("server").func`）。範例模組是電力控制（`modules/tools/powerControl.lua`），寫法在 `docs/development.md`「寫模組」。舊介面（`update(serverData)`，主伺服器 `update()` 回傳資料）由 runtime 包一層轉接。
   - 開關旗標在 `core/flags.lua`（`flags.debug`、`flags.legacyScaling`），不再用全域 `DEBUG`、`legacyScaling`。
   - 設定分頁只對已啟用的模組呼叫 `configure`，不為了顯示設定而載入停用的模組。
 - 模組錯誤不能打壞主流程：`require`、`init`、每次 `update`（含主伺服器）、`stop`、`getProblem`、`ctx:on`／`ctx:every` 的回呼、設定頁、`windowButton` 與開啟畫面都包 `pcall`，錯誤記在該模組（清單顯示「錯誤」、說明分頁顯示訊息）；含 `interrupted` 的錯誤照樣往外丟，Ctrl+Alt+C 才停得下來。主伺服器失敗時其他模組拿上一次的資料。主伺服器的接線錯誤（「偵測到沒有介面」）不再丟出，改存在 `server.getProblem()`，主選單每次更新後讀它標錯誤。

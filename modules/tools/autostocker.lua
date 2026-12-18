@@ -498,8 +498,7 @@ end
 local remote = require("modules.tools.autostocker.remote")
 local function serverModule()
     local okRuntime, runtime = pcall(require, "core.runtime")
-    local record = okRuntime and runtime.get("server")
-    return record and type(record.func) == "table" and record.func or nil
+    return okRuntime and runtime.serverModule() or nil
 end
 
 local function remoteHosts()

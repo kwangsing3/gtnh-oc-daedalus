@@ -1,40 +1,54 @@
-local settings = require("core.settings")
+--電力控制：電量低於「啟動門檻」輸出紅石 15、高於「停止門檻」輸出 0（遲滯），每 5 秒檢查一次。
+--
+--新介面（interface 2）的範例模組，寫新模組照這份（說明在 docs/development.md「寫模組」）：
+--  powerControl.interface = 2、interval = 5  runtime 每 5 秒呼叫一次 update，不用自己用 uptime 節流
+--  init(ctx)    讀存檔（ctx:config）、取元件（ctx:component，找不到回傳 nil，不丟錯）
+--  update(ctx)  ctx:data() 是區網連線上一次成功的資料；錯誤由 runtime 接住，只標這個模組「錯誤」
+--  configure／windowButton／monitorView  主選單直接呼叫的函式，照舊寫在模組表上；
+--               只有啟用（init 跑過）的模組才會被呼叫，所以可以用 init 存下的 context
+--存檔 settings/powerControlData = {address, enableLevel, disableLevel}，格式和舊版相同。
 local component = require("component")
-local computer = require("computer")
 local states         = require("server.entities.states")
-local powerControl = {}
+local powerControl = {interface = 2, interval = 5}
 
+local context = nil       --init 時的 ctx
 local powerControlData = {}
+local saveConfig = function() return false end
 
 local redstone = nil
 local enableLevel = 0
 local disableLevel = 0
 
+local function pickRedstone(address)
+    if address == nil or address == "None" or context == nil then return nil end
+    return context:component(address)
+end
 
-local function save(data)
+local function save()
     enableLevel = tonumber(powerControlData.enableLevel)
     disableLevel = tonumber(powerControlData.disableLevel)
     if enableLevel ~= nil and disableLevel ~= nil and powerControlData.address ~= nil then
-        settings.save("powerControlData", powerControlData)
+        saveConfig()
     end
 end
 
-local function load()
-    local saved = settings.load("powerControlData", nil)
-    if type(saved) == "table" then
-        powerControlData = saved
-        if powerControlData.address then
-            if powerControlData.address ~= "None" then redstone = component.proxy(component.get(powerControlData.address)) else
-                redstone = nil
-            end
-            enableLevel = tonumber(powerControlData.enableLevel)
-            disableLevel = tonumber(powerControlData.disableLevel)
-        end
-    end
+function powerControl.init(ctx)
+    context = ctx
+    powerControlData, saveConfig = ctx:config("powerControlData", {})
+    redstone = pickRedstone(powerControlData.address)
+    enableLevel = tonumber(powerControlData.enableLevel)
+    disableLevel = tonumber(powerControlData.disableLevel)
 end
 
+local function serverModule()
+    return context and context:server() or require("core.runtime").serverModule()
+end
+
+--電量比例 0～1；讀值不完整（還沒讀到、容量 0）時 nil
 local function getPercentage(data)
-    return data.storedEU / data.EUCapacity
+    local stored, capacity = tonumber(data.storedEU), tonumber(data.EUCapacity)
+    if stored == nil or capacity == nil or capacity <= 0 then return nil end
+    return stored / capacity
 end
 
 local function disengage()
@@ -51,7 +65,7 @@ local function changeRedstone(redstoneAddress, data)
         powerControlData.address = "None"
         redstone = nil
     else
-        redstone = component.proxy(component.get(redstoneAddress))
+        redstone = pickRedstone(redstoneAddress)
         powerControlData.address = redstoneAddress
     end
     local x, y, gui, graphics, renderer, page = table.unpack(data)
@@ -87,9 +101,7 @@ function powerControl.configure(x, y, gui, graphics, renderer, page)
         local row = y + 7
         graphics.context().gpu.setActiveBuffer(page)
         graphics.text(3, 2 * row - 1, "電力緩衝：")
-        local okRuntime, runtime = pcall(require, "core.runtime")
-        local record = okRuntime and runtime.get("server")
-        local server = record and type(record.func) == "table" and record.func or nil
+        local server = serverModule()
         if server == nil or server.setPowerAddress == nil then
             graphics.text(15, 2 * row - 1, "要先啟用區網連線（電量由它讀）", 0xFF3333)
             return
@@ -148,9 +160,7 @@ local renderer = require("lib.graphics.renderer")
 local panelMonitor = require("lib.graphics.panelMonitor")
 
 local function feedPower(keys)
-    local okRuntime, runtime = pcall(require, "core.runtime")
-    local record = okRuntime and runtime.get("server")
-    local server = record and type(record.func) == "table" and record.func or nil
+    local server = serverModule()
     if server == nil or server.feed == nil then error("要先啟用區網連線（電量由它讀）", 0) end
     return server.feed(keys or {"power"})
 end
@@ -171,29 +181,20 @@ function powerControl.windowButton()
 end
 function powerControl.monitorView(onExit) openMonitor(onExit) end
 
-load()
-local lastCheck = -math.huge
-local checkSeconds = 5 --紅石開關每 5 秒檢查一次（以前每 1500 圈，實際時間隨主迴圈快慢變）
-function powerControl.update(data)
-    local now = computer.uptime()
-    if now - lastCheck >= checkSeconds then
-        lastCheck = now
-        local ok, message = pcall(function()
-            if data ~= nil and data.power ~= nil and redstone ~= nil then
-                --遠端送來的狀態經過序列化，不是 states 裡的同一個 table：比對名稱
-                if not (type(data.power.state) == "table" and data.power.state.name == states.MISSING.name) then
-                    local level = getPercentage(data.power)
-                    if powerControlData.enableLevel ~= nil and powerControlData.disableLevel ~= nil then
-                        if level < enableLevel then
-                            engage()
-                        elseif level > disableLevel then
-                            disengage()
-                        end
-                    end
-                end
-            end
-        end)
-        if not ok and tostring(message):find("interrupted") then error(message, 0) end
+--runtime 每 interval（5）秒呼叫一次。出錯時 runtime 標這個模組「錯誤」，其他模組照跑；
+--以前自己包 pcall 並吞掉錯誤，紅石讀不到時主選單看不出來。
+function powerControl.update(ctx)
+    local data = ctx:data()
+    if data == nil or data.power == nil or redstone == nil then return end
+    --遠端送來的狀態經過序列化，不是 states 裡的同一個 table：比對名稱
+    if type(data.power.state) == "table" and data.power.state.name == states.MISSING.name then return end
+    if enableLevel == nil or disableLevel == nil then return end
+    local level = getPercentage(data.power)
+    if level == nil then return end
+    if level < enableLevel then
+        engage()
+    elseif level > disableLevel then
+        disengage()
     end
 end
 

@@ -41,9 +41,9 @@ local lastData = nil
 --資料：有區網連線時用它的 feed（含子主機與它們回報的忙碌率），否則用本機最近一次的資料。
 local function machinesFeed(keys)
     local okRuntime, runtime = pcall(require, "core.runtime")
-    local record = okRuntime and runtime.get("server") or nil
-    if record and type(record.func) == "table" and record.func.feed then
-        local ok, data = pcall(record.func.feed, keys)
+    local server = okRuntime and runtime.serverModule() or nil
+    if server and server.feed then
+        local ok, data = pcall(server.feed, keys)
         if ok and type(data) == "table" then return data end
     end
     local list = {}

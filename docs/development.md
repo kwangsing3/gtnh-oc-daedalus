@@ -2,12 +2,63 @@
 
 給開發者（和 AI）的細節。玩家用的說明在 [README](../README.md)；維護規則在 [`CLAUDE.md`](../CLAUDE.md)。
 
+- [寫模組](#寫模組)
 - [模組的運作細節](#模組的運作細節)
 - [硬體與接線的細節](#硬體與接線的細節)
 - [設定選項](#設定選項)
 - [尚未實作](#尚未實作)
 - [建置方式](#建置方式)
 - [開發循環](#開發循環)
+
+# **寫模組**
+
+新模組一律用新介面（`interface = 2`），照抄範例 `modules/tools/powerControl.lua`。介面的完整說明在 `core/runtime.lua` 開頭。
+
+## 骨架
+
+```lua
+local myModule = {interface = 2, interval = 5}   --interval：runtime 每幾秒呼叫 update（0 或 nil = 每圈）
+
+local context, config, saveConfig
+
+function myModule.init(ctx)                      --啟用時一次
+    context = ctx
+    config, saveConfig = ctx:config("myModuleConfig", {enabled = true})
+end
+
+function myModule.update(ctx, now)               --每 interval 秒
+    local data = ctx:data()                      --區網連線上一次成功的資料，可能是 nil
+    if ctx:throttle("slow", 60) then             --比 interval 更慢的工作
+        --……
+    end
+    ctx:publish({count = 3})                     --回報給 Main（數字先取整）
+end
+
+function myModule.stop(ctx) end                  --停用或程式結束時（選用）
+
+return myModule
+```
+
+## ctx 有什麼
+
+| 方法 | 用途 |
+| --- | --- |
+| `ctx:config(名稱, 預設值)` | 讀 `settings/<名稱>`，缺的鍵用預設值補；第二個回傳值 `save()` 存回去。不要自己 `io.open` |
+| `ctx:throttle(名稱, 秒)` | 每個名稱每幾秒最多回傳一次 true，取代自己記 `computer.uptime()` |
+| `ctx:server()` | 區網連線模組（`feed`、`isMain`、`getPowerAddress`…），沒啟用時 nil；舊介面的檔案用 `require("core.runtime").serverModule()` |
+| `ctx:data()` | 區網連線上一次成功的資料 |
+| `ctx:component(位址[, mock])` | 元件 proxy，找不到回傳 nil、不丟錯 |
+| `ctx:publish(資料)` | 模組回報（`report.publish(模組路徑, 資料)`） |
+| `ctx:on(事件, fn)`、`ctx:every(秒, fn)` | 監聽與計時器，停用時自動清掉；回呼出錯只標這個模組 |
+| `ctx.state`、`ctx.flags` | 共用狀態（只讀）、開關旗標 |
+
+## 規則
+
+- 錯誤不用自己吞：`init`、`update`、`stop`、`ctx:on`／`ctx:every` 的回呼都由 runtime 包 `pcall`，出錯只在主選單把這個模組標成「錯誤」，主流程照跑。會出錯的元件呼叫照樣包 `pcall`，讀不到時就略過這一輪。
+- 主選單直接呼叫的 `configure`、`windowButton`、`monitorView`、`getStatus`、`getProblem` 照舊寫在模組表上。只有啟用（`init` 跑過）的模組才會被呼叫，所以可以用 `init` 存下的 `context`。
+- 新的元件方法先查 `.claude/skills/pre-push-check/reference/oc-gtnh-2.9.2.md`，並把方法名加進 `api-methods.txt`。
+- 監控面板用 `lib/graphics/panelKit.lua` 的畫筆，只用傳進來的 gpu 畫。
+- 模組要放進主選單，加到 `configuration/menu.lua` 的 `groups`。
 
 # **模組的運作細節**
 
@@ -49,6 +100,7 @@
   - 低於「啟動門檻」時，六面輸出紅石 15。
   - 高於「停止門檻」時關閉。
 - 門檻用 0.00–1.00 表示。
+- 新介面的範例模組（`interface = 2`、`interval = 5`）：runtime 每 5 秒呼叫一次 `update`；讀不到電量（還沒讀到、容量 0）時這一輪不動紅石；出錯由 runtime 標成模組錯誤（以前自己吞掉錯誤，看不出來）。紅石 I/O 用 `ctx:component` 取，存檔裡的位址找不到時不再在載入時丟錯。
 
 ## **機器顯示**（`modules/displays/machineDisplay.lua`）
 

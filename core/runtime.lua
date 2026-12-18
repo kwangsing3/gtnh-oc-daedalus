@@ -14,6 +14,12 @@
 --    ctx:data()             the main server's last good data (nil until it has run)
 --    ctx:component(address[, mock]) component proxy by (partial) address, or nil (core/components.lua)
 --    ctx:publish(data)      report.publish under this module's path (sent to Main by the server)
+--    ctx:config(name, defaults) the saved table settings/<name> (core/settings.lua), with missing keys
+--                           filled from defaults, and save(): writes it back (true, or false and the reason)
+--    ctx:throttle(name, seconds) true at most once every `seconds` per name (computer.uptime()); for work
+--                           slower than the module's interval, so it does not touch components every pass
+--    ctx:server()           the main server module (runtime.serverModule()), or nil when it is not enabled
+--  A worked example: modules/tools/powerControl.lua; how to write one: docs/development.md「寫模組」.
 --    ctx.state              core.state: shared state other modules own (read only)
 --    ctx.flags              core.flags
 --
@@ -85,6 +91,26 @@ local function makeContext(record)
     end
     function ctx:publish(data)
         return require("lib.utils.report").publish(record.id, data)
+    end
+    function ctx:config(name, defaults)
+        local settings = require("core.settings")
+        local saved = settings.load(name, nil)
+        local value = type(saved) == "table" and saved or {}
+        for key, default in pairs(defaults or {}) do
+            if value[key] == nil then value[key] = default end
+        end
+        return value, function() return settings.save(name, value) end
+    end
+    local throttles = {}
+    function ctx:throttle(name, seconds)
+        local now = computer.uptime()
+        local last = throttles[name]
+        if last ~= nil and now - last < seconds then return false end
+        throttles[name] = now
+        return true
+    end
+    function ctx:server()
+        return runtime.serverModule()
     end
     return ctx
 end
@@ -160,6 +186,13 @@ end
 function runtime.markError(id, message)
     local record = runtime.get(id)
     if record then fail(record, message) end
+end
+
+--The main server module's table (server/init.lua: feed, isMain, getPowerAddress…), or nil when it is
+--not enabled. Modules use this instead of runtime.get("server").func.
+function runtime.serverModule()
+    local record = runtime.get(serverId)
+    return record and type(record.func) == "table" and record.func or nil
 end
 
 --The main server's last good data.

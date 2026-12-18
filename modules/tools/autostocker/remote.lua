@@ -18,8 +18,7 @@ local handlerSet = nil  -- 登記過處理函式的 downlink（區網連線重�
 
 local function serverModule()
     local okRuntime, runtime = pcall(require, "core.runtime")
-    local record = okRuntime and runtime.get("server")
-    return record and type(record.func) == "table" and record.func or nil
+    return okRuntime and runtime.serverModule() or nil
 end
 
 local function isMain(server)
