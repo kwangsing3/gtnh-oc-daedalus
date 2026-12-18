@@ -33,6 +33,7 @@ local moduleNames = {
     ["modules.tools.OreProcessing"] = "礦物處理",
     ["modules.tools.autostocker"] = "自動補貨",
     ["modules.tools.powerControl"] = "電力控制",
+    ["modules.tools.craftTiming"] = "合成計時",
     ["modules.displays.fluidSelector"] = "流體選擇",
     ["modules.infusion"] = "注魔"
 }

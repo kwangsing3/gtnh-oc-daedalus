@@ -18,6 +18,7 @@ local moduleNames = {
     ["modules.tools.powerControl"] = "電力控制",
     ["modules.displays.machineDisplay"] = "機器顯示",
     ["modules.displays.fluidSelector"] = "流體選擇",
+    ["modules.tools.craftTiming"] = "合成計時",
     hud = "HUD"
 }
 function panels.moduleName(path)
@@ -109,8 +110,13 @@ local reportDrawers = {
     ["modules.tools.autostocker"] = function(gpu, width, height, data, host)
         require("lib.graphics.stockPanel").draw(gpu, width, height, data, host)
     end,
-    ["modules.tools.OreProcessing"] = drawOre
+    ["modules.tools.OreProcessing"] = drawOre,
+    --合成計時：AE 合成 CPU 各物品每批耗時（lib/graphics/craftPanel.lua），只列在有回報的主機
+    ["modules.tools.craftTiming"] = function(gpu, width, height, data, host)
+        require("lib.graphics.craftPanel").draw(gpu, width, height, data, host)
+    end
 }
+local craftModule = "modules.tools.craftTiming"
 
 --固定的五個面板（使用者要求：不看本機啟用了什麼，一律列出）。自動補貨、礦物處理用 feed 的 "module|<模組>"：
 --本機有啟用就是本機的回報，否則是 Main 送來的（Main 上依名稱找第一台有回報的主機）。
@@ -136,7 +142,7 @@ function panels.list(index)
     for _, entry in ipairs(fixed) do table.insert(list, {id = entry.id, name = entry.name}) end
     for _, entry in ipairs(index or {}) do
         for _, module in ipairs(entry.modules or {}) do
-            if module == fixedModules.stock or module == fixedModules.ore then
+            if module == fixedModules.stock or module == fixedModules.ore or module == craftModule then
                 table.insert(list, {id = "report|" .. entry.host .. "|" .. module,
                     name = panels.moduleName(module) .. "（" .. entry.host .. "）"})
             end
@@ -148,6 +154,7 @@ end
 --面板多久檢查一次資料（秒）：自動補貨 5 秒（使用者定案），其他 2 秒
 function panels.refreshSeconds(id)
     if id == "stock" or tostring(id):find("|modules.tools.autostocker", 1, true) then return 5 end
+    if tostring(id):find("|" .. craftModule, 1, true) then return 5 end
     return 2
 end
 
@@ -193,7 +200,7 @@ function panels.signatureExtra(id)
     if id == "machines" then extra = tostring(require("lib.graphics.machinePanel").page()) end
     --主機狀態右上的更新時間每次檢查都走（只重畫那一格，見 panels.render）
     --自動補貨右上也有更新時間（三種版面都有，使用者定案）
-    if id == "hosts" or id == "stock" or tostring(id):find("autostocker", 1, true) then extra = extra .. "|" .. tostring(clock()) end
+    if id == "hosts" or id == "stock" or tostring(id):find("autostocker", 1, true) or tostring(id):find("craftTiming", 1, true) then extra = extra .. "|" .. tostring(clock()) end
     if empty[id] then
         extra = extra .. "|" .. (lastSeen[id] and tostring(math.floor((computer.uptime() - lastSeen[id]) / 60)) or "never")
     end

@@ -38,7 +38,8 @@ local groups = {
     }},
     {name = "監控", modules = {
         {name = "機器顯示", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
-        {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
+        {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing},
+        {name = "合成計時", module = "modules.tools.craftTiming", desc = descriptions.craftTiming}
     }},
     {name = "自動化", modules = {
         {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},

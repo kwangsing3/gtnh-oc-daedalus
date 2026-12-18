@@ -120,7 +120,8 @@
 | `cancel()` | 取消這台目前的單；不忙時回 false | 遊戲內 |
 | `isBusy()`、`isActive()` | 忙碌、已成形 | 遊戲內（方法存在） |
 | `finalOutput()` | 這張單最後的產物（物品表）。**這台 CPU 要接合成監控器**，沒有回 `nil, "No crafting monitor"`；沒在做回 `nil, "Nothing is crafted"` | 原始碼／文件（回傳未 dump） |
-| `activeItems()`、`pendingItems()`、`storedItems()` | 正在做、等著做、CPU 裡存的物品清單 | 原始碼／文件（回傳未 dump） |
+| `activeItems()`、`pendingItems()`、`storedItems()` | 物品表陣列（`size`）。AE2 rv3-beta-1104-GTNH `CraftingCPUCluster.getModernListOfItem`：active = `waitingFor`（已推給機器、還沒交回；缺料模式缺的料也算）；pending = 每個樣板剩餘次數 × `getCondensedAEOutputs()`（含副產物）；stored = CPU 的 `inventory`（交回的中間產物進這裡，成品經 `injectItems` 直接送給下單的一方，不進這裡）。都不是 direct。程式經 `lib/components/aeCpu.lua` 讀 | 原始碼（回傳未 dump） |
+| CPU 合成事件 | **沒有**：`network_item_changed` 只管 ME 庫存。要看每批進度只能輪詢 active／pending 的差值（合成計時模組） | 原始碼 |
 
 ### 下單行為（原始碼）
 
