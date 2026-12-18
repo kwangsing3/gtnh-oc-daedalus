@@ -144,12 +144,17 @@ local power = require("server.power")(namespace, uplink, net)
 local remoteMachines = require("server.remote-machines")(namespace)
 local componentsLimitLib = require("lib.utils.components-limit")
 --主機狀態畫面（「開始監控」與說明分頁的「開啟畫面」），見 server/topology-view.lua
---TPS 卡（可選）：每次主機狀態回報（5 秒）讀一次，存起來給回報與 Main 的本機節點共用，不在畫面重畫時讀卡。
+--TPS 卡（可選）：每 tpsSeconds（30）秒讀一次（使用者定案：TPS 變化慢），存起來給主機狀態回報（5 秒）與 Main 的
+--本機節點共用，不在畫面重畫時讀卡。
 --  {dimMs, dimTps, serverMs, serverTps}；沒插卡 {missing = true}；讀失敗 {error = 訊息}（只顯示在面板的 TPS 欄，
 --  不算模組錯誤、不影響其他回報）。見 lib/components/tpsCard.lua。
 local tpsCard = require("lib.components.tpsCard")
 local lastTps = nil
+local tpsSeconds = 30
+local lastTpsRead = -math.huge
 local function readTps()
+    if lastTps ~= nil and computer.uptime() - lastTpsRead < tpsSeconds then return lastTps end
+    lastTpsRead = computer.uptime()
     local proxy = tpsCard.find()
     if proxy == nil then
         lastTps = {missing = true}

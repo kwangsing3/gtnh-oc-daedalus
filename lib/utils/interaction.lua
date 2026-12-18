@@ -8,8 +8,9 @@
 --   interaction.due(狀態表, 平常秒數[, 螢幕])   節流：該刷新了回傳 true；有新操作時立刻 true（點了馬上重畫），
 --                                              快速模式時每 fastSeconds 一次，否則每「平常秒數」一次
 --   interaction.setForeground(名稱, fn[, 螢幕]) 目前在前景、要跟著加速的畫面；interaction.clearForeground(名稱)
---   interaction.pump()                         主迴圈與 runtime 在模組之間呼叫：快速模式時照 due 跑前景畫面的 fn，
---                                              所以別的模組一輪跑很久時，操作中的畫面照樣 3 tick 刷新
+--   interaction.pump()                         主迴圈與 runtime 在模組之間呼叫：快速模式時先處理排隊的點擊，
+--                                              再照 due 跑前景畫面的 fn（重畫最多佔一半時間），所以別的模組
+--                                              一輪跑很久時，操作中的畫面照樣跟著刷新，點擊也不會被重畫擋住
 -- 鍵盤事件（key_down、clipboard）沒有螢幕位址，算主螢幕的操作。前景 fn 包 pcall，錯誤只記下不往外丟
 --（含 interrupted 的照樣丟，Ctrl+Alt+C 才停得下來）。
 local computer = require("computer")
@@ -111,10 +112,20 @@ function interaction.foreground()
 end
 
 --只在快速模式時跑；平常的刷新仍由各畫面原本的地方負責（fn 自己再節流，多叫一次不會多畫）
+--2026-12-18 修正「監控頁點按鈕沒反應」：重畫一次常要好幾 tick（超過 fastSeconds），原本 runtime 每跑完一個模組
+--都再畫一次，整圈主迴圈幾乎都在重畫，排隊的點擊要等整圈跑完才處理。現在 (1) 要畫之前先 os.sleep(0) 處理排隊的
+--事件（點擊優先，按鈕的動作先跑）；(2) 上次 fn 花多久，下次至少隔多久才再跑，重畫最多佔一半時間。
+local nextAt = -math.huge
 function interaction.pump()
     local current = foreground
     if current == nil or not interaction.active(current.screen) then return end
+    if computer.uptime() < nextAt then return end
+    os.sleep(0) -- 先處理排隊的點擊等事件；Ctrl+Alt+C 的 interrupted 照樣往外丟
+    current = foreground -- 點擊可能已關掉或換掉畫面
+    if current == nil or not interaction.active(current.screen) then return end
+    local started = computer.uptime()
     local ok, message = pcall(current.fn)
+    nextAt = computer.uptime() + (computer.uptime() - started)
     if not ok then
         if tostring(message):find("interrupted") then error(message, 0) end
         interaction.lastError = tostring(message)
