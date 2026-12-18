@@ -64,7 +64,7 @@ end
 
 --效率（%）：2.9.2 是未翻譯的編碼字串 "GT5U.multiblock.scanner.efficiency\\數字"，只在效率 > 0 時出現；
 --舊格式是 "Efficiency: 100.0 %"。找不到當 0。
---編碼字串裡的數字是百分比還是萬分比尚未核對：沒有 % 且大於 100 時當萬分比除以 100。
+--GT5 原始碼（MTEMultiBlockBase.getInfoData）：數字是 mEfficiency / 100，即百分比；超過 100 除以 100 的退路留著不影響。
 function sensor.efficiency(lines)
     local line = sensor.find(lines, {"efficiency", "效率"})
     if line == nil then return 0 end

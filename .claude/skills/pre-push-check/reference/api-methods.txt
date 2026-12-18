@@ -281,3 +281,21 @@ setScale
 setPaletteColor
 setRotationSpeed
 clear
+
+# ---- 原始碼核對補上（oc-gtnh-2.9.2.md 各節有出處）----
+# Computronics DriverBaseMetaTileEntity / OC DriverEnergyContainer、DriverLSC
+getSteamStored
+getSteamMaxStored
+getSteamCapacity
+getStoredSteam
+getStoredEUString
+getEUCapacityString
+# OC NetworkCard / WirelessNetworkCard
+isWired
+getStrength
+getWakeMessage
+# OC RedstoneVanilla / RedstoneSignaller
+getComparatorInput
+getWakeThreshold
+# OC ItemStackArrayValue（transposer getAllStacks）
+getAll

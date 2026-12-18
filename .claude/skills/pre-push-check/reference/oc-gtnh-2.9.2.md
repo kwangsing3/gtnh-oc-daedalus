@@ -1,6 +1,19 @@
 # OC API 參考（GTNH 2.9.2）
 
-版本：OpenComputers 1.12.71-GTNH、GT5U 5.09.54.277、Computronics 1.9.13-GTNH、OpenOS 1.7.5、Lua 5.3。
+版本：OpenComputers 1.12.71-GTNH、GT5U 5.09.54.277、Computronics 1.9.13-GTNH、GTNHLib（master）、OpenOS 1.7.5、Lua 5.3。
+
+## 原始碼出處
+
+方法清單照各 repo 的 `@Callback`（`doc` 字串就是簽名）抽出；`direct = true` 的不佔 tick，其他每次呼叫佔 1 tick。查新方法時在 GTNewHorizons 組織搜尋 `@Callback`。
+
+| 簡稱 | repo（tag） | 路徑 |
+| --- | --- | --- |
+| OC | GTNewHorizons/OpenComputers（1.12.71-GTNH） | 元件 `src/main/scala/li/cil/oc/server/component/`；整合 `src/main/scala/li/cil/oc/integration/`（`appeng/`、`gregtech/`、`vanilla/`）；預設設定 `src/main/resources/application.conf`、`Settings.scala` |
+| CT | GTNewHorizons/Computronics（1.9.13-GTNH） | `src/main/java/pl/asie/computronics/integration/gregtech/gregtech5/`；設定 `reference/Config.java` |
+| GT | GTNewHorizons/GT5-Unofficial（5.09.54.277） | `MTEMultiBlockBase.java` 的 `getInfoData()`；字串 `resources/assets/gregtech/lang/en_US.lang`（中文 `zh_CN.lang`） |
+| GTNHLib | GTNewHorizons/GTNHLib | `NumberFormatUtil.java`（`formatNumber`） |
+| AE2 | GTNewHorizons/Applied-Energistics-2-Unofficial | `appeng/me/cache/CraftingGridCache.java`（挑 CPU） |
+| OG | OpenGlasses：**不在 GTNewHorizons 組織**（GTNH 用的是外部分支），方法只照舊程式與文件，沒對過原始碼 | — |
 
 狀態欄：
 - **遊戲內**：已在 GTNH 2.9.2 遊戲內 dump 或實測過。
@@ -17,26 +30,51 @@
 | 網卡 | `component.modem` 只是主要網卡。所有網卡都開 port，廣播每張都送，回覆用收到訊息的那張（事件第 2 個參數）。T1 無線網卡範圍 16 格。 | 原始碼／文件 |
 | direct 呼叫 | 非 direct 的方法每次呼叫佔 1 tick（例如 `getSensorInformation`），一次讀取只呼叫一次。 | 原始碼／文件 |
 | 文字寬度 | 中文字佔 2 格：用 `unicode.wlen`／`gui.textWidth`、`gui.truncate`。 | 遊戲內 |
+| OC 設定（預設值） | `misc.maxNetworkPacketSize` 8192、`misc.maxNetworkPacketParts` 8、`misc.maxWirelessRange` [16, 400]（T1、T2）、`misc.allowItemStackInspection` true（轉運器 `getAllStacks` 要它）、`misc.mfuRange` 16（0～128）、`debug.insertIdsInConverters` **false**（物品表的 `id`、`oreNames` 只在它開著時有）。整合包可能改過，以 `config/opencomputers.cfg` 為準 | 原始碼（OC `application.conf`） |
+| 物品表欄位 | OC `ConverterItemStack`：`name`、`label`、`damage`、`maxDamage`、`size`、`maxSize`、`hasTag`，有 lore／附魔才有 `lore`、`enchantments`；`id`、`oreNames` 只在 `insertIdsInConverters` 開時。AE 的物品（`AEStackFactory`）先走同一個轉換，再加 `isCraftable`，流體另有 `amount`（Long） | 原始碼（OC） |
+| 流體表欄位 | `ConverterFluidStack`：`name`、`label`、`amount`、`hasTag`（`id` 同上）；槽資訊 `capacity`、`amount` | 原始碼（OC） |
 
-## gt_machine、gt_batterybuffer（GT5U 的 OC 驅動，經轉接器）
+## gt_machine、gt_batterybuffer（Computronics 的 GT5 驅動，經適配器）
 
-| 方法 | 回傳／用途 | 狀態 |
-| --- | --- | --- |
-| `getSensorInformation()` | 字串陣列。2.9.2 格式已變、行數隨狀態增減：一律用 `lib/utils/sensor.lua` 依關鍵字解析，不用固定行號（LSC 的幾個欄位例外，見 `server/usecases/get-lsc-status.lua`）。非 direct。 | 遊戲內 |
-| `hasWork()` | 是否在做配方 | 遊戲內 |
-| `isWorkAllowed()`、`setWorkAllowed(bool)` | 允許運作開關 | 遊戲內 |
-| `getWorkProgress()`、`getWorkMaxProgress()` | 進度（tick） | 遊戲內 |
-| `getEUStored()`、`getEUMaxStored()`、`getEUCapacity()`、`getStoredEU()`、`getEUInputAverage()`、`getEUOutputAverage()`、`getAverageElectricInput()`、`getAverageElectricOutput()`、`getOutputVoltage()`、`getOutputAmperage()`、`getBatteryCharge(slot)`、`getMaxBatteryCharge(slot)` | 電力相關，電池箱與機器 | 原始碼／文件（部分只在模擬物件用過） |
-| `getOwnerName()`、`getName()`、`getCoordinates()` | 擁有者、名稱、座標。`getCoordinates()` 給 AR 眼鏡投影用（`server/machines.lua` 每台每次開機問一次；回傳是三個數字還是 `{x, y, z}` 表未 dump，兩種都收） | 原始碼／文件 |
-| `isMachineActive()` | **Computronics 1.9.13-GTNH** 提供。多方塊機器上 GT 在 MTEMultiBlockBase 設 `setActive(mMaxProgresstime > 0)`，等同 `hasWork()`。沒有時退回 `hasWork()`。 | 原始碼／文件 |
-| 輸入倉內容 | `gt_machine` 讀不到輸入倉；OC（GTNH）沒有一般輸入匯流排的驅動，要在輸入倉旁接轉運器。 | 遊戲內 |
+出處：CT `DriverMachine.java`（元件 `gt_machine`）、`DriverBaseMetaTileEntity.java`（所有 GT 方塊）、`DriverDeviceInformation.java`、`DriverBatteryBuffer.java`（元件 `gt_batterybuffer`）。除了 `getSensorInformation` 都是 direct。
+
+| 方法 | 回傳／用途 | 出處 | 狀態 |
+| --- | --- | --- | --- |
+| `getSensorInformation()` | 字串陣列（GT 的 `getInfoData()` 加 `getExtraInfoData()`）。**非 direct**，一次讀取只呼叫一次。行數隨狀態增減：一律用 `lib/utils/sensor.lua` 依關鍵字解析（LSC 的幾個欄位例外，見 `server/usecases/get-lsc-status.lua`）。各行格式見下面「感測資訊格式」 | CT `DriverDeviceInformation` | 遊戲內 |
+| `hasWork()` | 是否在做配方 | CT `DriverMachine` | 遊戲內 |
+| `isWorkAllowed()`、`setWorkAllowed(bool)` | 允許運作開關；`setWorkAllowed` 每 tick 上限 256 次、下一 tick 才生效 | CT `DriverMachine` | 遊戲內 |
+| `getWorkProgress()`、`getWorkMaxProgress()` | 進度（tick） | CT `DriverMachine` | 遊戲內 |
+| `isMachineActive()` | 多方塊機器上 GT 在 MTEMultiBlockBase 設 `setActive(mMaxProgresstime > 0)`，等同 `hasWork()`。沒有時退回 `hasWork()` | CT `DriverMachine` | 原始碼 |
+| `getName()` | metaName；不是 GT 機器回 `nil, "not a GregTech machine"` | CT `DriverMachine` | 原始碼 |
+| `getCoordinates()` | **三個數字 `x, y, z`**（機器方塊的世界座標）。Computronics 設定 `gregtech` 分類的 `GregtechMachineCoordinates`（預設 true）關掉時什麼都不回。`server/machines.lua` 每台每次開機問一次，表或三個數字都收 | CT `DriverMachine`、`reference/Config.java` | 原始碼 |
+| `getEUStored()`、`getEUMaxStored()`、`getSteamStored()`、`getSteamMaxStored()`、`getEUInputAverage()`、`getEUOutputAverage()`、`getOwnerName()` | 所有 GT 方塊的電力、蒸汽、平均輸入輸出、擁有者 | CT `DriverBaseMetaTileEntity` | 原始碼 |
+| `getBatteryCharge(slot)`、`getMaxBatteryCharge(slot)` | 電池箱某格電池的 EU | CT `DriverBatteryBuffer` | 原始碼 |
+| `getEUCapacity()`、`getStoredEU()`、`getAverageElectricInput()`、`getAverageElectricOutput()`、`getOutputVoltage()`、`getOutputAmperage()`、`getInputVoltage()`、`getSteamCapacity()`、`getStoredSteam()`、`getStoredEUString()`、`getEUCapacityString()` | OC 自己的 GT 驅動，元件名 `gt_energyContainer`（平均是最近 5 tick）；`*String` 給超大數值 | OC `integration/gregtech/DriverEnergyContainer.java` | 原始碼（只在模擬物件用過） |
+| `getStoredEU()`、`getEUCapacity()`、`getStoredEUString()`、`getEUCapacityString()` | 元件名 **`LSC`**（OC 的 LSC 驅動；數值夾在 Long 上限，字串版不夾）。Daedalus 目前用 `gt_machine` 的感測資訊讀 LSC | OC `integration/gregtech/DriverLSC.scala` | 原始碼 |
+| 輸入倉內容 | `gt_machine` 讀不到輸入倉；OC 只有 ME 輸入匯流排／倉（`me_inputbus`、`me_inputhatch`：`getConfiguration(slot)`、`setConfiguration`、`getAutoPull` 等，只是設定）與輸出匯流排／倉（`outputbus`、`outputhatch`：`getFilter`、`setFilter`）的驅動，都讀不到一般輸入倉的內容，要在輸入倉旁接轉運器 | OC `integration/gregtech/DriverMEInputHatch.scala`、`DriverOutputBus.scala`、`DriverOutputHatch.scala` | 遊戲內＋原始碼 |
+
+### 感測資訊格式（`getSensorInformation`，多方塊機器）
+
+出處：GT `MTEMultiBlockBase.getInfoData()`。每行用 `translateToLocalFormatted` 組，**語言是伺服器端的語言**（GT 語言檔），所以要同時認英文與簡中；`§x` 是顏色碼。
+
+| 行 | en_US | zh_CN | 什麼時候有 |
+| --- | --- | --- | --- |
+| 進度 | `Progress: §a%s§r s / §e%s§r s` | — | 一律 |
+| 儲電 | `Stored Energy: §a%s §rEU / §e%s §rEU` | — | 一律 |
+| 耗電 | `Currently uses: §c%s §rEU/t` | `大概功率: §c%s §rEU/t` | 只在 `getActualEnergyUsage() > 0` |
+| 問題數 | `Problems: §c%s` | `问题: §c%s` | 一律 |
+| 效率 | 編碼字串 `GT5U.multiblock.scanner.efficiency\數字`（不翻譯） | 同左 | 只在 > 0；數字是 `mEfficiency / 100`，即**百分比**（100 = 滿效率） |
+
+- 數字由 GTNHLib `formatNumber` 排版：依伺服器語言加千分位（英文、中文用 `,`；俄文、法文等用空格或不換行空格），**1 兆（1e12）以上改成科學記號**。`sensor.lua` 目前只去掉逗號：語言用空格分位或耗電超過 1 兆 EU/t 時會讀錯（2.9.2 一般情況碰不到；遇到再改成去掉所有非數字字元）。
+- 其他行（擁有者、`mei`／`mrv` 等）依機器而定，不要依賴行號。
 
 ## AE2：me_controller、me_interface、fluid_interface
 
 - **只有 `me_controller`（轉接器貼 ME 控制器）有網路方法**；`me_interface`、`fluid_interface` 只有介面設定方法；轉接器接 P2P 只會出現 `aemultipart`。（遊戲內）
 - 一律經 `lib/utils/me.lua` 的 `me.get(方法名)` 取元件，不要直接 `component.me_interface`。
-- 原始碼出處：GTNH OpenComputers 的 `src/main/scala/li/cil/oc/integration/appeng/NetworkControl.scala`（網路方法、Craftable、Cpu、CraftingStatus）；AE2 行為看 GTNH `Applied-Energistics-2-Unofficial` 的 `appeng/me/cache/CraftingGridCache.java`。
-- 物品表（`getItemInNetwork`、`getItemsInNetwork`、`getStack`、`finalOutput`、CPU 的物品清單）都經 OC 同一個物品轉換（`AEStackFactory.convert`）：`name`、`label`、`damage`、`size`、`isCraftable`、`oreNames`（礦詞，遊戲內用過）等。
+- 原始碼出處：OC `integration/appeng/NetworkControl.scala`（網路方法、Craftable、Cpu、CraftingStatus；除了 `is*EventSubscription` 都**不是 direct**，每次 1 tick）；AE2 行為看 AE2 `CraftingGridCache.java`。
+- 物品表（`getItemInNetwork`、`getItemsInNetwork`、`getStack`、`finalOutput`、CPU 的物品清單）都經 OC 同一個物品轉換（`AEStackFactory.convert` → `ConverterItemStack`）：`name`、`label`、`damage`、`size`、`isCraftable` 等（見「共通限制」的物品表欄位）。**`oreNames` 只在 OC 設定 `debug.insertIdsInConverters = true` 時才有**（OC 預設 false）：自動補貨的型態分類靠它，讀不到時整份樣板退回純搜尋清單；要在遊戲內確認整合包的 `opencomputers.cfg`。
+- AE2-NH 另有 `PartP2POpenComputers`（OC 的 P2P 通道，只轉送元件連線，本身沒有方法）。
 
 ### 網路（me_controller）
 
@@ -92,23 +130,29 @@
 
 ## 轉運器 transposer
 
+出處：OC `server/component/Transposer.scala`，方法來自 `traits/WorldInventoryAnalytics`、`WorldTankAnalytics`、`WorldFluidContainerAnalytics`、`InventoryTransfer`、`FluidContainerTransfer`。`side` 是 OC 的 sides 數字。
+
 | 方法 | 回傳／用途 | 狀態 |
 | --- | --- | --- |
-| `getAllStacks(side)` | 迭代器（`.getAll()`），回傳格式未 dump，程式有退路（逐格 `getStackInSlot`，最多 32 格） | 未核對 |
-| `getStackInSlot(side, slot)`、`getInventorySize(side)`、`getInventoryName(side)` | 單格內容、格數、名稱 | 原始碼／文件 |
-| `getFluidInTank(side)`、`getTankLevel(side)`、`getTankCapacity(side)` | 流體 | 未核對（格式未 dump） |
-| `transferItem(來源面, 目的面, 數量, 來源格, 目的格)`、`transferFluid(...)` | 搬運 | 原始碼／文件 |
+| `getAllStacks(side)` | `ItemStackArrayValue`（userdata）：呼叫它本身（`v()`）逐格回傳物品表、`v.getAll()` 回傳整個陣列、`v.count()`、`v.reset()`。空格是空表。OC 設定 `misc.allowItemStackInspection` 關掉時回 `nil, "not enabled in config"`。程式有退路（逐格 `getStackInSlot`，最多 32 格） | 原始碼（OC `ItemStackArrayValue.java`，未 dump） |
+| `getStackInSlot(side, slot)` | 物品表（欄位見「共通限制」），空格回 nil；同樣受 `allowItemStackInspection` 限制 | 原始碼 |
+| `getInventorySize(side)`、`getInventoryName(side)`、`getSlotStackSize(side, slot)`、`getSlotMaxStackSize(side, slot)` | 格數、名稱、單格數量 | 原始碼 |
+| `getFluidInTank(side[, tank])` | 不給 tank：每個槽一個表的陣列；給 tank：單一表（槽資訊 `capacity`、`amount`，有流體時加流體表欄位）。沒有流體槽回 `nil, "no tank"`；同樣受 `allowItemStackInspection` 限制 | 原始碼（未 dump） |
+| `getTankLevel(side[, tank])`、`getTankCapacity(side[, tank])`、`getTankCount(side)` | 流體量、容量、槽數 | 原始碼 |
+| `transferItem(來源面, 目的面[, 數量[, 來源格[, 目的格]]])` | 回傳搬了幾個 | 原始碼 |
+| `transferFluid(來源面, 目的面[, 數量[, 來源槽]])` | 回傳 `是否成功, 搬的量` | 原始碼 |
 | 編程電路板 | `gregtech:gt.integrated_circuit`，輸入匯流排最後一格，不算「有東西」 | 未核對 |
 
 ## 其他元件
 
 | 元件 | 方法 | 狀態 |
 | --- | --- | --- |
-| gpu | `bind`、`getScreen`、`get/setResolution`、`maxResolution`、`getDepth`（1／4／8）、`get/setForeground`、`get/setBackground`、`set`、`fill`、`allocateBuffer`、`freeBuffer`、`freeAllBuffers`、`get/setActiveBuffer`、`getBufferSize`、`bitblt`、`setPaletteColor` | 原始碼／文件 |
-| modem | `open`、`close`、`isOpen`、`send(位址, port, ...)`、`broadcast(port, ...)`、`isWireless`、`maxPacketSize`、`setWakeMessage` | 原始碼／文件 |
-| redstone | `setOutput(side 或 表)`、`getInput`、`setWakeThreshold` | 原始碼／文件 |
-| navigation | `getPosition`、`findWaypoints(範圍)` | 原始碼／文件 |
-| glasses（OpenGlasses） | `getBindPlayers`、`removeAll`、`removeObject(id)`、`addQuad`、`addTriangle`、`addTextLabel`、`addFloatingText`；物件 `setColor`、`setAlpha`、`setPosition`、`setVertex`、`setText`、`setScale`、`set3DPos`、`getID`。`addFloatingText` 的 `set3DPos` 是相對於眼鏡終端方塊的座標（終端世界座標讀不到，HUD 設定頁手填）；字級與行距未在遊戲內核對 | 原始碼／文件 |
+| gpu（OC `GraphicsCard.scala`；除了 `bind`、`setResolution`、`setDepth`、`setViewport` 都是 direct） | `bind`、`getScreen`、`get/setResolution`、`maxResolution`、`getDepth`（1／4／8）、`get/setForeground`、`get/setBackground`、`set`、`fill`、`allocateBuffer`、`freeBuffer`、`freeAllBuffers`、`get/setActiveBuffer`、`getBufferSize`、`bitblt`、`setPaletteColor` | 原始碼／文件 |
+| modem（OC `NetworkCard.scala`、`WirelessNetworkCard.scala`） | `open(port)`、`close([port])`（不給 port 全關）、`isOpen(port)`（direct）、`send(位址, port, ...)`、`broadcast(port, ...)`（成功回 true）、`isWireless()`、`isWired()`、`maxPacketSize()`、`get/setWakeMessage`；無線另有 `getStrength`、`setStrength`。上限見「共通限制」的 OC 設定 | 原始碼 |
+| redstone（OC `RedstoneVanilla.scala` 等） | `getInput([side])`、`getOutput([side])`（direct；不給 side 回傳各面的表）、`setOutput([side,] 值 或 表)`（回傳舊值）、`getComparatorInput(side)`、`get/setWakeThreshold`；bundled 有 `get/setBundledInput/Output` | 原始碼 |
+| navigation（OC `UpgradeNavigation.scala`） | `getPosition()`（三個數字；超出地圖範圍回 `nil, "out of range"`）、`getFacing()`、`getRange()`、`findWaypoints(範圍)` | 原始碼 |
+| MFU（多方塊升級，OC `UpgradeMF.scala`） | 裝在適配器上，綁定 `misc.mfuRange`（整合包 16 格）內、同一維度的遠端方塊，轉送那個方塊的驅動（例如遠處的 `gt_machine`）；超出範圍或換維度就斷 | 原始碼 |
+| glasses（OpenGlasses，見出處「OG」） | `getBindPlayers`、`removeAll`、`removeObject(id)`、`addQuad`、`addTriangle`、`addTextLabel`、`addFloatingText`；物件 `setColor`、`setAlpha`、`setPosition`、`setVertex`、`setText`、`setScale`、`set3DPos`、`getID`。`addFloatingText` 的 `set3DPos` 是相對於眼鏡終端方塊的座標（終端世界座標讀不到，HUD 設定頁手填）；字級與行距未在遊戲內核對 | 原始碼／文件 |
 | hologram（全像投影機） | `clear`、`set(x, y, z, 色號)`（座標 1 起算：x、z 1～48，y 1～32；direct，每 tick 256 次）、`fill`、`setScale`（0.333～T1 3／T2 4；1 倍是 3×2×3 格）、`setTranslation`、`setPaletteColor(1～3, 色)`（T1 一色、T2 三色）、`setRotation`、`setRotationSpeed(速度, x, y, z)`（**只有 T2**，T1 回 false）、`getDimensions`。用在 `tools/hologram-logo.lua` | 原始碼（tag 1.12.71-GTNH 的 `Hologram.scala`、`application.conf`） |
 | internet | `internet.request(url, nil, 標頭)`（setup.lua 查 releases） | 原始碼／文件 |
 
