@@ -4,7 +4,7 @@ local configureTransposers = require("modules.displays.transposerSettings")
 local machineDisplay = {}
 local reportName = "modules.displays.machineDisplay"
 
--- 忙碌率設定（/home/NIDAS/settings/machineDisplayConfig）：
+-- 忙碌率設定（/home/NIDAS/settings/machineDisplayConfig；平均 EU/t 跟著忙碌率一起取樣、一起清除）：
 -- utilization：是否記錄；sampleSeconds：每台多久取樣一次；
 -- pruneMinutes：多久沒讀到（拆掉、離線、找不到）就刪掉這台的統計；
 -- stuckSeconds：輸入倉有東西但機器不運轉持續多久才算「卡住」（避開換配方的空檔）。
@@ -62,7 +62,10 @@ local function machinesFeed(keys)
                 active = status.active,
                 m10 = tonumber(util.m10),
                 h1 = tonumber(util.h1),
-                stuck = util.stuck
+                eu10 = tonumber(util.e10), -- 平均 EU/t
+                euH1 = tonumber(util.eh1),
+                stuck = util.stuck,
+                location = status.location
             })
         end
     end
@@ -104,7 +107,7 @@ function machineDisplay.configure(x, y, _, _, _, page)
         machineDisplay.configure(x, y, gui, graphics, renderer, page)
     end
     local attributeChangeList = {
-        {name = "記錄忙碌率", attribute = "utilization", type = "boolean", defaultValue = true},
+        {name = "記錄忙碌率/EU", attribute = "utilization", type = "boolean", defaultValue = true},
         {name = "取樣間隔(秒)", attribute = "sampleSeconds", type = "number", defaultValue = 5, minValue = 1, maxValue = 600},
         {name = "清除統計(分)", attribute = "pruneMinutes", type = "number", defaultValue = 60, minValue = 1, maxValue = 10080},
         {name = "卡住門檻(秒)", attribute = "stuckSeconds", type = "number", defaultValue = 60, minValue = 5, maxValue = 3600}

@@ -27,7 +27,7 @@
 | `isWorkAllowed()`、`setWorkAllowed(bool)` | 允許運作開關 | 遊戲內 |
 | `getWorkProgress()`、`getWorkMaxProgress()` | 進度（tick） | 遊戲內 |
 | `getEUStored()`、`getEUMaxStored()`、`getEUCapacity()`、`getStoredEU()`、`getEUInputAverage()`、`getEUOutputAverage()`、`getAverageElectricInput()`、`getAverageElectricOutput()`、`getOutputVoltage()`、`getOutputAmperage()`、`getBatteryCharge(slot)`、`getMaxBatteryCharge(slot)` | 電力相關，電池箱與機器 | 原始碼／文件（部分只在模擬物件用過） |
-| `getOwnerName()`、`getName()`、`getCoordinates()` | 擁有者、名稱、座標 | 原始碼／文件 |
+| `getOwnerName()`、`getName()`、`getCoordinates()` | 擁有者、名稱、座標。`getCoordinates()` 給 AR 眼鏡投影用（`server/machines.lua` 每台每次開機問一次；回傳是三個數字還是 `{x, y, z}` 表未 dump，兩種都收） | 原始碼／文件 |
 | `isMachineActive()` | **Computronics 1.9.13-GTNH** 提供。多方塊機器上 GT 在 MTEMultiBlockBase 設 `setActive(mMaxProgresstime > 0)`，等同 `hasWork()`。沒有時退回 `hasWork()`。 | 原始碼／文件 |
 | 輸入倉內容 | `gt_machine` 讀不到輸入倉；OC（GTNH）沒有一般輸入匯流排的驅動，要在輸入倉旁接轉運器。 | 遊戲內 |
 
@@ -108,7 +108,7 @@
 | modem | `open`、`close`、`isOpen`、`send(位址, port, ...)`、`broadcast(port, ...)`、`isWireless`、`maxPacketSize`、`setWakeMessage` | 原始碼／文件 |
 | redstone | `setOutput(side 或 表)`、`getInput`、`setWakeThreshold` | 原始碼／文件 |
 | navigation | `getPosition`、`findWaypoints(範圍)` | 原始碼／文件 |
-| glasses（OpenGlasses） | `getBindPlayers`、`removeAll`、`addQuad`、`addTriangle`、`addTextLabel`、`addFloatingText`；物件 `setColor`、`setAlpha`、`setPosition`、`setVertex`、`setText`、`setScale`、`set3DPos`、`getID` | 原始碼／文件 |
+| glasses（OpenGlasses） | `getBindPlayers`、`removeAll`、`removeObject(id)`、`addQuad`、`addTriangle`、`addTextLabel`、`addFloatingText`；物件 `setColor`、`setAlpha`、`setPosition`、`setVertex`、`setText`、`setScale`、`set3DPos`、`getID`。`addFloatingText` 的 `set3DPos` 是相對於眼鏡終端方塊的座標（終端世界座標讀不到，HUD 設定頁手填）；字級與行距未在遊戲內核對 | 原始碼／文件 |
 | hologram（全像投影機） | `clear`、`set(x, y, z, 色號)`（座標 1 起算：x、z 1～48，y 1～32；direct，每 tick 256 次）、`fill`、`setScale`（0.333～T1 3／T2 4；1 倍是 3×2×3 格）、`setTranslation`、`setPaletteColor(1～3, 色)`（T1 一色、T2 三色）、`setRotation`、`setRotationSpeed(速度, x, y, z)`（**只有 T2**，T1 回 false）、`getDimensions`。用在 `tools/hologram-logo.lua` | 原始碼（tag 1.12.71-GTNH 的 `Hologram.scala`、`application.conf`） |
 | internet | `internet.request(url, nil, 標頭)`（setup.lua 查 releases） | 原始碼／文件 |
 

@@ -1,90 +1,74 @@
-
--- Import section
+--HUD（AR 眼鏡）：只投影機器資訊到每台機器上方（機器資訊規格，2026-12-18 定案）。
+--  - 眼鏡畫面先不放任何卡：電力、流體、工具列、通知都不畫（hud/powerdisplay.lua 等程式碼留著，之後要再接回來）。
+--  - AR 眼鏡統一綁 Main：只有 Main 畫投影，用 Main 的 feed（含子主機回報的機器、忙碌率、平均 EU/t、座標）；
+--    子主機啟用 HUD 也不畫，清單顯示「子主機不畫」。
+--  - 每個眼鏡終端（glasses 元件）在設定頁填終端方塊的世界座標（OpenGlasses 的世界物件座標相對於終端），
+--    沒填就不投影，清單顯示「沒填終端座標」。
+--存檔 settings/hudConfig：[終端位址] = {owner, labels（投影開關）, termX, termY, termZ, labelHeight, labelSize, ……}
+--（舊版的卡片設定 xRes、energyDisplay、powerSource 等照樣留在存檔裡，現在不用）。
 local settings = require("core.settings")
 local ar = require("lib.graphics.ar")
-package.loaded.powerdisplay = nil
-local powerDisplay = require("hud.powerdisplay")
-local toolbar = require("hud.toolbar")
-local notifications = require("hud.notifications")
-local fluidDisplay = require("hud.fluiddisplay")
 local component = require("component")
-local serialization = require("serialization")
-local colors = require("lib.graphics.colors")
---
+local computer = require("computer")
+local machineLabels = require("hud.machineLabels")
 
 local glassData = {}
-local powerDisplayUsers = {}
-local fluidDisplayUsers = {}
-local toolbarUsers = {}
-local notificationsUsers = {}
-local fluidMaximums = {}
-local fluidData = {}
-local fluidConfiguration = {}
 local function load()
     glassData = settings.load("hudConfig", nil)
     if type(glassData) ~= "table" then glassData = {} end
-    for address, data in pairs(glassData) do
-        local glasses = component.proxy(address)
-        if glasses then
-            ar.clear(glasses)
-            if data.energyDisplay then table.insert(powerDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor, data.compactMode, data.powerSource}) end
-            if data.fluidDisplay then table.insert(fluidDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
-            if data.toolbar then table.insert(toolbarUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
-            if data.notifications then table.insert(notificationsUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor}) end
-        end
-    end
-    local maximums = settings.load("fluidData", nil)
-    if type(maximums) == "table" then
-        fluidMaximums = maximums
-        for k, v in pairs(fluidMaximums) do
-            fluidData[k] = {max=v.max, amount=0, name=v.name, id=k}
-        end
-    end
-    fluidConfiguration = settings.load("userFluids", fluidConfiguration)
 end
+
+local cleared = {} --[終端位址] = true：這次開機已經清過眼鏡上的舊東西（舊版的卡片）
+local function clearOnce(address)
+    if cleared[address] then return end
+    cleared[address] = true
+    local proxy = component.proxy(address)
+    if proxy then pcall(ar.clear, proxy) end
+    machineLabels.clear(address)
+end
+
 local function save()
     settings.save("hudConfig", glassData)
-    settings.save("fluidData", fluidMaximums)
-    powerDisplayUsers = {}
-    toolbarUsers = {}
-    notificationsUsers = {}
-    fluidDisplayUsers = {}
-
-    for address, data in pairs(glassData) do
-        if data.energyDisplay then
-            table.insert(powerDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor, data.compactMode, data.powerSource})
-            powerDisplay.changeColor(address, data.backgroundColor, data.primaryColor, data.accentColor)
-            powerDisplay.remove(address)
-        end
-        if data.fluidDisplay then
-            table.insert(fluidDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor})
-            fluidDisplay.changeColor(address, data.backgroundColor, data.primaryColor, data.accentColor)
-            fluidDisplay.remove(address)
-        end
-        if data.toolbar then
-            table.insert(toolbarUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor})
-            toolbar.changeColor(address, data.backgroundColor, data.primaryColor, data.accentColor)
-            toolbar.remove(address)
-        end
-        if data.notifications then
-            table.insert(notificationsUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.offset or 0, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor})
-            --notifications.changeColor(address, data.backgroundColor, data.primaryColor, data.accentColor)
-        end
+    --設定改了：清掉重畫（位置、大小可能變了）
+    for address in pairs(glassData) do
+        cleared[address] = nil
+        clearOnce(address)
     end
-    package.loaded.powerdisplay = nil
-    powerDisplay = require("hud.powerdisplay")
-    package.loaded.fluiddisplay = nil
-    fluidDisplay = require("hud.fluiddisplay")
 end
 
 local hud = {}
 
+local function serverModule()
+    local okRuntime, runtime = pcall(require, "core.runtime")
+    local record = okRuntime and runtime.get("server") or nil
+    return record and type(record.func) == "table" and record.func or nil
+end
+
+local function isMain()
+    local server = serverModule()
+    if server == nil or server.isMain == nil then return false end
+    local ok, main = pcall(server.isMain)
+    return ok and main == true
+end
+
+--有填終端座標、開著投影的眼鏡終端
+local function terminals()
+    local list = {}
+    for address, data in pairs(glassData) do
+        if type(data) == "table" and data.labels ~= false then
+            local x, y, z = tonumber(data.termX), tonumber(data.termY), tonumber(data.termZ)
+            local proxy = x and y and z and component.proxy(address) or nil
+            if proxy then
+                table.insert(list, {glasses = proxy, address = address, origin = {x, y, z},
+                    height = tonumber(data.labelHeight) or 2, size = tonumber(data.labelSize) or 10})
+            end
+        end
+    end
+    return list
+end
+
 local selectedGlasses = "None"
 local refresh = nil
---Power source names last received from the main server, for the "電力來源" choice.
-local knownPowerSources = {}
-local powerSourceLabels = {All = "全部加總", Cycle = "輪流顯示"}
-
 local currentConfigWindow = {}
 local function changeGlasses(glassAddress, data)
     selectedGlasses = glassAddress
@@ -101,10 +85,9 @@ function hud.configure(x, y, gui, graphics, renderer, page)
     local onActivation = {}
     for address, componentType in component.list() do
         if componentType == "glasses" then
-            if glassData[address] == nil then
-                glassData[address] = {}
-            end
-            local displayName = glassData[address].owner or component.proxy(address).getBindPlayers() or address
+            if glassData[address] == nil then glassData[address] = {} end
+            local okOwner, owner = pcall(component.proxy(address).getBindPlayers)
+            local displayName = glassData[address].owner or (okOwner and owner) or address
             if glassData[address].owner == "None" then displayName = address end
             table.insert(onActivation, {displayName = displayName, value = changeGlasses, args = {address, renderingData}})
         end
@@ -113,46 +96,23 @@ function hud.configure(x, y, gui, graphics, renderer, page)
     table.insert(currentConfigWindow, gui.smallButton(x+19, y+2, gui.displayValue(selectedGlasses), gui.selectionBox, {x+24, y+2, onActivation}))
     table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", save))
 
-    if selectedGlasses ~= "None" then
+    if selectedGlasses ~= "None" and glassData[selectedGlasses] ~= nil then
+        local okOwner, owner = pcall(component.proxy(selectedGlasses).getBindPlayers)
         local attributeChangeList = {
-            {name = "眼鏡持有者",      attribute = "owner",            type = "string",    defaultValue = component.proxy(selectedGlasses).getBindPlayers()},
-            {name = "解析度 (X)",   attribute = "xRes",             type = "number",    defaultValue = 2560},
-            {name = "解析度 (Y)",   attribute = "yRes",             type = "number",    defaultValue = 1440},
-            {name = "縮放",            attribute = "scale",            type = "number",    defaultValue = 3},
-            {name = "精簡模式",     attribute = "compactMode",      type = "boolean",   defaultValue = false},
-            {name = "UTC 時差",       attribute = "offset",           type = "number",    defaultValue = 0},
-            {name = "主色",    attribute = "primaryColor",     type = "color",     defaultValue = colors.electricBlue},
-            {name = "強調色",     attribute = "accentColor",      type = "color",     defaultValue = colors.magenta},
-            {name = "背景色", attribute = "backgroundColor",  type = "color",     defaultValue = colors.darkGray},
-            {name = "",                 attribute = nil,                type = "header",    defaultValue = nil},
-            {name = "啟用的模組",   attribute = nil,                type = "header",    defaultValue = nil},
-            {name = "  電力顯示", attribute = "energyDisplay",    type = "boolean",   defaultValue = true},
-            {name = "  工具列覆蓋",attribute = "toolbar",          type = "boolean",   defaultValue = true},
-            {name = "  通知",  attribute = "notifications",    type = "boolean",   defaultValue = true},
-            {name = "  流體顯示",  attribute = "fluidDisplay",     type = "boolean",   defaultValue = true},
+            {name = "眼鏡持有者", attribute = "owner", type = "string", defaultValue = okOwner and owner or nil},
+            {name = "機器投影", attribute = "labels", type = "boolean", defaultValue = true},
+            {name = "終端座標 X", attribute = "termX", type = "number"},
+            {name = "終端座標 Y", attribute = "termY", type = "number"},
+            {name = "終端座標 Z", attribute = "termZ", type = "number"},
+            {name = "投影高度(格)", attribute = "labelHeight", type = "number", defaultValue = 2, minValue = 1, maxValue = 16},
+            {name = "投影字級", attribute = "labelSize", type = "number", defaultValue = 10, minValue = 1, maxValue = 100},
         }
+        if glassData[selectedGlasses].labels == nil then glassData[selectedGlasses].labels = true end
         gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, glassData, selectedGlasses)
-
-        --Which power reading the power display shows: the total, one source, or each in turn (main server only).
-        local sourceRow = y + 3 + #attributeChangeList + 1
-        graphics.text(3, 2 * sourceRow - 1, "  電力來源")
-        local function changePowerSource(value)
-            glassData[selectedGlasses].powerSource = value
-            renderer.removeObject(currentConfigWindow)
-            refresh(x, y, gui, graphics, renderer, page)
-        end
-        local choices = {
-            {displayName = powerSourceLabels.All, value = changePowerSource, args = {"All"}},
-            {displayName = powerSourceLabels.Cycle, value = changePowerSource, args = {"Cycle"}}
-        }
-        for _, name in ipairs(knownPowerSources) do
-            table.insert(choices, {displayName = name, value = changePowerSource, args = {name}})
-        end
-        local current = glassData[selectedGlasses].powerSource or "All"
-        table.insert(
-            currentConfigWindow,
-            gui.smallButton(x + 15, sourceRow, powerSourceLabels[current] or current, gui.selectionBox, {x + 21, sourceRow, choices})
-        )
+        local row = y + 3 + #attributeChangeList + 2
+        graphics.context().gpu.setActiveBuffer(page)
+        graphics.text(3, 2 * row - 1, "終端座標：眼鏡終端方塊的座標（F3 看），機器投影以它為原點", gui.borderColor())
+        graphics.text(3, 2 * (row + 1) - 1, "眼鏡只在 Main 畫機器上方的投影；眼鏡畫面先不放卡片", gui.borderColor())
     end
 
     renderer.update()
@@ -160,103 +120,56 @@ function hud.configure(x, y, gui, graphics, renderer, page)
 end
 refresh = hud.configure
 
-local hysteresis = 0.02
-local function getMax(fluidAmount)
-    local power = 0
-    local max = 1000
-    if fluidAmount < 1000000 then
-        while (max * 2^power) < fluidAmount * (1 - hysteresis) do
-            power = power + 1
-        end
-    else
-        max = 1000000
-        while (max * 2^power) < fluidAmount * (1 - hysteresis) do
-            power = power + 1
-        end
+--清單與說明分頁的狀態（core/runtime.lua 的 getStatus）
+function hud.getStatus()
+    if not isMain() then
+        return "子主機", "AR 眼鏡統一綁 Main，這台不畫投影（在 Main 啟用 HUD）", 0xFFC940
     end
-    return max * 2 ^ power
-end
-
-local function saveFluidData()
-    settings.save("fluidData", fluidMaximums)
-end
-
-local function updateFluidData()
-    local doSave = false
-    local fluids = require("lib.utils.fluids").inNetwork()
-    if fluids ~= nil then
-        local iter = 0
-        for _, f in pairs(fluids) do
-            if type(f) == "table" then 
-                local amount = f.amount
-                local name = f.label
-                local id = f.name
-                local data = fluidMaximums[id]
-                local maximum = 0
-                if not data then
-                    maximum = getMax(amount)
-                    fluidMaximums[id] = {max=maximum, name=name}
-                    doSave = true
-                else
-                    maximum = data.max
-                    if data.max < amount then
-                        maximum = getMax(amount)
-                        fluidMaximums[id] = {max=maximum, name=name}
-                        doSave = true
-                    end
-                end
-                fluidData[id] = {amount=amount, name=name, max=maximum, id=id}
-            end
-            iter = iter + 1
-            if iter == 20 then
-                os.sleep()
+    local any = false
+    for address, componentType in component.list() do
+        if componentType == "glasses" then
+            any = true
+            local data = glassData[address]
+            if type(data) ~= "table" or not (tonumber(data.termX) and tonumber(data.termY) and tonumber(data.termZ)) then
+                return "沒填座標", "到設定頁選眼鏡，填眼鏡終端方塊的座標，機器才投影得上去", 0xFFC940
             end
         end
-        if doSave then
-            saveFluidData()
-        end
     end
+    if not any then return "沒有眼鏡", "這台沒接眼鏡終端（glasses）", 0xFFC940 end
+    return nil
 end
 
+--fluidSelector 會呼叫（流體卡現在不畫，只重讀設定）
 function hud.updateFluidSettings()
-    fluidConfiguration = settings.load("userFluids", fluidConfiguration)
-    for address, data in pairs(glassData) do
-        fluidDisplay.remove(address)
-        table.insert(fluidDisplayUsers, {component.proxy(address), {data.xRes or 2560, data.yRes or 1440}, data.scale or 3, data.backgroundColor or colors.darkGray, data.primaryColor or colors.electricBlue, data.accentColor or colors.accentColor})
-        fluidDisplay.changeColor(address, data.backgroundColor, data.primaryColor, data.accentColor)
-    end
+    load()
 end
 
---電力條每 1 秒、流體清單每 10 秒更新（以前每圈主迴圈更新電力條、每 20 圈讀一次 ME 流體）
-local lastPowerWidget, lastFluidWidget = -math.huge, -math.huge
-function hud.update(serverInfo)
-    if serverInfo then
-        if serverInfo.powerSources then
-            knownPowerSources = {}
-            for _, source in ipairs(serverInfo.powerSources) do
-                table.insert(knownPowerSources, source.name)
-            end
-        end
-        local now = require("computer").uptime()
-        if now - lastPowerWidget >= 1 then
-            lastPowerWidget = now
-            local ok, message = pcall(powerDisplay.widget,
-                powerDisplayUsers,
-                {own = serverInfo.power, sources = serverInfo.powerSources, total = serverInfo.powerTotal}
-            )
-            if not ok and tostring(message):find("interrupted") then error(message, 0) end
-        end
-        toolbar.widget(toolbarUsers)
-        notifications.widget(notificationsUsers)
-        if now - lastFluidWidget >= 10 then
-            lastFluidWidget = now
-            local ok, message = pcall(function()
-                updateFluidData()
-                fluidDisplay.widget(fluidDisplayUsers, fluidData, fluidConfiguration)
-            end)
-            if not ok and tostring(message):find("interrupted") then error(message, 0) end
-        end
+--每 2 秒更新一次投影（只有 Main）
+local lastLabels = -math.huge
+local wasMain = nil
+function hud.update(_)
+    local now = computer.uptime()
+    if now - lastLabels < 2 then return end
+    lastLabels = now
+    local main = isMain()
+    for address, componentType in component.list() do
+        if componentType == "glasses" then clearOnce(address) end
     end
+    if not main then
+        if wasMain then
+            --剛從 Main 改成子主機：拿掉已經畫的投影
+            for address in pairs(glassData) do cleared[address] = nil; clearOnce(address) end
+        end
+        wasMain = false
+        return
+    end
+    wasMain = true
+    local server = serverModule()
+    if server == nil or server.feed == nil then return end
+    local ok, data = pcall(server.feed, {"machines"})
+    if not ok or type(data) ~= "table" then return end
+    machineLabels.update(terminals(), data.machines)
 end
+
 load()
 return hud

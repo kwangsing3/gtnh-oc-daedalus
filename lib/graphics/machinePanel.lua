@@ -7,6 +7,8 @@
 --版面：寬 < 90 一欄：高 < 40 只列需要處理的，全部正常時寫「全部 N 台正常」加各主機摘要；高 ≥ 40 各主機摘要＋需要處理。
 --寬版多頁時頁碼在右上。
 --寬 ≥ 90：上面計數與平均忙碌，下面一台一行排成多欄；放不下就每 pageSeconds 秒自動換頁。
+--每台那一行：● 名稱 主機 忙碌率條 % 平均EU/t（近 1 小時；欄寬不夠時省略長條）。
+--machinePanel.describe(m) -> 狀態文字, 顏色；machinePanel.formatEU(值) -> "12.3k" 這種短字（AR 投影共用）
 local gui = require("lib.graphics.gui")
 local hostname = require("lib.utils.hostname")
 local computer = require("computer")
@@ -81,7 +83,8 @@ local function summarize(list)
         if type(m) == "table" then
             local kind = classify(m)
             local entry = {name = tostring(m.name or "?"), host = tostring(m.source or local_), kind = kind,
-                problems = tonumber(m.problems) or 0, m10 = ratio(m.m10), h1 = ratio(m.h1)}
+                problems = tonumber(m.problems) or 0, m10 = ratio(m.m10), h1 = ratio(m.h1),
+                eu = tonumber(m.euH1) or tonumber(m.eu10)}
             table.insert(s.machines, entry)
             s.counts[kind] = s.counts[kind] + 1
             if kinds[kind].problem then s.problems = s.problems + 1 end
@@ -116,6 +119,20 @@ end
 
 local function average(pair) return pair[2] > 0 and pair[1] / pair[2] or nil end
 local function pct(value) return value and (math.floor(value * 100 + 0.5) .. "%") or "--" end
+
+--平均 EU/t 的短字：850、12.3k、4.5M、1.2G；沒有統計回傳 nil
+local function formatEU(value)
+    value = tonumber(value)
+    if value == nil then return nil end
+    if value < 1000 then return tostring(math.floor(value + 0.5)) end
+    for _, unit in ipairs({{1e9, "G"}, {1e6, "M"}, {1e3, "k"}}) do
+        if value >= unit[1] then
+            local n = value / unit[1]
+            return (n >= 100 and string.format("%d", math.floor(n + 0.5)) or string.format("%.1f", n)) .. unit[2]
+        end
+    end
+end
+machinePanel.formatEU = formatEU
 
 local function statusText(m)
     if m.kind == "repair" and m.problems > 0 then return "維修 " .. m.problems end
@@ -163,6 +180,15 @@ local function drawProblems(x, y, w, bottom, s, withHost)
         row = row + 1
     end
     return row
+end
+
+--feed 的一筆機器（state、problems、active、stuck）→ 狀態文字與顏色（和面板一樣的分類）
+function machinePanel.describe(m)
+    local kind = classify(m)
+    local problems = tonumber(m.problems) or 0
+    local text = kinds[kind].text
+    if kind == "repair" and problems > 0 then text = text .. " " .. problems end
+    return text, kinds[kind].color
 end
 
 function machinePanel.page()
@@ -271,12 +297,20 @@ function machinePanel.draw(target, width, height, list)
             putRight(rx, y, rest, statusText(m), k.color)
         elseif rest >= 8 then
             local u = m.h1 or m.m10
-            local barW = math.max(1, rest - 6)
-            bar(rx, y, barW, u, cyan)
-            putRight(rx, y, rest, pct(u), label)
+            local eu = formatEU(m.eu)
+            --平均 EU/t 放最右邊（6 格），欄寬不夠放長條時只放 % 與 EU
+            local euW = eu and 7 or 0
+            if eu then putRight(rx, y, rest, eu, yellow) end
+            local left = rest - euW
+            if left >= 8 then
+                bar(rx, y, left - 6, u, cyan)
+                putRight(rx, y, left, pct(u), label)
+            elseif left >= 4 then
+                putRight(rx, y, left, pct(u), label)
+            end
         end
     end
-    local note = "條＝近 1 小時忙碌率"
+    local note = "條＝近 1 小時忙碌率 · 黃字＝近 1 小時平均 EU/t"
     if pages > 1 then
         --頁碼放右上（外框頂線），說明留在底部
         local pageText = " 第 " .. (page + 1) .. "/" .. pages .. " 頁 "

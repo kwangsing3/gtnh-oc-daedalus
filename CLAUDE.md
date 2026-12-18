@@ -80,7 +80,7 @@
 - 區網連線每輪更新的每一步（找上層、回報、主機狀態、讀機器、送機器狀態、讀電力）各自 `pcall`（`server/init.lua` 的 `step`），心跳與模組回報排在讀機器之前；錯誤記在 `namespace.stepErrors`，經 `server.getProblem()` 顯示在主選單，也放進主機狀態回報的 `errors`（`server:<步驟>`）。
 - 拆掉的主機（使用者定案）：Main 每逢偶數整點（`os.date`，和畫面「更新」同一個時鐘）把沒回報（超過 `sourceStaleTime`）的主機從 `sources`、`moduleReports`、`powerSources` 拿掉（`server/init.lua` 的 `sweepStaleHosts`），不另外記時間；剛開機的那個小時不清。拿掉後再回報就照新主機出現。
 - 兩台 Main：Main 每 30 秒廣播 `main_hello`（名稱），另一台 Main 收到就由 `server.getProblem()` 標錯誤「網路上還有另一台 Main」（`uplink.otherMain()`，90 秒內）。舊版自動當 Main 存下的 `isMain = true` 靠這個找出來。
-- 主迴圈每圈結尾 `os.sleep()`（約 1 tick），模組都沒設 `interval`、每圈都被呼叫，所以各模組自己用 `computer.uptime()` 節流（使用者要求，不要每圈碰元件）：電力緩衝每 `powerReadInterval`（2）秒讀一次（使用者同意降頻；HUD 的 I/O 每 5 秒一窗，2 秒才不會有窗口沒新讀值）、之間沿用上次讀值（`server/power.lua`）；HUD 電力條每 1 秒、數字沒變的眼鏡欄位不呼叫（`hud/powerdisplay.lua` 的 `cached`），I/O、5 分、1 小時平均依時間算，充電動畫因此每秒一格；HUD 流體清單每 10 秒；電力控制紅石每 5 秒檢查；自動補貨下單檢查每 10 秒一輪。
+- 主迴圈每圈結尾 `os.sleep()`（約 1 tick），模組都沒設 `interval`、每圈都被呼叫，所以各模組自己用 `computer.uptime()` 節流（使用者要求，不要每圈碰元件）：電力緩衝每 `powerReadInterval`（2）秒讀一次（使用者同意降頻；HUD 的 I/O 每 5 秒一窗，2 秒才不會有窗口沒新讀值）、之間沿用上次讀值（`server/power.lua`）；HUD 電力條每 1 秒、數字沒變的眼鏡欄位不呼叫（`hud/powerdisplay.lua` 的 `cached`），I/O、5 分、1 小時平均依時間算，充電動畫因此每秒一格；HUD 流體清單每 10 秒（v1.95 起眼鏡卡片停用，HUD 只有機器投影，每 2 秒）；電力控制紅石每 5 秒檢查；自動補貨下單檢查每 10 秒一輪。
 - 耗時：`core/runtime.lua` 記每個模組每輪 `update` 的耗時（`runtime.timing(id)` = 上次與 60 秒內最長，`computer.uptime()`，含非 direct 呼叫等的 tick），說明分頁顯示；模組有 `getTimings()` 時接在後面（區網連線：各步驟上次耗時，`namespace.stepTimes`）。一個模組耗時超過 0.05 秒，接下一個之前先 `os.sleep(0)` 處理排隊的點擊。
 - 數字輸入框（`gui.numberInput`）：Enter、Tab 或點框外都套用目前的數字（使用者要求）；輸入時 `renderer.setFocus()` 不處理其他點擊，結束輸入的那一下點擊之後重新 push，按鈕拿得到新數字。
 - 沒設定過 `isMain`（nil）的主機一律當子主機並存檔（使用者決定）：舊版廣播 `are_you_the_main_server`、沒人回就自動當 Main，輪流重開時會多出一台 Main。要當 Main 只能勾設定頁的勾選框。
@@ -93,7 +93,8 @@
   - LSC 的儲存、容量、損耗、輸入、輸出、無線仍用行號（[2]、[5]、[7]、[8]、[9]、[23]），目前對得上；之後可改成關鍵字。
 - 電力緩衝（藍波頓／電池箱）只在電力控制設定頁選（使用者定案：讀藍波頓統一歸電力控制，區網連線設定頁不再列）：值仍是 `serverData.powerAddress`，電力控制透過 `server.getPowerAddress`／`setPowerAddress`（立刻存檔）／`powerCandidates`（適配器上的 `gt_machine`、`gt_batterybuffer`）／`powerReading` 改；讀值與回報 Main 仍在 `server/power.lua`，但只在本機啟用電力控制時讀（沒啟用就不讀、不回報）。沒啟用區網連線時，電力控制只顯示提示。
 - 電力監控面板（`lib/graphics/powerPanel.lua`，照定案草稿 artifact「Daedalus 電力監控模擬」）：外框「電力」，總儲電＋長條、輸入／輸出／淨流量＋充滿或耗盡預估、無線 EU、各主機（燈號：運作綠、維修紅、停用黃、離線灰；類型 LSC／電池箱；本機、經 N 層中繼）、總儲電近 2 小時歷史圖（高／低）。淨流量（總計與各主機）用 30 秒平均（EMA，120 秒沒讀值就重來），充滿／耗盡預估以 10 分鐘為一格（不到 10 分寫「10分內」），數字才不會每次跳。版面依大小：寬 ≥ 130 左總計右各主機、≥ 120 表格、≥ 90 兩欄卡片、更窄時每台 3 列或 1 列。只用 feed 的 `power`（`{total, sources（含 depth）, history}`），歷史是 `server/power.lua` 每 30 秒取一點、留 240 點（Main 用加總，其他主機用本機讀值），不存檔。電力控制模組的「電力監控」畫面（`windowButton`／`monitorView`，經 `panelMonitor.open("power", …)`，沒有區網連線時畫面寫要先啟用）與多螢幕的「電力」面板都用它。模組「開啟畫面」開的 `panelMonitor`（機器、電力）也由主迴圈 tick（`panelMonitor.isOpen()`）。
-- HUD 電力顯示每副眼鏡設定 `powerSource`（`All`、`Cycle` 或來源名稱，存在 `settings/hudConfig`），速率與平均值依來源各自計算。
+- HUD（AR 眼鏡，`hud/init.lua`；機器資訊規格 2026-12-18 定案，Claude Doc「Daedalus 機器資訊規格」）：眼鏡畫面先不放任何卡（電力、流體、工具列、通知都不畫，`hud/powerdisplay.lua` 等程式碼與存檔欄位 `powerSource` 等留著，之後要再接回來）；機器資訊只投影在每台機器上方（`hud/machineLabels.lua`：兩行浮空字 `addFloatingText`，名稱＋狀態（`machinePanel.describe` 的分類與顏色）、近 1 小時忙碌率與平均 EU/t（`machinePanel.formatEU`），每 2 秒、文字或位置變了才呼叫眼鏡）。AR 眼鏡統一綁 Main：只有 Main 畫，資料用 Main 的 `server.feed({"machines"})`（含子主機）；子主機啟用 HUD 時 `getStatus` 回「子主機」、不畫，剛從 Main 改成子主機時清掉已畫的。OpenGlasses 的 `set3DPos` 相對於眼鏡終端方塊，OC 讀不到終端自己的座標，所以每個終端在設定頁手填 `termX/termY/termZ`（`settings/hudConfig`），另有 `labels`（開關）、`labelHeight`（預設 2 格）、`labelSize`（預設 10 ＝縮放 0.1）；沒填座標不投影、清單顯示「沒填座標」。每次開機與存設定時 `removeAll` 一次（拿掉舊版的卡片）。行距（縮放 × 3 格）與字級未在遊戲內核對。
+- 機器座標（`server/machines.lua` 的 `locate`）：`known-machines` 有三個數字的座標（舊的定位機器人流程）就用它，否則向機器問一次 `getCoordinates()`（每台每次開機一次，失敗 300 秒後再試，不存檔；回傳三個數字或 `{x, y, z}` 都收，未 dump）。座標放進機器狀態的 `location`，第一次拿到時也算「狀態變了」送給上層，Main 才投影得到子主機的機器；feed 的 `machines` 帶 `location`。
 
 ## 主選單（`configuration/menu.lua`）
 
@@ -175,6 +176,7 @@
 
 ## 機器顯示忙碌率
 
+- 平均 EU/t（機器資訊規格定案）：和忙碌率共用同一次取樣、同樣 1 分／10 分／1 時（`e1`、`e10`、`eh1`），兩次取樣之間的 EU 估成「這次讀到的 EU/t（`probablyUses`，不運轉算 0）× 兩次取樣之間的 tick 數」，用同一個依間隔加權的 EMA，所以存的就是平均 EU/t（不存總 EU）；保存比照忙碌率。回報 `modules.displays.machineDisplay` 每台多帶整數 `e1/e10/eh1`（子主機自己算好送 Main），feed 的 `machines` 帶 `eu10`、`euH1`；機器面板寬版每台那一行在最右邊顯示近 1 小時平均 EU/t（黃字，欄寬不夠時省略忙碌率長條）。
 - 每台存 1 分、10 分、1 小時三個 EMA（`alpha = 1 - exp(-dt/週期)`），不存歷史、不存檔；只取本機機器（狀態沒有 `source` 的）。子主機的機器在 Main 上沒有本機統計，改讀那台子主機回報的 `modules.displays.machineDisplay`（整數百分比，換回 0～1；子主機要啟用機器顯示才有）。
 - 主機狀態（給監控牆）：模組回報 `server` 除了機器清單，還有 `_host`（位址不會以 `_` 開頭）：`parent`（上層主機名稱）、`mode`、`depth`、`errors`（`runtime.errors()`：載入失敗 `load` 與 300 秒內的執行錯誤 `run`，訊息截 200 字）、`components`（`{count, limit, bus}`；`limit` = CPU／APU 階數算出的 8／12／16 加主機設定頁「元件匯流排」手填值，CPU 認不出時為 nil；`lib/utils/components-limit.lua`，`getDeviceInfo` 的 product 寫法未 dump 核對）。
 - 子主機的機器（`server/remote-machines.lua`）：每台主伺服器把自己讀的機器以模組回報 `server` = `{[位址] = 名稱}` 送出（有變才送）；Main 依這份清單列出子主機目前的機器（`state.allMachines()`，機器顯示選單名稱後面帶「@主機名」），清單裡沒有的、或那台主機過時（90 秒）的，就從 `statuses.multiblocks` 移除。不做「失聯」狀態、不保留舊資料，子主機的機器狀態也不存檔（使用者決定：子主機看到什麼就傳什麼）。沒送清單的舊版子主機，機器在它還有回報時保留。

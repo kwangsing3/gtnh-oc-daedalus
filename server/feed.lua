@@ -3,7 +3,8 @@
 --the rest from the main server through server/downlink.lua (display hosts).
 --Keys:
 --  "hosts"                  topology-view collect() list: {{node = {...}, depth}, ...}
---  "machines"               {{address, name, source, state, problems, active, m10, stuck}, ...} sorted by name
+--  "machines"               {{address, name, source, state, problems, active, m10, h1, eu10, euH1, stuck, location}, ...}
+--                           sorted by name; eu10／euH1 = 近 10 分／1 小時平均 EU/t，location = {x, y, z} 或 nil
 --  "power"                  {total = powerTotal, sources = powerSources}
 --  "index"                  {{host = name, modules = {module paths with report data}}, ...} for the panel menu
 --  "report|<host>|<module>" that host's module report data (the table the module publishes)
@@ -70,7 +71,10 @@ return function(namespace, deps)
                     active = status.active,
                     m10 = tonumber(util.m10), -- 忙碌率 0～100（machinePanel 也收 0～1）
                     h1 = tonumber(util.h1),
-                    stuck = util.stuck
+                    eu10 = tonumber(util.e10), -- 平均 EU/t（機器顯示回報，子主機自己算好送來）
+                    euH1 = tonumber(util.eh1),
+                    stuck = util.stuck,
+                    location = status.location or machine.location
                 })
             end
         end

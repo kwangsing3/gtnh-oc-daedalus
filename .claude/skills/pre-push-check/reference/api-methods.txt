@@ -241,6 +241,7 @@ getBindPlayers
 getID
 getScale
 removeAll
+removeObject   # 依 getID() 移除一個物件（hud/notifications.lua、hud/machineLabels.lua）
 set3DPos
 setAlpha
 setColor
