@@ -41,8 +41,12 @@ jobs:
       - name: Read version
         id: version
         run: echo "version=$(grep -o '[0-9][0-9.]*' nidas_version.lua | head -n 1)" >> "$GITHUB_OUTPUT"
+      # 舊的 Release 與 tag 都刪掉（沒有 Release 時 --cleanup-tag 不會刪 tag：fork 帶來的舊 tag 曾讓新的
+      # Release 掛在 2022 的 commit 上，created_at 跟著變舊、releases 清單前 30 筆查不到）
       - name: Remove previous master build
-        run: gh release delete auto-release-master --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
+        run: |
+          gh release delete auto-release-master --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/auto-release-master" || true
         env:
           GH_TOKEN: ${{ secrets.RELEASE_SECRET }}
       # body 裡的 daedalus-version= 給 setup.lua 讀（開發版代號 master-<版本>@<commit 前 7 碼>），不要改格式

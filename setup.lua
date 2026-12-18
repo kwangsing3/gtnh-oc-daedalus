@@ -16,6 +16,8 @@
 
 local repo = "kwangsing3/gtnh-oc-daedalus"
 local releasesApi = "https://api.github.com/repos/" .. repo .. "/releases?per_page=30"
+-- 開發版另外直接查（releases 清單依 commit 日期排，不保證在前 30 筆）
+local masterApi = "https://api.github.com/repos/" .. repo .. "/releases/tags/auto-release-master"
 local downloadBase = "https://github.com/" .. repo .. "/releases/download/"
 local latestDownload = "https://github.com/" .. repo .. "/releases/latest/download/NIDAS.tar"
 
@@ -84,15 +86,6 @@ local function latestTag(dev)
         local segment = body:sub(finish + 1, nextStart - 1)
         local draft = segment:match('"draft"%s*:%s*(%a+)') == "true"
         local prerelease = segment:match('"prerelease"%s*:%s*(%a+)') == "true"
-        -- 開發者模式也看 master 最新的開發版（附了安裝包、內文有版本與 commit 才算）
-        if dev and tag == masterTag and not draft and segment:find("NIDAS.tar", 1, true) then
-            local version = segment:match("daedalus%-version=([%d%.]+)")
-            local commit = segment:match('"target_commitish"%s*:%s*"(%x+)"')
-            if version and commit and #commit >= 7 then
-                local id = "master-" .. version .. "@" .. commit:sub(1, 7)
-                if newerTag(id, best) then best = id end
-            end
-        end
         local usable = not draft and tag:sub(1, 13) ~= "auto-release-" and tag:match("%d") ~= nil
         if usable then
             if isDevTag(tag) then
@@ -103,6 +96,19 @@ local function latestTag(dev)
         end
         if usable and newerTag(tag, best) then best = tag end
         position = nextStart
+    end
+    -- 開發者模式也看 master 最新的開發版（附了安裝包、內文有版本、不是草稿才算）；查不到就只看 tag
+    if dev then
+        local master = fetch(masterApi)
+        if master and master:find('"tag_name"%s*:%s*"' .. masterTag .. '"') and master:find("NIDAS.tar", 1, true)
+            and master:match('"draft"%s*:%s*(%a+)') ~= "true" then
+            local version = master:match("daedalus%-version=([%d%.]+)")
+            local commit = master:match('"target_commitish"%s*:%s*"(%x+)"')
+            if version and commit and #commit >= 7 then
+                local id = "master-" .. version .. "@" .. commit:sub(1, 7)
+                if newerTag(id, best) then best = id end
+            end
+        end
     end
     if best == nil then return nil, "找不到可安裝的 Release" end
     return best
