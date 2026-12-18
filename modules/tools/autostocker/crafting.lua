@@ -1,7 +1,7 @@
 -- 自動補貨的下單邏輯（從 modules/tools/autostocker.lua 拆出來；那邊只留畫面、設定與存檔）：
 -- 挑 CPU、查庫存、下單、追蹤完成／逾時取消、回報給 Main、多台主機協調（autostockerLease.lua）。
 -- local crafting = require("modules.tools.autostocker.crafting")(shared)
---   shared.config            設定表（enabled、timeoutMinutes、reservedCpus、batchPercent）
+--   shared.config            設定表（enabled、stuckMinutes、batchPercent、maxCpus）
 --   shared.stockingLevels()  目前的目標量表（讀檔時會換成新的表，所以用函式取）
 --   shared.meInterface()     ME 元件或 nil
 --   shared.resolvePattern(k) 樣板或 nil；shared.forgetPattern(k) 清掉快取
@@ -13,6 +13,7 @@ local colors = require("lib.graphics.colors")
 local gui = require("lib.graphics.gui")
 local report = require("lib.utils.report")
 local cpuLib = require("lib.utils.cpus")
+local itemKey = require("modules.tools.autostocker.itemKey")
 local lease = require("modules.tools.autostockerLease")
 
 return function(shared)
@@ -94,8 +95,8 @@ end
 
 -- 挑 CPU 交給 AE（使用者定案：AE 設成「仅限玩家」的 CPU 不用）。OC 指定 CPU 名稱下單時，AE 不檢查 CPU 的
 -- 允許模式（GTNH AE2 的 CraftingGridCache.submitJob 只在沒指定 CPU 時檢查），也只取第一台同名的；
--- 不指定時 AE 自己挑：空閒、放得下、不是「仅限玩家」的，協處理器多、容量大的優先（prioritizePower）。
--- 所以下單一律不指定 CPU。getCpus() 讀不到允許模式，只用來看還有沒有空閒的 CPU。
+-- 不指定時 AE 自己挑：空閒、放得下、不是「仅限玩家」的；prioritizePower = false 時協處理器少、容量小的優先。
+-- 所以下單一律不指定 CPU，也不逐台試；保留給玩家的 CPU 請在遊戲裡設成「仅限玩家」。getCpus() 讀不到允許模式，只用來看還有沒有空閒的 CPU。
 -- 回傳 true／false（有沒有空閒的 CPU）與下單前忙碌的 CPU（[索引] = true，認 CPU 用），讀不到 CPU 時回傳 nil。
 local function anyFreeCpu()
     local me = meInterface()
@@ -119,51 +120,70 @@ end
 -- 同時有多台變忙（同一輪下了好幾張、或玩家剛好也下單）時，才用物品比對分（CPU 物件的 finalOutput、
 -- pendingItems、activeItems，回傳格式未 dump，用 label＋damage）；還分不出就不猜，逾時只提示手動取消。
 -- 認到之後每輪看那台：被看到空閒或名稱／容量／協處理器變了，就是單已結束（不再取消它）。
-local function patternParts(pattern)
-    local label, damage = string.match(pattern, "^(.*)|(%-?%d+)$")
-    return label or pattern, tonumber(damage)
+-- 物品比對一律經 itemKey.matches：新格式的鍵比內部名稱＋damage，舊鍵比名稱＋damage
+local function cpuCall(entry, method)
+    if type(entry) ~= "table" or entry.cpu == nil then return nil end
+    local okGet, fn = pcall(function() return entry.cpu[method] end)
+    if not okGet or fn == nil then return nil end
+    local ok, result, why = pcall(fn)
+    if ok and type(result) == "table" then return result end
+    return nil, ok and why or result
 end
-local function stackMatches(stack, label, damage)
-    if type(stack) ~= "table" or stack.label ~= label then return false end
-    return damage == nil or stack.damage == nil or tonumber(stack.damage) == damage
-end
-local function cpuMakes(entry, pattern)
-    if type(entry) ~= "table" or entry.cpu == nil then return false end
-    local label, damage = patternParts(pattern)
-    for _, method in ipairs({"finalOutput", "pendingItems", "activeItems"}) do
-        local okGet, fn = pcall(function() return entry.cpu[method] end)
-        if okGet and fn ~= nil then
-            local ok, result = pcall(fn)
-            if ok and type(result) == "table" then
-                if stackMatches(result, label, damage) then return true end
-                for _, stack in ipairs(result) do
-                    if stackMatches(stack, label, damage) then return true end
-                end
-            end
-        end
+local function listHas(result, pattern)
+    if type(result) ~= "table" then return false end
+    if itemKey.matches(result, pattern) then return true end
+    for _, stack in ipairs(result) do
+        if itemKey.matches(stack, pattern) then return true end
     end
     return false
 end
--- 重複下單檢查（使用者要求）：有忙碌的 CPU 最後產物（finalOutput）就是這個物品（玩家或別的系統下的），
--- 這一輪不下。只看 finalOutput，不看 pending／active（那是中間產物，會誤擋）。那台 CPU 沒接合成監控器時
--- 讀不到（回 nil, "No crafting monitor"），就照常下單。finalOutput 的回傳格式照原始碼（一般物品表），未 dump。
-local function finalOutputOf(entry)
-    if type(entry) ~= "table" or entry.cpu == nil then return nil end
-    local okGet, fn = pcall(function() return entry.cpu.finalOutput end)
-    if not okGet or fn == nil then return nil end
-    local ok, stack = pcall(fn)
-    if ok and type(stack) == "table" then return stack end
-    return nil
+local function cpuMakes(entry, pattern)
+    for _, method in ipairs({"finalOutput", "pendingItems", "activeItems"}) do
+        if listHas(cpuCall(entry, method), pattern) then return true end
+    end
+    return false
 end
+-- 重複下單檢查（照 AE2FC 等級維持器：同一物品已經在任何 CPU 上合成就不下；玩家手動下的也算）。
+-- 每次下單前都掃一遍 getCpus()，不靠這台記憶體裡的追蹤，所以世界存檔、OC 重開機後也不會重複下單。
+-- 先看最後產物（finalOutput）；那台 CPU 沒接合成監控器讀不到（nil, "No crafting monitor"）時，退回看
+-- 等著做／正在做的物品（pendingItems、activeItems）有沒有它：那裡也有中間產物，別的單用到這個物品當材料時
+-- 會等那張做完才補，寧可晚補也不重複佔 CPU。回傳格式照原始碼（物品表），未 dump。
 local function busyMaking(list, pattern)
-    local label, damage = patternParts(pattern)
     for i = 1, #(list or {}) do
         local entry = list[i]
-        if type(entry) == "table" and entry.busy and stackMatches(finalOutputOf(entry), label, damage) then
-            return entry.name ~= nil and entry.name ~= "" and entry.name or ("#" .. i)
+        if type(entry) == "table" and entry.busy then
+            local final = cpuCall(entry, "finalOutput")
+            local making
+            if final ~= nil then
+                making = itemKey.matches(final, pattern)
+            else
+                making = listHas(cpuCall(entry, "pendingItems"), pattern) or listHas(cpuCall(entry, "activeItems"), pattern)
+            end
+            if making then
+                return entry.name ~= nil and entry.name ~= "" and entry.name or ("#" .. i)
+            end
         end
     end
     return nil
+end
+
+-- 進度（判斷卡住用）：CPU 裡等著做、正在做、存著的物品總數；三個都讀不到回傳 nil。
+-- 數字有變就是有進度（做好一步、材料送回 CPU 都會變）。回傳格式未 dump：有 size 加 size，沒有就算筆數。
+local function cpuProgress(entry)
+    local parts, any = {}, false
+    for _, method in ipairs({"pendingItems", "activeItems", "storedItems"}) do
+        local result = cpuCall(entry, method)
+        local total = 0
+        if result ~= nil then
+            any = true
+            for _, stack in ipairs(result) do
+                total = total + (type(stack) == "table" and tonumber(stack.size) or 1)
+            end
+        end
+        table.insert(parts, tostring(total))
+    end
+    if not any then return nil end
+    return table.concat(parts, ":")
 end
 local duplicateLoggedAt = {} -- [物品鍵] = 上次提示的時間
 
@@ -215,18 +235,29 @@ local function identifyCpus(list)
             local entry = list[t.cpuIndex]
             if type(entry) ~= "table" or not entry.busy or cpuFingerprint(entry) ~= t.cpuFingerprint then
                 t.cpuEnded = true
+            else
+                --卡住改看進度（取代固定 50 分鐘）：那台 CPU 的剩餘數量有變就記下時間
+                local progress = cpuProgress(entry)
+                if progress == nil then
+                    t.progressUnknown = true
+                elseif progress ~= t.progress then
+                    t.progress, t.progressAt, t.progressUnknown = progress, computer.uptime(), nil
+                end
             end
         end
     end
 end
 local planSeconds = 60 -- 下單後這麼久內被取消或失敗，當成 AE 排不進去（沒有可用的 CPU 或缺料）
 
--- 依名稱＋damage 向 ME 查目前庫存，查不到當 0
+-- 依內部名稱＋damage 向 ME 查目前庫存，查不到當 0
 local function storedAmount(pattern)
-    local entry = resolvePattern(pattern)
-    local name = entry and entry.name
+    local _, damage, name = itemKey.parse(pattern)
+    if name == nil then
+        local entry = resolvePattern(pattern)
+        name = entry and entry.name
+    end
     if name == nil then return nil end
-    local damage = tonumber(string.match(pattern, "|(%-?%d+)$")) or 0
+    damage = damage or 0
     local me = meInterface()
     if me == nil then return nil end
     local ok, item = pcall(me.getItemInNetwork, {name = name, damage = damage})
@@ -240,8 +271,8 @@ local function storedAmount(pattern)
     return 0
 end
 
--- 取消卡住的單：只取消這台下單時指定名稱的 CPU。
--- 沒有指定 CPU 的單不取消：用物品名稱找 CPU 可能取消到別台主機或玩家手動下的同一物品的單。
+-- 取消卡住的單：只取消認出來的那台 CPU（identifyCpus）。
+-- 認不出的單不取消：用物品名稱找 CPU 可能取消到別台主機或玩家手動下的同一物品的單。
 local function cancelStuckJob(tracker)
     if tracker.cpuIndex == nil or tracker.cpuEnded then return false end
     local me = meInterface()
@@ -252,6 +283,9 @@ local function cancelStuckJob(tracker)
     --同一台（名稱、容量、協處理器沒變）、從認到起一直在忙才取消
     if type(entry) ~= "table" or not entry.busy or entry.cpu == nil then return false end
     if cpuFingerprint(entry) ~= tracker.cpuFingerprint then return false end
+    --讀得到最後產物而且不是這個物品：那台已經在做別張單（玩家的），不取消
+    local final = cpuCall(entry, "finalOutput")
+    if final ~= nil and not itemKey.matches(final, tracker.pattern) then return false end
     local okCancel, canceled = pcall(entry.cpu.cancel)
     return okCancel and canceled
 end
@@ -289,7 +323,6 @@ local function markFailed(pattern, amount, why)
 end
 
 local capLoggedAt = -math.huge
-local noCpuUntil = -math.huge -- AE 回「沒有可用的 CPU」後這段時間不下單
 local function requestCraft(pattern, amount)
     --同時最多佔用 maxCpus 台（0 = 不限）：追蹤中的單一張佔一台，滿了這一輪剩下的等下一輪
     local cap = math.floor(tonumber(config.maxCpus) or 4)
@@ -299,10 +332,6 @@ local function requestCraft(pattern, amount)
             capLoggedAt = computer.uptime()
             printLog("已佔用 " .. cap .. " 台 CPU（設定的上限），其他等做完再下")
         end
-        return
-    end
-    if computer.uptime() < noCpuUntil then
-        cpuBusyRound = true
         return
     end
     local free, busyBefore, cpuList = anyFreeCpu()
@@ -325,8 +354,10 @@ local function requestCraft(pattern, amount)
     end
     local entry = resolvePattern(pattern)
     if entry == nil then return end
-    -- 不指定 CPU（見上方 anyFreeCpu 的說明）；第二個參數 prioritizePower = true：協處理器多、容量大的優先
-    local ok, tracker, requestError = pcall(entry.request, amount, true)
+    -- 不指定 CPU，交給 AE 挑（見上方 anyFreeCpu 的說明）。第二個參數 prioritizePower = false：AE 挑
+    -- 協處理器最少、容量最小、放得下的那台（照 AE2FC 等級維持器），大 CPU 留給玩家的大單。
+    -- AE 沒有可用的 CPU 時單子會失敗（missing resources?），下一輪（10 秒）再試，不另外等。
+    local ok, tracker, requestError = pcall(entry.request, amount, false)
     -- 出錯或回傳 nil（request 正常回傳 nil, 錯誤訊息 時 pcall 仍算成功）：樣板可能被拿掉，下次重新查
     if not ok or tracker == nil then
         shared.forgetPattern(pattern)
@@ -340,7 +371,7 @@ local function requestCraft(pattern, amount)
         return
     end
     table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, startTime = computer.uptime(), amount = amount,
-        busyBefore = busyBefore})
+        busyBefore = busyBefore, progressAt = computer.uptime()})
     currentlyCrafting[pattern] = amount
     printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern), colors.green)
     if failures[pattern] then failures[pattern] = false end
@@ -355,14 +386,27 @@ local itemsPerCycle = 10
 local checkInterval = 10
 local lastRoundAt = -math.huge
 local pendingChecks = {}
+-- 起點輪流換（照 AE2FC 等級維持器）：清單依物品鍵排好，每輪從上一輪起點的下一項開始。
+-- 一輪常常查到一半就停（CPU 滿、達到最多佔用台數），以前順序固定，排在後面的項目可能一直輪不到；
+-- 某項一直失敗也不會每輪都排在最前面。pendingChecks 從尾端取，所以倒著放。
+local roundStart = 0
 local function startRound()
     pendingChecks = {}
     cpuBusyRound = false
+    local labels = {}
     for label, level in pairs(shared.stockingLevels()) do
         if type(level) == "number" and level > 0 then
-            table.insert(pendingChecks, label)
+            table.insert(labels, label)
         end
     end
+    table.sort(labels)
+    local n = #labels
+    if n == 0 then return end
+    roundStart = roundStart % n
+    for i = 1, n do
+        pendingChecks[n - i + 1] = labels[(roundStart + i - 1) % n + 1]
+    end
+    roundStart = roundStart + 1
 end
 local function doCraftingTasks()
     if cpuBusyRound then pendingChecks = {} return end
@@ -410,18 +454,21 @@ local function checkFinishedTasks()
             local okDone, done = pcall(tracker.tracker.isDone)
             local why = failedReason(tracker.tracker)
             if why and not done then canceled = true end --計畫失敗：照被取消處理（換 CPU 或記失敗）
-            local elapsed = computer.uptime() - (tracker.startTime or computer.uptime())
-            local timeoutSeconds = (tonumber(config.timeoutMinutes) or 50) * 60
+            local now = computer.uptime()
+            local elapsed = now - (tracker.startTime or now)
+            --卡住：認出的那台 CPU 剩餘數量（identifyCpus 的 cpuProgress）stuckMinutes 分鐘沒變（0 = 不取消）。
+            --認不出 CPU 或讀不到進度就無法判斷，只在同樣久之後提示一次，不取消。
+            local stuckSeconds = (tonumber(config.stuckMinutes) or 20) * 60
+            local stalled = stuckSeconds > 0 and now - (tracker.progressAt or tracker.startTime or now) > stuckSeconds
             if not okCanceled or not okDone then
                 printLog("追蹤失敗，移除："..getName(tracker.pattern), colors.red)
                 record(tracker.pattern, "lost", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif canceled and elapsed < planSeconds and why and why:find("missing resources?", 1, true) then
-                --AE 找不到可用的 CPU（都在忙、仅限玩家或放不下）：不是缺料，不冷卻，紀錄寫「沒CPU」，60 秒內不再下單
+                --AE 找不到可用的 CPU（都在忙、仅限玩家或放不下）：不是缺料，紀錄寫「沒CPU」，下一輪再試
                 printLog("沒有可用的 CPU："..getName(tracker.pattern), colors.yellow)
                 record(tracker.pattern, "nocpu", tracker.amount, why)
-                noCpuUntil = computer.uptime() + 60
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
             elseif canceled and elapsed < planSeconds then
@@ -443,19 +490,21 @@ local function checkFinishedTasks()
                 record(tracker.pattern, "done", tracker.amount)
                 currentlyCrafting[tracker.pattern] = 0
                 table.remove(requestTrackers, i)
-            elseif timeoutSeconds > 0 and elapsed > timeoutSeconds and not tracker.timedOut then
-                if cancelStuckJob(tracker) then
-                    printLog("逾時取消 "..getName(tracker.pattern), colors.red)
+            elseif stalled and not tracker.timedOut then
+                local minutes = math.floor(stuckSeconds / 60)
+                if tracker.cpuIndex == nil or tracker.progressUnknown then
+                    --看不到進度：不知道是不是卡住，只提示一次（不記成逾時，面板不會標紅）
+                    printLog((tracker.cpuIndex == nil and "認不出是哪台 CPU" or "讀不到 CPU 進度") .. "，" .. minutes ..
+                        " 分鐘了還沒做完，卡住請手動取消 " .. getName(tracker.pattern), colors.yellow)
+                    tracker.timedOut = true
+                elseif cancelStuckJob(tracker) then
+                    printLog("卡住 " .. minutes .. " 分鐘沒進度，已取消 "..getName(tracker.pattern), colors.red)
                     record(tracker.pattern, "timeout", tracker.amount)
                     currentlyCrafting[tracker.pattern] = 0
                     table.remove(requestTrackers, i)
                 else
-                    -- 認不出是哪台 CPU，或那台已經不是這張單：只提示一次，不猜、不重複取消
-                    if tracker.cpuIndex == nil then
-                        printLog("逾時，認不出是哪台 CPU，請手動取消 "..getName(tracker.pattern), colors.red)
-                    else
-                        printLog("逾時但無法取消 "..getName(tracker.pattern), colors.red)
-                    end
+                    -- 那台已經不是這張單或取消失敗：只提示一次，不猜、不重複取消
+                    printLog("卡住但無法取消 "..getName(tracker.pattern), colors.red)
                     record(tracker.pattern, "timeoutKept", tracker.amount)
                     tracker.timedOut = true
                 end
@@ -538,18 +587,17 @@ local function currentNetwork()
         networkReadAt = now
         local list = cpuLib.list(meInterface())
         networkId = list and lease.networkFromCpus(list) or nil
-        -- CPU 概況（監控面板）：自動補貨用掉幾台、空閒、玩家保留幾台（其中使用中）
+        -- CPU 概況（監控面板）：自動補貨用掉幾台、空閒、其他人用
         if list then
             --AE 自己挑 CPU，不知道哪台是補貨用的：補貨用掉幾台＝追蹤中的單數，忙碌的其他台算「其他人用」。
-            --「玩家保留」只算設定頁「保留CPU」開頭相符的名稱（AE 的「仅限玩家」讀不到）。
-            local reserved = cpuLib.reservedSet(config.reservedCpus)
+            --保留給玩家的 CPU 改在遊戲裡設成「仅限玩家」（OC 讀不到這個設定），舊的「保留CPU」設定不再使用，
+            --所以 reserved 一律是 0（面板 reserved 為 0 時不顯示那一項）。
             local summary = {stock = 0, free = 0, reserved = 0, reservedBusy = 0, other = 0}
             local busy = 0
             for i = 1, #list do
                 local entry = list[i]
-                if entry.name and reserved[entry.name] then
-                    summary.reserved = summary.reserved + 1
-                    if entry.busy then summary.reservedBusy = summary.reservedBusy + 1 end
+                if type(entry) ~= "table" then
+                    -- 略過
                 elseif not entry.busy then
                     summary.free = summary.free + 1
                 else
@@ -573,6 +621,22 @@ end
 
 function crafting.stop()
     lease.stop()
+end
+
+-- 舊物品鍵轉成新格式（autostocker.lua 開機轉換時呼叫）：追蹤中的單與各項狀態跟著換鍵，
+-- 轉換前下的單才不會被當成沒在做而重下。
+function crafting.renameKey(old, new)
+    if old == new then return end
+    for _, map in ipairs({currentlyCrafting, lastStored, failures, filling, duplicateLoggedAt}) do
+        if map[old] ~= nil and map[new] == nil then map[new] = map[old] end
+        map[old] = nil
+    end
+    for _, t in ipairs(requestTrackers) do
+        if t.pattern == old then t.pattern = new end
+    end
+    for i = #pendingChecks, 1, -1 do
+        if pendingChecks[i] == old then table.remove(pendingChecks, i) end
+    end
 end
 
 

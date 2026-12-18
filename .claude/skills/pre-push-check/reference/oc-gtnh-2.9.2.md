@@ -48,7 +48,7 @@
 | `allItems()` | 迭代器（注魔用） | 未核對 |
 | `store(filter, 資料庫位址[, 起始格[, 數量]])` | 把符合的物品存進資料庫元件 | 原始碼／文件 |
 | `getFluidsInNetwork()`、`getFluidInNetwork([名稱 或 detail])` | 流體清單 | 遊戲內（前者） |
-| `getCraftables([filter])` | Craftable 清單 | 遊戲內 |
+| `getCraftables([filter])` | Craftable 清單。filter 比對樣板產物的物品表欄位；自動補貨用 `{name, damage}`（內部名稱，v1.94 起），查不到退回 `{label, damage}` 再比對 `getStack().name`（`{name}` 過濾在遊戲內尚未核對） | 遊戲內（label 過濾） |
 | `getCraftable(detail, type)` | 單一 Craftable，沒有樣板回 nil | 原始碼／文件 |
 | `getCpus()` | CPU 清單，每筆 `{name, storage, coprocessors, busy, cpu}`（`storage` 是可用容量）。**讀不到 CPU 的允許模式（仅限玩家／仅限自動）**。名稱可以重複、可以是空的 | 遊戲內 |
 | `getAvgPowerInjection()`、`getAvgPowerUsage()`、`getIdlePowerUsage()`、`getStoredPower()`、`getMaxStoredPower()` | ME 網路電力（AE/t，儲存量為 AE）。自動補貨每 10 秒讀一次回報；方法不在時略過 | 原始碼／文件（未 dump） |
@@ -86,7 +86,7 @@
 
 - `request` 是非同步的：另一條執行緒算計畫（`isComputing` = true），算完才在伺服器執行緒 `submitJob` 送到 CPU。剛下單時 `getCpus()` 裡那台 CPU 還是空閒。
 - 指定 `cpuName`：取 CPU 清單裡**第一台**同名的（`collectFirst`，不看忙不忙），而且**不檢查允許模式**，「仅限玩家」的也會被用。那台忙或放不下時 `submitJob` 回 null，`hasFailed` = `true, "request failed (missing resources?)"`。
-- 不指定 `cpuName`：AE 自己挑。條件：已成形、空閒、可用容量放得下；機器（OC）來源不用「仅限玩家」（ONLY_PLAYER）的，玩家來源不用「仅限自動」（ONLY_NONPLAYER）的。`prioritizePower = true` 時協處理器多的優先，再來容量大的，再依名稱。找不到可用的 CPU 一樣是 `"request failed (missing resources?)"`。
+- 不指定 `cpuName`：AE 自己挑。條件：已成形、空閒、可用容量放得下；機器（OC）來源不用「仅限玩家」（ONLY_PLAYER）的，玩家來源不用「仅限自動」（ONLY_NONPLAYER）的。`prioritizePower = true` 時協處理器多的優先，再來容量大的，再依名稱；`false` 時反過來，協處理器少、容量小（放得下）的優先（自動補貨 v1.94 起用 `false`，照 AE2FC 等級維持器）。找不到可用的 CPU 一樣是 `"request failed (missing resources?)"`。
 - 計畫算不出來（缺料等）時 future 被取消：`"request failed (missing resources)"`（沒有問號）。
 - 自動補貨的做法（不指定 CPU、認出 AE 挑的 CPU 來做逾時取消）寫在 CLAUDE.md「自動補貨」。
 

@@ -12,6 +12,7 @@ local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
 local report = require("lib.utils.report")
 local hostname = require("lib.utils.hostname")
+local itemKey = require("modules.tools.autostocker.itemKey")
 
 local craftablesList = {}
 local patternEpoch = 0 -- 樣板清單每改一次 +1（選樣板的型態分類據此重算）
@@ -22,11 +23,12 @@ local currentConfigWindow = {}
 local initialized = false
 local editor -- 補貨編輯頁（modules/tools/autostocker/editor.lua），檔案後面載入
 local function inView() return editor ~= nil and editor.isOpen() end
--- enabled：是否自動下單；timeoutMinutes：單子卡住超過這麼多分鐘就自動取消；
--- reservedCpus：保留給玩家下單的 CPU 名稱，逗號分隔，自動補貨不會用；
+-- enabled：是否自動下單；stuckMinutes：單子的 CPU 剩餘數量這麼多分鐘沒變（卡住）就自動取消（0 = 不取消）；
+-- 舊存檔的 timeoutMinutes（固定 50 分鐘逾時）與 reservedCpus（保留 CPU）已不再使用：保留給玩家的 CPU
+-- 改在遊戲裡設成「仅限玩家」，AE 挑 CPU 時就不會用它。
 -- batchPercent：每次最多下目標量的幾 %（使用者要求，預設 2），不夠的下一輪再補到滿
 -- maxCpus：同時最多佔用幾台 CPU（0 = 不限），其他留給玩家
-local config = {enabled = true, timeoutMinutes = 50, reservedCpus = "", batchPercent = 2, maxCpus = 4}
+local config = {enabled = true, stuckMinutes = 20, batchPercent = 2, maxCpus = 4}
 local configName = "autostockerConfig"
 
 local function loadConfig()
@@ -184,7 +186,10 @@ end
 local function loadPatternCache()
     local saved = settings.load(patternCacheName, nil)
     if type(saved) ~= "table" then return false end
-    for key, value in pairs(saved) do craftablesList[key] = value end -- 值是礦詞清單，舊存檔是 true
+    for key, value in pairs(saved) do
+        --舊格式的鍵（沒有內部名稱）不放進清單，開機時 migratePatternCache 會排一次重讀
+        if not itemKey.isLegacy(key) then craftablesList[key] = value end -- 值是礦詞清單，舊存檔是 true
+    end
     patternEpoch = patternEpoch + 1
     return next(craftablesList) ~= nil
 end
@@ -309,7 +314,7 @@ local function stepPatternLoadUnsafe()
         state.index = i
         local itemStack = craftableStack(craftable)
         if itemStack ~= nil and itemStack.label ~= nil then
-            local key = itemStack.label.."|"..tostring(itemStack.damage or 0)
+            local key = itemKey.make(itemStack.label, itemStack.damage, itemStack.name)
             -- 值存礦詞清單（選樣板依型態分類用），讀不到礦詞時是 true
             local ores = true
             if type(itemStack.oreNames) == "table" and itemStack.oreNames[1] ~= nil then
@@ -366,7 +371,30 @@ end
 
 -- 自動補貨只查有設定目標量的項目：用名稱＋damage 向 ME 要那一個樣板，
 -- 不用先掃整個 ME。查到的結果記起來；查不到的 5 分鐘後再試（可能之後才加樣板）。
-local resolved = {} -- "名稱|damage" -> {request = 函式, name = 內部名稱} 或 {missingUntil = 時間}
+-- 用物品 ID 找樣板（照 AE2FC 等級維持器）：新格式的鍵帶內部名稱，用內部名稱＋damage 查，
+-- 同名（英文名稱相同）的不同物品不會再抓錯；查到的每一個都比對內部名稱，名稱過濾查不到時退回用英文名稱查再比對。
+-- 舊格式的鍵（還沒轉換）照舊用英文名稱查、取第一個。
+local resolved = {} -- 物品鍵 -> {request = 函式, name = 內部名稱} 或 {missingUntil = 時間}
+local function findCraftable(me, key)
+    local label, damage, name = itemKey.parse(key)
+    if label == nil or damage == nil then return nil end
+    local filters = {}
+    if name ~= nil then table.insert(filters, {name = name, damage = damage}) end
+    table.insert(filters, {label = label, damage = damage})
+    for _, filter in ipairs(filters) do
+        local ok, list = pcall(me.getCraftables, filter)
+        if ok and type(list) == "table" then
+            for i = 1, math.min(#list, 8) do -- 每個 getStack 1 tick，同名的不會太多
+                local itemStack = craftableStack(list[i])
+                -- 讀不到內部名稱就查不了庫存，不算找到
+                if itemStack ~= nil and itemStack.name ~= nil and (name == nil or itemKey.matches(itemStack, key)) then
+                    return list[i], itemStack, #list
+                end
+            end
+        end
+    end
+    return nil
+end
 local function resolvePattern(key)
     local entry = resolved[key]
     if entry ~= nil then
@@ -375,17 +403,11 @@ local function resolvePattern(key)
     end
     local me = meInterface()
     if me == nil then return nil end
-    local label, damage = string.match(key, "^(.*)|(%-?%d+)$")
-    if label == nil then return nil end
-    local ok, list = pcall(me.getCraftables, {label = label, damage = tonumber(damage)})
-    if ok and type(list) == "table" and list[1] ~= nil then
-        local itemStack = craftableStack(list[1])
-        -- 讀不到內部名稱就查不了庫存，不記成已找到，5 分鐘後再試
-        if itemStack ~= nil and itemStack.name ~= nil then
-            entry = {request = list[1].request, name = itemStack.name}
-            resolved[key] = entry
-            return entry
-        end
+    local craftable, itemStack = findCraftable(me, key)
+    if craftable ~= nil then
+        entry = {request = craftable.request, name = itemStack.name}
+        resolved[key] = entry
+        return entry
     end
     resolved[key] = {missingUntil = computer.uptime() + 300}
     return nil
@@ -500,14 +522,14 @@ function autostocker.configure(x, y, _, _, _, page)
     table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", saveConfig))
     local attributeChangeList = {
         {name = "自動下單", attribute = "enabled", type = "boolean", defaultValue = true},
-        {name = "卡住取消(分)", attribute = "timeoutMinutes", type = "number", defaultValue = 50},
-        {name = "保留CPU", attribute = "reservedCpus", type = "string", defaultValue = ""},
+        {name = "卡住取消(分)", attribute = "stuckMinutes", type = "number", defaultValue = 20, minValue = 0, maxValue = 600},
         {name = "每次下單(%)", attribute = "batchPercent", type = "number", defaultValue = 2, minValue = 1, maxValue = 100},
         {name = "最多佔用CPU", attribute = "maxCpus", type = "number", defaultValue = 4, minValue = 0, maxValue = 64},
     }
     gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 2*(y+9)-1, "CPU 由 AE 挑：在 AE 設成「仅限玩家」的不會被補貨用（保留CPU 只影響面板統計）", gui.borderColor())
+    graphics.text(3, 2*(y+8)-1, "卡住：CPU 剩餘數量這麼多分鐘沒變就取消（0 = 不取消）", gui.borderColor())
+    graphics.text(3, 2*(y+9)-1, "CPU 由 AE 挑：保留給玩家的在 AE 設成「仅限玩家」（保留CPU 設定已不用）", gui.borderColor())
     graphics.text(3, 2*(y+10)-1, "補貨清單（含其他主機的）在說明分頁的「開啟畫面」修改", gui.borderColor())
     graphics.context().gpu.setActiveBuffer(0)
     renderer.update()
@@ -664,6 +686,63 @@ editor = require("modules.tools.autostocker.editor")({
     drawStatus = function() drawLoadStatus() end
 })
 
+-- 舊物品鍵轉換（v1.94，只做一次）：舊的 "英文名稱|damage" 分不出同名的不同物品，開機後在背景每秒轉 2 項：
+-- 用英文名稱＋damage 查樣板，取第一個（和舊版下單時抓到的同一個）的內部名稱換成新鍵，目標量、每項選項、
+-- 追蹤中的單一起搬（crafting.renameKey），轉完存檔。同名的有好幾個時寫紀錄提醒到編輯頁確認；
+-- 查不到樣板的（樣板被拿掉）留著舊鍵，5 分鐘後再試，舊鍵照舊能下單。
+local convertNextAt, convertRetry = 0, {}
+local function convertLegacyKeys()
+    local now = computer.uptime()
+    if now < convertNextAt then return end
+    convertNextAt = now + 1
+    local legacy = {}
+    for key in pairs(stockingLevels) do
+        if itemKey.isLegacy(key) and now >= (convertRetry[key] or 0) then table.insert(legacy, key) end
+    end
+    if legacy[1] == nil then convertNextAt = now + 60 return end
+    local me = meInterface()
+    if me == nil then return end
+    local changed = false
+    for i = 1, math.min(#legacy, 2) do
+        local old = legacy[i]
+        local craftable, itemStack, count = findCraftable(me, old)
+        if craftable == nil then
+            convertRetry[old] = now + 300
+        else
+            local label, damage = itemKey.parse(old)
+            local new = itemKey.make(label, damage, itemStack.name)
+            if stockingLevels[new] == nil then stockingLevels[new] = stockingLevels[old] end
+            stockingLevels[old] = nil
+            if itemStore.items[old] ~= nil and itemStore.items[new] == nil then itemStore.items[new] = itemStore.items[old] end
+            itemStore.items[old] = nil
+            resolved[old] = nil
+            pcall(crafting.renameKey, old, new)
+            changed = true
+            if (count or 1) > 1 then
+                printLog("「" .. tostring(displayName(new)) .. "」有 " .. count .. " 個同名樣板，已選 " .. itemStack.name ..
+                    "；不對請在補貨編輯刪掉重選", colors.yellow)
+            end
+        end
+    end
+    if changed then
+        saveLevels()
+        saveItems()
+        if editor then pcall(editor.redraw) end
+    end
+end
+
+-- 樣板清單的存檔有舊格式的鍵：排一次背景重讀（新清單的鍵帶內部名稱），舊鍵 loadPatternCache 已略過
+local function migratePatternCache()
+    local saved = settings.load(patternCacheName, nil)
+    if type(saved) ~= "table" then return end
+    for key in pairs(saved) do
+        if itemKey.isLegacy(key) then
+            settings.save(progressName, {index = 0, total = -1, fromStart = true})
+            return
+        end
+    end
+end
+
 -- 主選單：待命或確認中時顯示在模組清單與說明分頁（見 core/runtime.lua 的 getStatus）
 autostocker.getStatus = crafting.getStatus
 autostocker.stop = crafting.stop
@@ -679,6 +758,12 @@ function autostocker.update(data)
         pcall(drawMonitor, false)
     end
     pcall(registerRemoteHandler)
+    local okConvert, convertError = pcall(convertLegacyKeys)
+    if not okConvert then
+        if tostring(convertError):find("interrupted") then error(convertError, 0) end
+        printLog("轉換補貨清單出錯：" .. tostring(convertError), colors.red)
+        convertNextAt = computer.uptime() + 60
+    end
     pcall(resumePatternLoad)
     stepPatternLoad() -- 背景讀樣板，每次只做一步
     crafting.update()
@@ -705,5 +790,6 @@ end
 loadConfig()
 load() -- 開機就讀目標量，不必先開畫面
 loadItems()
+pcall(migratePatternCache)
 
 return autostocker
