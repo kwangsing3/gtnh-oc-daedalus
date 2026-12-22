@@ -5,7 +5,9 @@
 --  aeCpu.fingerprint(entry)  "名稱|容量|協處理器"：同一個索引換了 CPU（拆掉、重組）時會變
 --  aeCpu.items(entry, which) which = "active"／"pending"／"stored" -> {[物品鍵] = 數量}, {[物品鍵] = 名稱}；
 --                            讀不到 nil, 原因
---  aeCpu.finalOutput(entry)  這張單的成品 -> 物品鍵, 名稱；這台沒接合成監控器時 nil, "No crafting monitor"
+--  aeCpu.finalOutput(entry)  這張單的成品 -> 物品鍵, 名稱；這台沒接合成監控器時 nil, aeCpu.noMonitor；
+--                            有接、沒有目標成品（已全部交出或沒在做）時 nil, aeCpu.noOutput；其他錯誤 nil, 原因
+--  aeCpu.cancel(entry)       取消這台目前的單，CPU 裡的材料退回網路 -> true；不忙時 false；出錯 nil, 原因
 --  aeCpu.key(stack)          物品表 -> "內部名稱|damage"（流體沒有 damage：內部名稱）
 --
 --成本：上面每個方法都不是 direct，每次呼叫等一個伺服器 tick（約 0.05 秒）；呼叫端自己決定多久、讀幾台。
@@ -15,6 +17,10 @@
 --  stored  = CPU 自己的庫存：交回的中間產物進這裡，成品直接送去下單的那一方（不進這裡）
 --錯誤：元件呼叫一律 pcall，錯誤以 nil, 原因回傳，不往外丟。
 local aeCpu = {}
+
+--finalOutput 讀不到時 OC 給的原因（NetworkControl.scala 的原文，拿來比對，不要翻譯）
+aeCpu.noMonitor = "No crafting monitor"
+aeCpu.noOutput = "Nothing is crafted"
 
 local function call(fn, ...)
     if fn == nil then return nil, "no method" end
@@ -85,6 +91,10 @@ function aeCpu.finalOutput(entry)
     local key = aeCpu.key(stack)
     if key == nil then return nil, "no name" end
     return key, stack.label or stack.name
+end
+
+function aeCpu.cancel(entry)
+    return call(method(entry, "cancel"))
 end
 
 return aeCpu

@@ -1,10 +1,11 @@
 --合成計時面板：AE 合成 CPU 裡各物品每批的耗時（資料是 modules.tools.craftTiming 的回報）。
 --  craftPanel.draw(gpu, width, height, data, host)   錯誤由呼叫端 pcall
 --外框「合成計時」，右上「更新 HH:MM:SS」；第 2 列 追蹤台數、輪詢間隔、一輪花多久（錯誤時紅字）。
+--自動清空過卡單時第 3 列起每筆一列（最多 3 筆）：時間、哪台 CPU、退回幾種；CPU 清單往下移。
 --每台 CPU 一段：● 名稱 → 成品、已跑多久、精度；下面每個物品一列（在途的排前，等最久的最上面）：
 --  寬 ≥ 90：物品｜在途（批數/數量）｜最久在途｜完成批數｜平均｜最長｜上一批
 --  更窄：  物品｜在途批數｜平均
---成品那一列標「成品」；CPU 沒接合成監控器時寫「成品不明」（成品也混在列表裡）。
+--成品那一列標「成品」；CPU 沒接合成監控器時寫「成品不明」（成品也混在列表裡），開著卡單自動清空時寫「無法判斷卡單」。
 --寬 ≥ 120 時「最近完成」放右欄，否則接在最下面（放得下才畫）。只用傳進來的 gpu 畫（panelKit）。
 local gui = require("lib.graphics.gui")
 local panelKit = require("lib.graphics.panelKit")
@@ -85,7 +86,7 @@ local function drawHeader(x, y, w, wide)
 end
 
 --畫各 CPU，回傳用到第幾列
-local function drawCpus(x, y, w, bottom, cpus)
+local function drawCpus(x, y, w, bottom, cpus, purge)
     local wide = w >= 70
     for n, item in ipairs(cpus) do
         if y > bottom then
@@ -94,7 +95,7 @@ local function drawCpus(x, y, w, bottom, cpus)
         end
         local cpu = item.cpu
         local title = "● " .. tostring(cpu.n and cpu.n ~= "" and cpu.n or ("CPU " .. item.index))
-        local target = cpu.f and ("→ " .. cpu.f) or (cpu.mon == false and "成品不明（沒接合成監控器）" or "")
+        local target = cpu.f and ("→ " .. cpu.f) or (cpu.mon == false and (purge and "無法判斷卡單（沒接合成監控器）" or "成品不明（沒接合成監控器）") or "")
         local right = "已跑 " .. duration(cpu.age) .. (tonumber(cpu.prec) and tonumber(cpu.prec) > 0 and ("  精度 ±" .. duration(cpu.prec)) or "")
         line(x, y, w, title .. "  " .. target, c.white, right, c.label)
         put(x, y, "●", c.green)
@@ -161,10 +162,17 @@ function craftPanel.draw(target, width, height, data, host)
     local cpus = cpuList(data)
     local recent = type(data.recent) == "table" and data.recent or {}
     local top = 4
+    local purged = type(data.purged) == "table" and data.purged or {}
+    for i, entry in ipairs(purged) do
+        local name = entry.n and entry.n ~= "" and (tostring(entry.n) .. " ") or ""
+        line(x, 2 + i, w, "卡單清空 " .. tostring(entry.t or "") .. " CPU " .. name .. "#" .. tostring(entry.i or "?"), c.yellow,
+            "退回 " .. tostring(entry.k or 0) .. " 種 · " .. tostring(entry.e or 0) .. "分前", c.label)
+        top = 4 + i
+    end
     if width >= 120 then
         local rightWidth = 40
         local leftWidth = w - rightWidth - 2
-        if #cpus == 0 then put(x, top, "沒有正在合成的 CPU", c.label) else drawCpus(x, top, leftWidth, bottom, cpus) end
+        if #cpus == 0 then put(x, top, "沒有正在合成的 CPU", c.label) else drawCpus(x, top, leftWidth, bottom, cpus, data.purge) end
         for row = top, bottom do put(x + leftWidth + 1, row, "│", c.frame) end
         drawRecent(x + leftWidth + 3, top, rightWidth - 1, bottom, recent)
     else
@@ -173,7 +181,7 @@ function craftPanel.draw(target, width, height, data, host)
             put(x, y, "沒有正在合成的 CPU", c.label)
             y = y + 2
         else
-            y = drawCpus(x, y, w, bottom, cpus)
+            y = drawCpus(x, y, w, bottom, cpus, data.purge)
         end
         drawRecent(x, y, w, bottom, recent)
     end

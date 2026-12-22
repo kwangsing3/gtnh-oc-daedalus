@@ -6,10 +6,12 @@
 --  activeItems、pendingItems 各一次（共 2 tick），新的單另外讀一次 finalOutput（成品）。
 --  差值與批次佇列在 modules/tools/craftTiming/tracker.lua；元件呼叫在 lib/components/aeCpu.lua。
 --  所以每台 CPU 的精度約 max(pollSeconds, 一輪實際花的時間)；畫面上的「精度」是兩次讀同一台最久隔多久。
+--卡單自動清空（autoPurge，預設開）：成品已經交完、材料卻還留在 CPU 裡的單，用同一輪的 activeItems 判斷，見 checkStuck。
 --清掉：CPU 變閒、換了一台（名稱／容量／協處理器變了）就結束那張單，摘要放進「最近完成」（最多 6 張），
 --  keepMinutes 分後丟掉；佇列與物品數有上限（tracker.lua），不存檔。
 --回報 modules.tools.craftTiming（Main 與其他主機的「開始監控」看得到）：
---  {poll, watching, skipped, cost, error, ["cpu:<索引>"] = {n, f, mon, age, prec, rows, more}, recent}
+--  {poll, watching, skipped, cost, error, purge, purged, ["cpu:<索引>"] = {n, f, mon, age, prec, rows, more}, recent}
+--  purge = 卡單自動清空有沒有開；purged = {{i CPU 索引, n CPU 名稱, t 時刻, e 幾分前, k 退回幾種}}（新的在前）
 --  rows = {{l 名稱, p 是成品, b 在途批數, q 在途數量, w 最久在途秒, c 完成批數, a 平均秒, m 最長秒, x 上一批秒}}
 --錯誤：元件呼叫的錯誤由 aeCpu 以 nil 回傳；其他錯誤由 runtime 接住，只在主選單標這個模組「錯誤」。
 local aeCpu = require("lib.components.aeCpu")
@@ -23,12 +25,17 @@ local craftTiming = {interface = 2, interval = 0.5}
 local reportName = "modules.tools.craftTiming"
 local rowsPerCpu = 10
 local maxRecent = 6
+local stuckSeconds = 120   --卡單：三個條件連續成立這麼久才取消
+local stuckSamples = 3     --而且至少看過這麼多次（輪詢間隔設很長、或主迴圈停過一陣子時不靠兩次讀值就取消）
+local maxPurged = 3
 
-local config, saveConfig = {pollSeconds = 5, maxCpus = 8, keepMinutes = 30}, function() return false end
-local defaults = {pollSeconds = 5, maxCpus = 8, keepMinutes = 30}
+local config, saveConfig = {pollSeconds = 5, maxCpus = 8, keepMinutes = 30, autoPurge = true}, function() return false end
+local defaults = {pollSeconds = 5, maxCpus = 8, keepMinutes = 30, autoPurge = true}
 
 local jobs = {}        --[CPU 索引] = tracker 的 job（加上 fp、cpuName）
 local recent = {}      --最近完成的單：{n, f, d, c, endedAt, top}
+local purged = {}      --自動清空過的卡單：{i, n, t, at, k}，最多 maxPurged 筆，不存檔
+local purgeError = nil --上次取消失敗的原因（主選單顯示），下次取消成功或那張單結束時清掉
 local queue = {}       --這一輪還沒讀的 CPU（aeCpu.list 的項目）
 local roundStart = nil
 local lastRound = {cost = nil, watching = 0, skipped = 0, error = nil}
@@ -57,6 +64,7 @@ end
 local function finish(index, now)
     local job = jobs[index]
     jobs[index] = nil
+    if purgeError and purgeError.index == index then purgeError = nil end
     if job == nil or job.lastPoll == nil then return end
     local rows = tracker.summary(job, now)
     local done, top = 0, {}
@@ -112,6 +120,53 @@ local function startRound(now)
     return true
 end
 
+local function signature(counts)
+    local parts = {}
+    for key, n in pairs(counts) do
+        if n > 0 then table.insert(parts, key .. "=" .. tostring(n)) end
+    end
+    table.sort(parts)
+    return table.concat(parts, ";"), #parts
+end
+
+--卡單：成品交完了（AE2 的 completeJob 因為還有沒推完的樣板而不結束），材料留在 CPU 裡、CPU 一直忙碌。
+--三項同時成立、連續 stuckSeconds 秒才取消：
+--  1. finalOutput 明確回「沒有目標成品」（aeCpu.noOutput），而且 storedItems 有東西。
+--     沒接合成監控器（aeCpu.noMonitor）或其他讀取錯誤都無法判斷，不取消
+--  2. activeItems 為空（沒有在機器裡的）
+--  3. storedItems 的種類與數量完全沒變
+--成本：activeItems 用這一輪已經讀到的；為空時才多讀 finalOutput（1 tick），沒有目標成品時才再讀 storedItems（1 tick）。
+--finalOutput 在取消前一刻再讀一次：這段時間有人把新的單併進這台（mergeJob）就不取消。
+local function checkStuck(entry, job, active, now)
+    if not config.autoPurge or next(active) ~= nil then job.stuck = nil return end
+    local finalKey, why = aeCpu.finalOutput(entry)
+    if why == aeCpu.noMonitor then job.monitor = false elseif finalKey or why == aeCpu.noOutput then job.monitor = true end
+    if finalKey or why ~= aeCpu.noOutput then job.stuck = nil return end
+    local stored = aeCpu.items(entry, "stored")
+    if stored == nil then job.stuck = nil return end
+    local sig, kinds = signature(stored)
+    if kinds == 0 then job.stuck = nil return end
+    local stuck = job.stuck
+    if stuck == nil or stuck.sig ~= sig then
+        job.stuck = {sig = sig, since = now, samples = 1}
+        return
+    end
+    stuck.samples = stuck.samples + 1
+    if now - stuck.since < stuckSeconds or stuck.samples < stuckSamples then return end
+    job.stuck = nil --不管成不成功都重新計時，失敗時不會每輪重試
+    finalKey, why = aeCpu.finalOutput(entry)
+    if finalKey or why ~= aeCpu.noOutput then return end
+    local canceled, reason = aeCpu.cancel(entry)
+    if canceled then
+        local okClock, clock = pcall(os.date, "%H:%M:%S")
+        table.insert(purged, 1, {i = entry.index, n = entry.name, t = okClock and clock or nil, at = now, k = kinds})
+        while #purged > maxPurged do table.remove(purged) end
+        purgeError = nil
+    elseif canceled == nil then
+        purgeError = {index = entry.index, text = "卡單清空失敗（CPU #" .. tostring(entry.index) .. "）：" .. tostring(reason)}
+    end
+end
+
 local function pollOne(entry, now)
     local index = entry.index
     local fp = aeCpu.fingerprint(entry)
@@ -122,8 +177,8 @@ local function pollOne(entry, now)
     end
     if job == nil then
         local finalKey, finalLabel = aeCpu.finalOutput(entry)
-        job = tracker.new(now, finalKey, finalLabel)
-        job.fp, job.cpuName, job.monitor = fp, entry.name, finalKey ~= nil
+        job = tracker.new(now, finalKey, finalKey and finalLabel or nil) --讀不到時第二個值是原因，不是名稱
+        job.fp, job.cpuName, job.monitor = fp, entry.name, finalKey ~= nil or finalLabel ~= aeCpu.noMonitor
         jobs[index] = job
     end
     local active, labels = aeCpu.items(entry, "active")
@@ -143,12 +198,14 @@ local function pollOne(entry, now)
     local wanted = {}
     for _, label in pairs(labels) do table.insert(wanted, label) end
     pcall(itemNames.want, wanted)
+    checkStuck(entry, job, active, now)
 end
 
 local function buildReport(now)
     local data = {
         poll = round(pollSeconds()), watching = lastRound.watching or 0, skipped = lastRound.skipped or 0,
-        cost = lastRound.cost and round(lastRound.cost * 1000) or nil, error = lastRound.error
+        cost = lastRound.cost and round(lastRound.cost * 1000) or nil, error = lastRound.error,
+        purge = config.autoPurge and true or false
     }
     for index, job in pairs(jobs) do
         local rows, total = tracker.summary(job, now, rowsPerCpu)
@@ -167,6 +224,11 @@ local function buildReport(now)
         table.insert(list, {n = entry.n, f = entry.f, d = entry.d, c = entry.c, e = round((now - entry.endedAt) / 60), top = entry.top})
     end
     data.recent = list
+    list = {}
+    for _, entry in ipairs(purged) do
+        table.insert(list, {i = entry.i, n = entry.n, t = entry.t, k = entry.k, e = round((now - entry.at) / 60)})
+    end
+    data.purged = list
     return data
 end
 
@@ -200,6 +262,12 @@ end
 function craftTiming.stop()
     jobs, recent, queue, lastReport, roundStart = {}, {}, {}, nil, nil
     lastRound = {watching = 0, skipped = 0}
+    purged, purgeError = {}, nil
+end
+
+--主選單：取消卡單失敗時標在這個模組上，不中斷其他模組
+function craftTiming.getProblem()
+    return purgeError and purgeError.text or nil
 end
 
 function craftTiming.getStatus()
@@ -242,12 +310,14 @@ function craftTiming.configure(x, y, gui, graphics, renderer, page)
     local attributeChangeList = {
         {name = "輪詢間隔(秒)", attribute = "pollSeconds", type = "number", defaultValue = defaults.pollSeconds, minValue = 2, maxValue = 60},
         {name = "最多追蹤CPU", attribute = "maxCpus", type = "number", defaultValue = defaults.maxCpus, minValue = 1, maxValue = 32},
-        {name = "保留完成(分)", attribute = "keepMinutes", type = "number", defaultValue = defaults.keepMinutes, minValue = 1, maxValue = 1440}
+        {name = "保留完成(分)", attribute = "keepMinutes", type = "number", defaultValue = defaults.keepMinutes, minValue = 1, maxValue = 1440},
+        {name = "卡單自動清空", attribute = "autoPurge", type = "boolean", defaultValue = defaults.autoPurge}
     }
     gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow, attributeChangeList, config)
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 2 * (y + 5) - 1, "每台 CPU 每次讀取等 2 個 tick（約 0.1 秒）；台數多時一輪會變長，精度跟著變差。", gui.borderColor())
-    graphics.text(3, 2 * (y + 6) - 1, "CPU 接了合成監控器才分得出成品；缺料模式缺的料會一直顯示在途。", gui.borderColor())
+    graphics.text(3, 2 * (y + 6) - 1, "每台 CPU 每次讀取等 2 個 tick（約 0.1 秒）；台數多時一輪會變長，精度跟著變差。", gui.borderColor())
+    graphics.text(3, 2 * (y + 7) - 1, "CPU 接了合成監控器才分得出成品；缺料模式缺的料會一直顯示在途。", gui.borderColor())
+    graphics.text(3, 2 * (y + 8) - 1, "卡單：成品已交完、材料留在 CPU 裡 2 分鐘沒變就取消，材料退回網路；沒接監控器的不處理。", gui.borderColor())
     table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", function() saveConfig() end))
     renderer.update()
     return currentConfigWindow

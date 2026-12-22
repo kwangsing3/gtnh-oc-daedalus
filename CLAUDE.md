@@ -171,8 +171,9 @@
 ## 合成計時
 
 - `modules/tools/craftTiming.lua`（新介面）：AE 合成 CPU 裡每批（樣板推一次）的投料與交回，算各物品每批耗時。元件呼叫只在 `lib/components/aeCpu.lua`（`list`、`items`、`finalOutput`、`fingerprint`），差值與佇列在 `modules/tools/craftTiming/tracker.lua`，面板 `lib/graphics/craftPanel.lua`。
-- 沒有 CPU 合成事件，只輪詢：每 `pollSeconds`（5）秒 `getCpus()` 一次，忙碌的 CPU 最多 `maxCpus`（8）台，之後每 0.5 秒讀一台（active＋pending 2 tick，新單加 finalOutput 1 tick），比照忙碌率的成本規則；精度約一輪的時間。投料 = pending 減少；交回 = 投料 − active 增量；FIFO 抵銷。不讀 storedItems；成品靠 finalOutput（要接合成監控器）。
+- 沒有 CPU 合成事件，只輪詢：每 `pollSeconds`（5）秒 `getCpus()` 一次，忙碌的 CPU 最多 `maxCpus`（8）台，之後每 0.5 秒讀一台（active＋pending 2 tick，新單加 finalOutput 1 tick），比照忙碌率的成本規則；精度約一輪的時間。投料 = pending 減少；交回 = 投料 − active 增量；FIFO 抵銷。耗時計算不讀 storedItems；成品靠 finalOutput（要接合成監控器）。
 - 清除：CPU 變閒或換了一台就結束那張單，摘要進「最近完成」（6 張、`keepMinutes` 30 分）；每單 60 個物品、每物品佇列 32 筆；不存檔。設定存 `settings/craftTimingConfig`。
+- 卡單自動清空（使用者定案；`craftTimingConfig` 的 `autoPurge`，預設開）：三項同時成立、連續 120 秒才 `cancel()`：`finalOutput` 明確回 `Nothing is crafted` 且 `storedItems` 有東西、`activeItems` 為空、`storedItems` 完全沒變。沒接合成監控器（`No crafting monitor`）標「無法判斷卡單」、不取消。共用合成計時的輪詢，只有 active 為空時才多讀。紀錄（時間、哪台 CPU）在合成計時面板上方，最多 3 筆。原始碼依據見 OC API 參考「CPU 物件」。
 - 顯示：模組說明分頁「開啟畫面」（本機回報）；「開始監控」與多螢幕的面板選單在有回報的主機列「合成計時（主機）」（`report|主機|modules.tools.craftTiming`，和自動補貨／礦物處理的各主機面板同一套），5 秒檢查一次。不加進固定的五個面板。
 
 ## 轉運器（輸入倉）

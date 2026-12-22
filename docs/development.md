@@ -171,6 +171,7 @@ return myModule
 - 成品：CPU 有接合成監控器時用 `finalOutput` 標「成品」；沒接時成品混在列表裡（`storedItems` 不讀：交回的中間產物常常馬上被下一批用掉，看不出來，又多 1 tick）。
 - 缺料模式下缺的料也在 active 裡，會一直顯示在途。
 - 清掉：CPU 變閒、換了一台（名稱／容量／協處理器）就結束那張單，摘要放進「最近完成」（最多 6 張、「保留完成」分後丟掉）。每張單最多 60 個物品、每個物品佇列最多 32 筆；只存統計，不存每批歷史，不存檔。
+- 卡單自動清空（`autoPurge`，預設開；`checkStuck`）：成品已交完但還有沒推完的樣板時，AE 不結束那張單，材料一直留在 CPU 裡。`finalOutput` 回 `Nothing is crafted` 且 `storedItems` 有東西、`activeItems` 為空、`storedItems` 完全沒變，三項連續 120 秒（至少 3 次讀值）才 `cancel()`。沒接合成監控器的 CPU 標「無法判斷卡單」，不取消。`activeItems` 用同一輪的讀值，為空時才多讀 `finalOutput`，沒有成品時才再讀 `storedItems`（各 1 tick）。只看有追蹤的 CPU（「最多追蹤CPU」以內）。面板上方留最近 3 筆紀錄（時間、CPU、退回幾種），不存檔；取消失敗經 `getProblem()` 標在主選單。
 - 自動補貨也會讀認出的 CPU 的 pending／active／stored（判斷卡住），兩個都開時那幾台每輪多讀幾次。
 
 ## **礦物處理**（`modules/tools/OreProcessing.lua`）
@@ -258,6 +259,7 @@ return myModule
 - 輪詢間隔(秒)：2–60，預設 5
 - 最多追蹤CPU：1–32，預設 8
 - 保留完成(分)：1–1440，預設 30
+- 卡單自動清空（啟用／停用）：預設啟用
 
 ## **礦物處理**
 
