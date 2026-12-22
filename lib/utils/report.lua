@@ -19,6 +19,13 @@ local DEL = "__del"
 --OC 的網路封包預設上限 8192 位元組，還要留空間給訊息名稱與轉送用的欄位。
 local maxPayload = 6000
 
+--附屬回報：[模組] = 跟著它一起跑、但用自己的代號回報的部分。啟用那個模組時，這些代號也算啟用
+--（能 publish，也放進心跳的清單，Main 才不會把資料當成停用模組的丟掉）。
+--合成計時已併入自動補貨，回報代號沿用舊的，舊版 Main 與已存的面板選擇照樣能用。
+local companions = {
+    ["modules.tools.autostocker"] = {"modules.tools.craftTiming"}
+}
+
 local enabledModules = {}
 local enabledSet = nil -- 尚未設定啟用清單時為 nil，不擋任何模組
 local preferredParent = nil
@@ -91,11 +98,14 @@ function report.setEnabledModules(list)
     enabledModules = {}
     local enabled = {}
     enabledSet = enabled
+    local function add(module)
+        if type(module) ~= "string" or enabled[module] then return end
+        table.insert(enabledModules, module)
+        enabled[module] = true
+    end
     for _, module in ipairs(list or {}) do
-        if type(module) == "string" then
-            table.insert(enabledModules, module)
-            enabled[module] = true
-        end
+        add(module)
+        for _, companion in ipairs(companions[module] or {}) do add(companion) end
     end
     for module in pairs(current) do
         if not enabled[module] then
@@ -103,6 +113,19 @@ function report.setEnabledModules(list)
             sent[module] = nil
         end
     end
+end
+
+--顯示用的模組清單：主模組也在清單裡時，拿掉它的附屬回報（合成計時算自動補貨的一部分，不另外列）。
+--還沒更新、單獨啟用合成計時的主機照樣列出來。
+function report.withoutCompanions(list)
+    local hidden, result = {}, {}
+    for _, module in ipairs(list or {}) do
+        for _, companion in ipairs(companions[module] or {}) do hidden[companion] = true end
+    end
+    for _, module in ipairs(list or {}) do
+        if not hidden[module] then table.insert(result, module) end
+    end
+    return result
 end
 
 function report.getEnabledModules()

@@ -1,5 +1,5 @@
 --合成計時面板：AE 合成 CPU 裡各物品每批的耗時（資料是 modules.tools.craftTiming 的回報）。
---  craftPanel.draw(gpu, width, height, data, host)   錯誤由呼叫端 pcall
+--  craftPanel.draw(gpu, width, height, data, host)   錯誤由呼叫端 pcall；回傳 {clock = 更新時間那一格}（panelKit.drawClock）
 --外框「合成計時」，右上「更新 HH:MM:SS」；第 2 列 追蹤台數、輪詢間隔、一輪花多久（錯誤時紅字）。
 --自動清空過卡單時第 3 列起每筆一列（最多 3 筆）：時間、哪台 CPU、退回幾種；CPU 清單往下移。
 --每台 CPU 一段：● 名稱 → 成品、已跑多久、精度；下面每個物品一列（在途的排前，等最久的最上面）：
@@ -148,8 +148,10 @@ function craftPanel.draw(target, width, height, data, host)
     pen.bind(target)
     data = type(data) == "table" and data or {}
     drawFrame(width, height, "合成計時" .. (host and host ~= "" and (" · " .. host) or ""))
-    local okClock, clock = pcall(os.date, "%H:%M:%S")
-    if okClock and clock then putRight(2, 1, width - 3, " 更新 " .. clock .. " ", c.label) end
+    local layout = {}
+    local clockX = width - 1 - panelKit.clockWidth(" ")
+    if clockX >= 2 then layout.clock = {x = clockX, y = 1, pad = " "} end
+    panelKit.drawClock(target, layout.clock)
     local x, w, bottom = 3, width - 4, height - 1
     if data.error then
         put(x, 2, gui.truncate(tostring(data.error), w), c.red)
@@ -185,6 +187,7 @@ function craftPanel.draw(target, width, height, data, host)
         end
         drawRecent(x, y, w, bottom, recent)
     end
+    return layout
 end
 
 return craftPanel

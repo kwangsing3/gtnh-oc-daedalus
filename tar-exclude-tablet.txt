@@ -6,6 +6,7 @@ modules/infusion
 modules/microcontrollers
 modules/tools/*.lua
 modules/tools/autostocker/crafting.lua
-modules/tools/craftTiming
+modules/tools/autostocker/craftTiming.lua
+modules/tools/autostocker/craftTracker.lua
 location-robot
 tools

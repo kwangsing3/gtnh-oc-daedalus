@@ -159,7 +159,7 @@
 - 樣板清單（只給編輯畫面用）漸進讀取（使用者要求：讀到哪些先顯示、邊讀邊存）：不用 `getItemsInNetwork`（AE2 在伺服器主執行緒轉換整個 ME 網路，大網路會卡住整台伺服器，Main 也跟著停）；OC 的 AE2 驅動沒有分頁呼叫，折衷是 `getCraftables()` 一次，再每 0.5 秒 `getStack` 5 個。讀到的立刻加進清單，畫面最多每 10 秒刷新；每 30 秒存清單與進度（`settings/autostockerPatternLoad` = `{index, total, fromStart}`，讀完為 `{done = true}`）。開機有未完成的進度就在背景接著讀，總數沒變從存的位置繼續；只有從頭讀完的一輪才取代整份清單。
 - 目標量（`settings/stockingLevels`）只在開機讀一次、讀進同一個表；任何改動每秒比對後立刻存檔，關畫面也存。舊版只在按「加入補貨清單」時存、每次開畫面又從存檔讀回，沒按就離開會被蓋掉。
 - 中文名稱：`lib/utils/itemNames.lua` 查 `data/item-names.txt`（`docs/item-names.py` 從 GTNH-Translations 產生，流程在 `docs/development.md`）；只查樣板清單與目標量裡的名稱（每 10 秒看清單數量有沒有變），`update` 裡每次讀 300 行，讀完一輪刷新畫面。顯示用 `itemNames.display`，搜尋用 `itemNames.matches`（英文不分大小寫或中文）。存檔與鍵仍是英文。搜尋框（`gui.textInput`）收中文字元與貼上（`clipboard` 事件）。
-- 補貨監控底部「< < < 返回選單」回主選單、「補貨編輯」回補貨編輯頁（編輯頁的「補貨監控」開監控，兩頁互相切換）；三種版面右上都有「更新 HH:MM:SS」（`panels.signatureExtra` 與 `drawMonitor` 的簽章都含時間，靠 span diff 只貼那段）；合成中依開始時間排（最早開始的在前，跑最久的最上面）。
+- 補貨監控底部「< < < 返回選單」回主選單、「補貨編輯」回補貨編輯頁（編輯頁的「補貨監控」開監控，兩頁互相切換）；三種版面右上都有「更新 HH:MM:SS」：呼叫端的 key（`panels.signatureExtra` ＋資料）不含時間，時間另由 `panels.clockTick` 判斷；key 沒變時 `panels.render` 只用 `fb:patch` 重畫那一格（`panelKit.drawClock`，合成計時同一套），資料變了才整頁畫（使用者定案 2026-12-22）；合成中依開始時間排（最早開始的在前，跑最久的最上面）。
 - 補貨監控（`lib/graphics/stockPanel.lua`，照定案草稿 artifact「Daedalus 自動補貨模擬」）：不列逐項庫存（使用者定案）。外框「自動補貨 · ME」：負責／待命、ME 一行「產 耗 淨 儲」（儲 = stored／maxStored）、補貨達成率（達標項目／全部）與計數（達標、合成中 `c`、排隊 `q`、缺料 `f`、逾時＝該物品最近一筆紀錄是 timeout／timeoutKept／lost 且未達標）、需要處理（缺料、逾時）、合成中（`crafts`：物品、CPU、分鐘）、排隊、CPU 概況（`cpus`）、最近補貨（時間 `os.date`）、寬版加 ME 近 1 小時產／耗趨勢（`powerLog`，每 60 秒一點留 60 點）。版面：寬 < 90 一欄、< 125 兩欄（左 ME＋最近補貨、右補貨）、更寬三欄（ME｜補貨｜最近補貨）加底部說明。ME 容量、物品種類不做。只用回報資料：自動補貨畫面底部「補貨監控」用本機最近一次回報（`crafting.reportData()`），每 5 秒檢查、有變才重畫（使用者定案；「開始監控」與多螢幕的自動補貨面板也是 5 秒，`panels.refreshSeconds`，其他面板 2 秒）；多螢幕的「自動補貨（主機）」面板用 feed 的回報；錯誤只畫在畫面上。中文名稱只有跑自動補貨的主機查得到，所以那台組回報時就把名稱換成中文（使用者定案：`crafting.lua` 的 `reportName`，用於 `item:` 的 `n`、`crafts` 的 `i`、`history` 複本的 `item`；名稱檔還沒讀到時是英文），Main、子主機、平板直接顯示，不需要名稱檔。存檔、紀錄本身與物品鍵仍是英文；遠端修改一律送物品鍵（`label = 物品鍵`），不送名稱。
 - 下單失敗後進入冷卻。
 - 下單檢查每 10 秒一輪（使用者要求，`crafting.lua` 的 `checkInterval`）：一輪開始時檢查完成／卡住、排好有目標量的項目（依物品鍵排序，起點每輪往後挪一項，照 AE2FC：查到一半停下時後面的項目也輪得到，一直失敗的項目不會每輪排最前），之後每次 update 查 10 項庫存分攤，查完等下一輪；以前模組沒設 interval，每次主迴圈（約每 tick）都查 10 項庫存、檢查所有追蹤中的單。沒有空閒 CPU 時這一輪剩下的不查，提示最多每 300 秒一次。回報（每秒有變才送）、ME 電力（10 秒）、CPU 指紋（10 秒）、畫面與背景讀樣板不受影響。
@@ -170,11 +170,13 @@
 
 ## 合成計時
 
-- `modules/tools/craftTiming.lua`（新介面）：AE 合成 CPU 裡每批（樣板推一次）的投料與交回，算各物品每批耗時。元件呼叫只在 `lib/components/aeCpu.lua`（`list`、`items`、`finalOutput`、`fingerprint`），差值與佇列在 `modules/tools/craftTiming/tracker.lua`，面板 `lib/graphics/craftPanel.lua`。
+- 自動補貨的一部分（使用者定案 2026-12-22：不再是獨立模組，主選單不單獨列，啟用自動補貨就會跑，卡單自動清空也是）：`modules/tools/autostocker/craftTiming.lua`，由 `autostocker.update` 呼叫、包 `pcall`，載入或執行錯誤經 `autostocker.getProblem()` 只標在主選單的自動補貨，不影響下單。設定在自動補貨設定頁下半。
+- 相容：回報代號沿用 `modules.tools.craftTiming`（`lib/utils/report.lua` 的 `companions`：自動補貨啟用時它也算啟用，舊版 Main 與已存的面板選擇照樣能用；不併進自動補貨的回報，否則那個面板會跟著每 5 秒整頁重畫），存檔沿用 `settings/craftTimingConfig`。顯示模組清單時用 `report.withoutCompanions` 藏起來。舊存檔啟用的合成計時載入時略過（`menu.lua` 的 `mergedModules`），不替玩家啟用自動補貨（會下單），只在說明分頁提示。
+- AE 合成 CPU 裡每批（樣板推一次）的投料與交回，算各物品每批耗時。元件呼叫只在 `lib/components/aeCpu.lua`（`list`、`items`、`finalOutput`、`fingerprint`），差值與佇列在 `modules/tools/autostocker/craftTracker.lua`，面板 `lib/graphics/craftPanel.lua`。
 - 沒有 CPU 合成事件，只輪詢：每 `pollSeconds`（5）秒 `getCpus()` 一次，忙碌的 CPU 最多 `maxCpus`（8）台，之後每 0.5 秒讀一台（active＋pending 2 tick，新單加 finalOutput 1 tick），比照忙碌率的成本規則；精度約一輪的時間。投料 = pending 減少；交回 = 投料 − active 增量；FIFO 抵銷。耗時計算不讀 storedItems；成品靠 finalOutput（要接合成監控器）。
 - 清除：CPU 變閒或換了一台就結束那張單，摘要進「最近完成」（6 張、`keepMinutes` 30 分）；每單 60 個物品、每物品佇列 32 筆；不存檔。設定存 `settings/craftTimingConfig`。
 - 卡單自動清空（使用者定案；`craftTimingConfig` 的 `autoPurge`，預設開）：三項同時成立、連續 120 秒才 `cancel()`：`finalOutput` 明確回 `Nothing is crafted` 且 `storedItems` 有東西、`activeItems` 為空、`storedItems` 完全沒變。沒接合成監控器（`No crafting monitor`）標「無法判斷卡單」、不取消。共用合成計時的輪詢，只有 active 為空時才多讀。紀錄（時間、哪台 CPU）在合成計時面板上方，最多 3 筆。原始碼依據見 OC API 參考「CPU 物件」。
-- 顯示：模組說明分頁「開啟畫面」（本機回報）；「開始監控」與多螢幕的面板選單在有回報的主機列「合成計時（主機）」（`report|主機|modules.tools.craftTiming`，和自動補貨／礦物處理的各主機面板同一套），5 秒檢查一次。不加進固定的五個面板。
+- 顯示：自動補貨畫面底部的「合成計時」頁（和補貨編輯、補貨監控互相切換，本機回報）；「開始監控」與多螢幕的面板選單在有回報的主機列「自動補貨：合成計時（主機）」（`report|主機|modules.tools.craftTiming`，和自動補貨／礦物處理的各主機面板同一套），5 秒檢查一次。不加進固定的五個面板。
 
 ## 轉運器（輸入倉）
 

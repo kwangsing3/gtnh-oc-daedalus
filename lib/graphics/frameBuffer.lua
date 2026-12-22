@@ -24,6 +24,8 @@ end
 function frameBuffer:free()
     if self.buffer and self.gpu then pcall(self.gpu.freeBuffer, self.buffer) end
     self.buffer, self.rows = nil, nil
+    self.drawn = false
+    self.failed = false --下次開畫面再試一次配置（以前失敗過一次就一直直接畫在螢幕上，每次重畫都會閃）
 end
 
 function frameBuffer:invalidate()

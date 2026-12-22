@@ -76,14 +76,16 @@ local function draw(force)
         return
     end
     local okSig, text = pcall(serialization.serialize, data)
-    local signature = width .. "x" .. height .. current.id .. panels.signatureExtra(current.id) ..
+    --key 不含右上的更新時間：key 沒變、只有時間走時，panels.render 只重畫那一格
+    local key = width .. "x" .. height .. current.id .. panels.signatureExtra(current.id) ..
         (okSig and text or tostring(computer.uptime()))
+    local signature = key .. "|" .. panels.clockTick(current.id)
     if not force and signature == current.signature then return end
     if current.signature == nil or current.signature:sub(1, 5) == "error" then force = true end
     current.signature = signature
     if force then fb:invalidate() end
     local id = current.id
-    local ok, message = pcall(panels.render, fb, gpu, width, height, id, data or {}, force)
+    local ok, message = pcall(panels.render, fb, gpu, width, height, id, data or {}, force, key)
     if not ok then
         current.signature = nil
         drawError(gpu, width, height, message)

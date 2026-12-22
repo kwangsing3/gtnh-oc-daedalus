@@ -38,8 +38,7 @@ local groups = {
     }},
     {name = "監控", modules = {
         {name = "機器顯示", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
-        {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing},
-        {name = "合成計時", module = "modules.tools.craftTiming", desc = descriptions.craftTiming}
+        {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
     }},
     {name = "自動化", modules = {
         {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},
@@ -55,6 +54,11 @@ local groups = {
         --舊存檔裡啟用過的注魔在載入時略過（activate 對 planned 直接返回），下次存檔就不再列入。
         {name = "注魔", module = "modules.infusion", desc = descriptions.infusion, planned = true}
     }}
+}
+
+--已併入別的模組的舊模組：[舊模組] = 併入的模組。舊存檔裡啟用過的載入時略過，下次存檔就不再列入。
+local mergedModules = {
+    ["modules.tools.craftTiming"] = {into = "modules.tools.autostocker", name = "合成計時"}
 }
 
 local function catalogEntry(module)
@@ -790,7 +794,7 @@ end
 
 local function moduleName(module)
     local entry = catalogEntry(module)
-    return entry and entry.name or module
+    return entry and entry.name or panels.moduleName(module)
 end
 
 --Content of the 說明 tab, drawn into detail.content (buffer row 1 = screen row 5).
@@ -917,7 +921,7 @@ local function drawSources()
         bufferText(2, row, pad(host.name, 18) .. pad(link, 18) .. age, color)
         row = row + 1
         local names = {}
-        for _, module in ipairs(host.modules or {}) do table.insert(names, moduleName(module)) end
+        for _, module in ipairs(report.withoutCompanions(host.modules)) do table.insert(names, moduleName(module)) end
         local text = host.modules and ("模組：" .. (#names > 0 and table.concat(names, "、") or "無"))
             or "模組：尚未收到心跳"
         for _, line in ipairs(gui.wrapText(text, width - 6)) do
@@ -1389,12 +1393,17 @@ local function load(onStep)
             hostname.set(configurationData.hostname)
             report.setPreferredParent(configurationData.uplinkParent)
             sharedState.set("componentBus", tonumber(configurationData.componentBus) or 0)
+            local mergedFound = {}
             for i = 1, #(configurationData.processes or {}) do
                 local saved = configurationData.processes[i]
                 --Use the current (translated) name and description when the module is known;
                 --settings saved by older versions still hold the English ones.
                 local entry = catalogEntry(saved.module)
-                if entry == nil then
+                local merged = mergedModules[saved.module]
+                if merged then
+                    --不載入，也不替玩家啟用併入的模組（自動補貨會下單）；那個模組沒啟用時在下面提示
+                    table.insert(mergedFound, merged)
+                elseif entry == nil then
                     --Enabled by an older version but not in the catalog: listed under 其他 so it can be disabled.
                     local others = groups[#groups]
                     if others.name ~= "其他" then
@@ -1404,8 +1413,18 @@ local function load(onStep)
                     entry = {name = saved.name or saved.module, module = saved.module, desc = saved.desc}
                     table.insert(others.modules, entry)
                 end
-                if onStep then onStep(i - 1, #configurationData.processes + 1, entry.name) end
-                activate(entry, true)
+                if not merged then
+                    if onStep then onStep(i - 1, #configurationData.processes + 1, entry.name) end
+                    activate(entry, true)
+                end
+            end
+            for _, merged in ipairs(mergedFound) do
+                local entry = catalogEntry(merged.into)
+                if entry and findProcess(merged.into) == nil then
+                    detail.entry, detail.noticeFor = entry, entry
+                    detail.notice = "「" .. merged.name .. "」已併入「" .. entry.name .. "」：啟用「" .. entry.name ..
+                        "」就有，設定也在它的設定頁。這台原本只啟用" .. merged.name .. "，現在沒有在跑；按「儲存」後不再提示。"
+                end
             end
             local primaryScreen = configurationData.primaryScreen or component.screen.address
             gui.setColors(configurationData.primaryColor, configurationData.accentColor, configurationData.borderColor)

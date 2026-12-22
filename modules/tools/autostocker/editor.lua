@@ -836,7 +836,8 @@ local function drawBottom()
     if not remoteOnly then
         btn(16, h, "重新讀取樣板", shared.startPatternLoad)
         btn(33, h, "補貨監控", shared.openMonitor)
-        bx = 44
+        btn(44, h, "合成計時", shared.openCraftTiming)
+        bx = 55
     end
     if mode == "pick" and host ~= nil then
         btn(bx, h, "重試", function() sendSearch() redraw() end, 8)

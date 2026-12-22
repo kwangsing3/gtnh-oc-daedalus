@@ -210,7 +210,7 @@ local batchSeconds = 0.5
 local saveSeconds = 30
 local viewRefreshSeconds = 10
 local slowBatch = 5
-local statusX = 46 -- 底部狀態列的起點，在「返回」「重新讀取樣板」「補貨監控」三個按鈕右邊
+local statusX = 57 -- 底部狀態列的起點，在「返回」「重新讀取樣板」「補貨監控」「合成計時」四個按鈕右邊
 
 local function drawLoadStatusUnsafe()
     if not inView() or patternLoad == nil then return end
@@ -223,7 +223,7 @@ local function drawLoadStatusUnsafe()
         progress = string.format("%d%%（%d / %d）", math.floor(math.min(1, patternLoad.index / patternLoad.total) * 100),
             patternLoad.index, patternLoad.total)
     end
-    graphics.text(statusX, 2 * context.height - 1, gui.truncate("樣板背景讀取中，可先離開  "..progress, context.width - statusX), gui.accentColor())
+    graphics.text(statusX, 2 * context.height - 1, gui.truncate("樣板讀取中 "..progress.."，可先離開", context.width - statusX), gui.accentColor())
 end
 
 -- 畫面出錯不能打斷讀取或主程式
@@ -421,71 +421,101 @@ local function returnToMenu()
     renderer.update()
 end
 
--- 補貨監控：本機的補貨回報畫成一整頁（lib/graphics/stockPanel.lua，和多螢幕的自動補貨面板同一個），
--- 從自動補貨畫面底部的「補貨監控」開啟；每 2 秒檢查，內容有變才重畫（右上的更新時間每次都走，只貼那一段）。
--- 底部「返回選單」回主選單、「補貨編輯」回補貨編輯頁（使用者定案：編輯與監控互相切換）。
-local stockPanel = require("lib.graphics.stockPanel")
+-- 合成計時（modules/tools/autostocker/craftTiming.lua；使用者定案：併入自動補貨，啟用自動補貨就會跑）。
+-- 載入或執行出錯都只標在自動補貨上（getProblem），不影響下單。
+local craftTiming, craftLoadError = nil, nil
+do
+    local ok, result = pcall(require, "modules.tools.autostocker.craftTiming")
+    if ok then
+        craftTiming = result
+    else
+        if tostring(result):find("interrupted") then error(result, 0) end
+        craftLoadError = "合成計時載入失敗：" .. tostring(result)
+    end
+end
+local craftProblem = nil -- 最近一次執行錯誤，getProblem 拿走後清掉
+local function updateCraftTiming()
+    if craftTiming == nil then return end
+    local ok, message = pcall(craftTiming.update)
+    if not ok then
+        if tostring(message):find("interrupted") then error(message, 0) end
+        craftProblem = "合成計時：" .. tostring(message)
+    end
+end
+
+-- 自動補貨的三頁，底部互相切換：補貨編輯（editor.lua）、補貨監控、合成計時。後兩頁把本機的回報畫成一整頁
+-- （lib/graphics/panels.lua，和「開始監控」、多螢幕同一個面板）；每 5 秒檢查，資料有變才整頁畫，沒變只改右上的更新時間。
+local panels = require("lib.graphics.panels")
 local monitorBuffer = require("lib.graphics.frameBuffer").new() -- 先畫進緩衝區，只貼有變的列
 local crafting --下單邏輯，檔案後面載入（modules/tools/autostocker/crafting.lua）
-local monitorOpen, monitorSignature = false, nil
+local monitorPages = {
+    stock = {name = "補貨監控", module = "modules.tools.autostocker", data = function() return crafting.reportData() end},
+    craft = {name = "合成計時", module = "modules.tools.craftTiming", data = function()
+        if craftTiming == nil then return {error = craftLoadError} end
+        return craftTiming.reportData()
+    end}
+}
+local monitorOpen, monitorSignature = nil, nil -- monitorOpen：開著的那一頁（monitorPages 的項目），沒開時 nil
 local interaction = require("lib.utils.interaction")
 local monitorTick = {} -- interaction.due 的節流狀態：平常 5 秒（使用者定案），玩家操作中 3 tick
 local function drawMonitor(force)
+    local shown = monitorOpen
+    if shown == nil then return end
     local context = graphics.context()
     local gpu, w, h = context.gpu, context.width, context.height
-    local data = crafting.reportData()
-    local okSig, signature = pcall(serialization.serialize, data)
-    local okClock, clock = pcall(os.date, "%H:%M:%S")
-    signature = w .. "x" .. h .. tostring(okClock and clock) .. (okSig and signature or tostring(computer.uptime()))
+    local data = shown.data() or {}
+    local id = "report|" .. hostname.get() .. "|" .. shown.module
+    local okSig, text = pcall(serialization.serialize, data)
+    local key = w .. "x" .. h .. id .. (okSig and text or tostring(computer.uptime()))
+    local signature = key .. "|" .. panels.clockTick(id)
     if not force and signature == monitorSignature then return end
     if monitorSignature == nil then force = true end
     monitorSignature = signature
     if force then monitorBuffer:invalidate() end
-    local hostName = require("lib.utils.hostname").get()
-    local ok, message = pcall(monitorBuffer.draw, monitorBuffer, gpu, w, h - 1, function(g)
-        stockPanel.draw(g, w, h - 1, data or {}, hostName)
-    end)
+    local ok, message = pcall(panels.render, monitorBuffer, gpu, w, h - 1, id, {[id] = data}, force, key)
     if not ok then
         pcall(gpu.setActiveBuffer, 0)
         gpu.setBackground(0x000000)
         gpu.fill(1, 1, w, h - 1, " ")
         gpu.setForeground(colors.red)
-        gpu.set(2, 2, gui.truncate("補貨監控：" .. tostring(message), w - 3))
+        gpu.set(2, 2, gui.truncate(shown.name .. "：" .. tostring(message), w - 3))
         monitorSignature = nil
         monitorBuffer:invalidate()
     end
 end
 local function tickMonitor()
-    if not monitorOpen or not interaction.due(monitorTick, 5) then return end
+    if monitorOpen == nil or not interaction.due(monitorTick, 5) then return end
     pcall(drawMonitor, false)
 end
-local function closeMonitor()
-    monitorOpen, monitorSignature = false, nil
+local function leaveMonitor()
+    monitorOpen, monitorSignature = nil, nil
     interaction.clearForeground("autostockerMonitor")
     monitorBuffer:free()
     renderer.switchWindow("main")
-    renderer.clearWindow("autostockerMonitor")
-    renderer.clearWindow("autostocker")
+    pcall(renderer.clearWindow, "autostockerMonitor") -- 第一次開時還沒有這個視窗
+    pcall(renderer.clearWindow, "autostocker")
+end
+local function closeMonitor()
+    leaveMonitor()
     editor.open()
 end
 local function monitorToMenu()
-    monitorOpen, monitorSignature = false, nil
-    interaction.clearForeground("autostockerMonitor")
-    monitorBuffer:free()
+    leaveMonitor()
     saveLevels()
-    renderer.switchWindow("main")
-    renderer.clearWindow("autostockerMonitor")
-    renderer.clearWindow("autostocker")
     renderer.update()
 end
-local function openMonitor()
+local openMonitor
+openMonitor = function(name)
     editor.close()
-    renderer.switchWindow("main")
-    renderer.clearWindow("autostocker")
-    monitorOpen, monitorSignature = true, nil
+    leaveMonitor()
+    monitorOpen = monitorPages[name]
     renderer.switchWindow("autostockerMonitor")
-    gui.smallButton(1, graphics.context().height, "< < < 返回選單", monitorToMenu, {}, nil, gui.primaryColor())
-    gui.smallButton(20, graphics.context().height, "補貨編輯", closeMonitor, {}, nil, gui.primaryColor())
+    local row = graphics.context().height
+    gui.smallButton(1, row, "< < < 返回選單", monitorToMenu, {}, nil, gui.primaryColor())
+    gui.smallButton(20, row, "補貨編輯", closeMonitor, {}, nil, gui.primaryColor())
+    --目前這一頁用強調色
+    gui.smallButton(33, row, "補貨監控", openMonitor, {"stock"}, nil, name == "stock" and gui.accentColor() or gui.primaryColor())
+    gui.smallButton(46, row, "合成計時", openMonitor, {"craft"}, nil, name == "craft" and gui.accentColor() or gui.primaryColor())
     renderer.update()
     pcall(drawMonitor, true)
     monitorTick = {}
@@ -531,18 +561,31 @@ end
 function autostocker.configure(x, y, _, _, _, page)
     graphics.context().gpu.setActiveBuffer(page)
     local _, ySize = graphics.context().gpu.getBufferSize(page)
-    table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", saveConfig))
+    table.insert(currentConfigWindow, gui.bigButton(x+2, y+tonumber(ySize)-4, "儲存設定", function()
+        saveConfig()
+        if craftTiming then craftTiming.saveConfig() end
+    end))
     local attributeChangeList = {
         {name = "自動下單", attribute = "enabled", type = "boolean", defaultValue = true},
         {name = "卡住取消(分)", attribute = "stuckMinutes", type = "number", defaultValue = 20, minValue = 0, maxValue = 600},
         {name = "每次下單(%)", attribute = "batchPercent", type = "number", defaultValue = 2, minValue = 1, maxValue = 100},
         {name = "最多佔用CPU", attribute = "maxCpus", type = "number", defaultValue = 4, minValue = 0, maxValue = 64},
     }
-    gui.multiAttributeList(x+3, y+3, page, currentConfigWindow, attributeChangeList, config, nil, nil)
+    gui.multiAttributeList(x+3, y+1, page, currentConfigWindow, attributeChangeList, config, nil, nil)
     graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 2*(y+8)-1, "卡住：CPU 剩餘數量這麼多分鐘沒變就取消（0 = 不取消）", gui.borderColor())
-    graphics.text(3, 2*(y+9)-1, "CPU 由 AE 挑：保留給玩家的在 AE 設成「仅限玩家」（保留CPU 設定已不用）", gui.borderColor())
-    graphics.text(3, 2*(y+10)-1, "補貨清單（含其他主機的）在說明分頁的「開啟畫面」修改", gui.borderColor())
+    graphics.text(3, 2*(y+6)-1, "卡住：CPU 剩餘數量這麼多分鐘沒變就取消（0 = 不取消）", gui.borderColor())
+    graphics.text(3, 2*(y+7)-1, "CPU 由 AE 挑：保留給玩家的在 AE 設成「仅限玩家」（保留CPU 設定已不用）", gui.borderColor())
+    graphics.text(3, 2*(y+8)-1, "補貨清單（含其他主機的）在說明分頁的「開啟畫面」修改", gui.borderColor())
+    --合成計時的設定（存在 settings/craftTimingConfig）。說明放在前面：設定頁能捲多少只看按鈕的位置
+    graphics.text(3, 2*(y+10)-1, "合成計時", gui.accentColor())
+    if craftTiming then
+        graphics.text(3, 2*(y+11)-1, "每台 CPU 每次讀取等 2 個 tick（約 0.1 秒）；台數多時一輪會變長，精度跟著變差。", gui.borderColor())
+        graphics.text(3, 2*(y+12)-1, "CPU 接了合成監控器才分得出成品；缺料模式缺的料會一直顯示在途。", gui.borderColor())
+        graphics.text(3, 2*(y+13)-1, "卡單：成品已交完、材料留在 CPU 裡 2 分鐘沒變就取消，材料退回網路；沒接監控器的不處理。", gui.borderColor())
+        gui.multiAttributeList(x+3, y+13, page, currentConfigWindow, craftTiming.attributes, craftTiming.config, nil, nil)
+    else
+        graphics.text(3, 2*(y+11)-1, gui.truncate(tostring(craftLoadError), 80), colors.red)
+    end
     graphics.context().gpu.setActiveBuffer(0)
     renderer.update()
     return currentConfigWindow
@@ -699,7 +742,8 @@ editor = require("modules.tools.autostocker.editor")({
     getLog = function() return log end,
     getName = getName,
     back = returnToMenu,
-    openMonitor = openMonitor,
+    openMonitor = function() openMonitor("stock") end,
+    openCraftTiming = function() openMonitor("craft") end,
     drawStatus = function() drawLoadStatus() end
 })
 
@@ -761,8 +805,29 @@ local function migratePatternCache()
 end
 
 -- 主選單：待命或確認中時顯示在模組清單與說明分頁（見 core/runtime.lua 的 getStatus）
-autostocker.getStatus = crafting.getStatus
-autostocker.stop = crafting.stop
+-- 合成計時讀不到 ME／CPU 時也顯示在這裡
+function autostocker.getStatus()
+    local text, detail, color = crafting.getStatus()
+    if text ~= nil then return text, detail, color end
+    local problem = craftTiming and craftTiming.getReadError()
+    if problem then return "讀不到", "合成計時：" .. tostring(problem), colors.red end
+    return nil
+end
+function autostocker.stop()
+    if craftTiming then pcall(craftTiming.stop) end
+    crafting.stop()
+end
+
+-- 合成計時的錯誤標在自動補貨上（core/runtime.lua 每次 update 之後讀），自動補貨照常運作
+function autostocker.getProblem()
+    if craftTiming == nil then return craftLoadError end
+    if craftProblem ~= nil then
+        local problem = craftProblem
+        craftProblem = nil
+        return problem
+    end
+    return craftTiming.getProblem()
+end
 
 local namesReading = false
 local namesMissingShown = false
@@ -770,8 +835,9 @@ function autostocker.update(data)
     if inView() and data ~= nil then
         graphics.context().gpu.setActiveBuffer(0)
     end
-    tickMonitor() --補貨監控每 5 秒刷新（使用者定案）；玩家操作中每 3 tick
+    tickMonitor() --補貨監控、合成計時每 5 秒刷新（使用者定案）；玩家操作中每 3 tick
     pcall(registerRemoteHandler)
+    updateCraftTiming() --每 0.5 秒最多讀一台 CPU；出錯不影響下面的補貨
     local okConvert, convertError = pcall(convertLegacyKeys)
     if not okConvert then
         if tostring(convertError):find("interrupted") then error(convertError, 0) end

@@ -5,7 +5,10 @@
 --  panels.list(index)            menu entries {id, name} (index = feed "index")
 --  panels.keys(id)               feed keys the panel needs
 --  panels.draw(gpu, w, h, id, data)  draws; errors are the caller's (pcall)
+--  panels.render(fb, gpu, w, h, id, data, force, key)  經畫面緩衝畫；key = 不含時鐘的簽章，沒變就只改更新時間
+--  panels.signatureExtra(id)、panels.clockTick(id)      畫面簽章：前者放進 key，後者只決定要不要動更新時間
 local gui = require("lib.graphics.gui")
+local panelKit = require("lib.graphics.panelKit")
 local computer = require("computer")
 
 local panels = {}
@@ -18,7 +21,7 @@ local moduleNames = {
     ["modules.tools.powerControl"] = "電力控制",
     ["modules.displays.machineDisplay"] = "機器顯示",
     ["modules.displays.fluidSelector"] = "流體選擇",
-    ["modules.tools.craftTiming"] = "合成計時",
+    ["modules.tools.craftTiming"] = "自動補貨：合成計時", --自動補貨的一部分，用自己的代號回報
     hud = "HUD"
 }
 function panels.moduleName(path)
@@ -108,12 +111,12 @@ end
 local reportDrawers = {
     --自動補貨：和自動補貨模組的「補貨監控」同一個面板
     ["modules.tools.autostocker"] = function(gpu, width, height, data, host)
-        require("lib.graphics.stockPanel").draw(gpu, width, height, data, host)
+        return require("lib.graphics.stockPanel").draw(gpu, width, height, data, host)
     end,
     ["modules.tools.OreProcessing"] = drawOre,
-    --合成計時：AE 合成 CPU 各物品每批耗時（lib/graphics/craftPanel.lua），只列在有回報的主機
+    --合成計時：AE 合成 CPU 各物品每批耗時（lib/graphics/craftPanel.lua），只列在有回報的主機（啟用自動補貨就有）
     ["modules.tools.craftTiming"] = function(gpu, width, height, data, host)
-        require("lib.graphics.craftPanel").draw(gpu, width, height, data, host)
+        return require("lib.graphics.craftPanel").draw(gpu, width, height, data, host)
     end
 }
 local craftModule = "modules.tools.craftTiming"
@@ -195,16 +198,27 @@ local empty = {}
 
 --畫面簽章另外要加的東西（screens.lua 與監控畫面用）：機器面板自動換頁，頁碼時鐘變了才重畫
 --沒資料時加上「幾分鐘前」，畫面上的最後更新時間才會跟著走
+--右上的更新時間不算在這裡（見 clockTick）：以前放進同一個簽章，每次檢查都變成整頁重畫
 function panels.signatureExtra(id)
     local extra = ""
     if id == "machines" then extra = tostring(require("lib.graphics.machinePanel").page()) end
-    --主機狀態右上的更新時間每次檢查都走（只重畫那一格，見 panels.render）
-    --自動補貨右上也有更新時間（三種版面都有，使用者定案）
-    if id == "hosts" or id == "stock" or tostring(id):find("autostocker", 1, true) or tostring(id):find("craftTiming", 1, true) then extra = extra .. "|" .. tostring(clock()) end
     if empty[id] then
         extra = extra .. "|" .. (lastSeen[id] and tostring(math.floor((computer.uptime() - lastSeen[id]) / 60)) or "never")
     end
     return extra
+end
+
+--右上有更新時間的面板：主機狀態、自動補貨（三種版面都有，使用者定案）、合成計時
+local function reportWithClock(id)
+    return id == "stock" or tostring(id):find("|" .. fixedModules.stock, 1, true) ~= nil
+        or tostring(id):find("|" .. craftModule, 1, true) ~= nil
+end
+
+--這個面板的更新時間現在該寫什麼（沒有更新時間或沒資料時是空字串）：呼叫端用它決定要不要呼叫 render，
+--資料沒變時 render 只重畫那一格
+function panels.clockTick(id)
+    if empty[id] or not (id == "hosts" or reportWithClock(id)) then return "" end
+    return tostring(clock())
 end
 
 local function drawEmpty(gpu, width, height, id)
@@ -225,19 +239,32 @@ local function drawEmpty(gpu, width, height, id)
     center(y + 3, "本機沒啟用這個模組時，資料從 Main 拿：這台要啟用「區網連線」並連得到 Main", gray)
 end
 
---畫面配置的記錄：[畫面緩衝] = {key, layout}（只有主機狀態用）
+--畫面配置的記錄：[畫面緩衝] = {key, layout}（主機狀態、自動補貨、合成計時用）
 local partial = setmetatable({}, {__mode = "k"})
 
 --經畫面緩衝畫一個面板（panelMonitor、screens 用）。主機狀態（使用者定案）：拓撲沒變時只改元件數字與更新時間，
---不重畫框線；拓撲變了、強制重畫或第一次才整頁畫。其他面板一律整頁畫（緩衝只貼有變的列）。錯誤往外丟。
-function panels.render(fb, gpu, width, height, id, data, force)
+--不重畫框線；拓撲變了、強制重畫或第一次才整頁畫。自動補貨、合成計時：key（呼叫端算的簽章，不含時鐘）沒變時
+--只重畫更新時間那一格。其他面板一律整頁畫（緩衝只貼有變的列）。錯誤往外丟。
+function panels.render(fb, gpu, width, height, id, data, force, key)
     data = data or {}
+    if panels.hasData(id, data) then lastSeen[id] = computer.uptime() end --只改數字時不經 panels.draw，這裡先記
     if id == "hosts" and panels.hasData(id, data) then
         local hostPanel = require("lib.graphics.hostPanel")
-        local key = hostPanel.layoutKey(data.hosts, width, height)
+        local layoutKey = hostPanel.layoutKey(data.hosts, width, height)
+        local state = partial[fb]
+        if not force and state and state.key == layoutKey and fb:canPatch(gpu, width, height) then
+            return fb:patch(gpu, function(g) hostPanel.drawDynamic(g, state.layout, data.hosts, {clock = clock()}) end)
+        end
+        partial[fb] = nil
+        local layout = nil
+        local copied = fb:draw(gpu, width, height, function(g) layout = panels.draw(g, width, height, id, data) end)
+        if type(layout) == "table" then partial[fb] = {key = layoutKey, layout = layout} end
+        return copied
+    end
+    if key ~= nil and reportWithClock(id) and panels.hasData(id, data) then
         local state = partial[fb]
         if not force and state and state.key == key and fb:canPatch(gpu, width, height) then
-            return fb:patch(gpu, function(g) hostPanel.drawDynamic(g, state.layout, data.hosts, {clock = clock()}) end)
+            return fb:patch(gpu, function(g) panelKit.drawClock(g, state.layout.clock) end)
         end
         partial[fb] = nil
         local layout = nil
@@ -266,7 +293,9 @@ function panels.draw(gpu, width, height, id, data)
     if fixedModules[id] then
         local entry = data["module|" .. fixedModules[id]]
         local drawer = reportDrawers[fixedModules[id]]
-        drawer(gpu, width, height, entry.data, tostring(entry.host or ""), fixedModules[id])
+        local result = drawer(gpu, width, height, entry.data, tostring(entry.host or ""), fixedModules[id])
+        gpu.setForeground(white)
+        return result
     elseif drawers[id] then
         local result = drawers[id](gpu, width, height, data)
         gpu.setForeground(white)
@@ -281,9 +310,10 @@ function panels.draw(gpu, width, height, id, data)
             return
         end
         local drawer = reportDrawers[module] or drawGeneric
-        drawer(gpu, width, height, reported, host, module)
+        local result = drawer(gpu, width, height, reported, host, module)
+        gpu.setForeground(white)
+        return result
     end
-    gpu.setForeground(white)
 end
 
 return panels

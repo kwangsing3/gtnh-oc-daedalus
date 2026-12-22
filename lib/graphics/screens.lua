@@ -118,7 +118,9 @@ local function drawPanel(s, force)
         return
     end
     local okSig, signature = pcall(serialization.serialize, data)
-    signature = width .. "x" .. height .. s.panel .. panels.signatureExtra(s.panel) .. (okSig and signature or tostring(computer.uptime()))
+    --key 不含右上的更新時間：key 沒變、只有時間走時，panels.render 只重畫那一格
+    local key = width .. "x" .. height .. s.panel .. panels.signatureExtra(s.panel) .. (okSig and signature or tostring(computer.uptime()))
+    signature = key .. "|" .. panels.clockTick(s.panel)
     if not force and signature == s.signature then return end
     --上一次不是畫好的面板（選單、錯誤畫面蓋過）就整頁畫，不只改數字
     if s.signature == nil or s.error ~= nil then force = true end
@@ -126,7 +128,7 @@ local function drawPanel(s, force)
     --先畫進這塊螢幕自己的緩衝區，只把有變的列貼上螢幕（強制重畫時整頁貼）
     s.fb = s.fb or frameBuffer.new()
     if force then s.fb:invalidate() end
-    local ok, message = pcall(panels.render, s.fb, s.gpu, width, height, s.panel, data, force)
+    local ok, message = pcall(panels.render, s.fb, s.gpu, width, height, s.panel, data, force, key)
     if not ok then s.signature = nil showError(s, message) end
 end
 

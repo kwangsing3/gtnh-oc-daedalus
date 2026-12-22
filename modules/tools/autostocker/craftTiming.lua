@@ -1,36 +1,47 @@
 --合成計時：AE 合成 CPU 裡每一批（樣板推出去一次）的投料與交回時間點，算出各中間產物每批耗時。
---新介面（interface 2）模組；寫法照 modules/tools/powerControl.lua、docs/development.md「寫模組」。
+--自動補貨的一部分（使用者定案：不再是獨立模組），啟用自動補貨就會跑：modules/tools/autostocker.lua 的 update
+--呼叫 craftTiming.update()，包在 pcall 裡，出錯只標在自動補貨上，不影響下單。
+--設定沿用獨立模組時的存檔 settings/craftTimingConfig。
 --
 --做法：沒有 CPU 合成事件（network_item_changed 只管 ME 庫存），只能輪詢差值。每 pollSeconds 秒一輪：
 --  getCpus() 一次（1 tick），列出忙碌的 CPU（最多 maxCpus 台）；之後每次 update 只讀一台：
 --  activeItems、pendingItems 各一次（共 2 tick），新的單另外讀一次 finalOutput（成品）。
---  差值與批次佇列在 modules/tools/craftTiming/tracker.lua；元件呼叫在 lib/components/aeCpu.lua。
+--  差值與批次佇列在 modules/tools/autostocker/craftTracker.lua；元件呼叫在 lib/components/aeCpu.lua。
 --  所以每台 CPU 的精度約 max(pollSeconds, 一輪實際花的時間)；畫面上的「精度」是兩次讀同一台最久隔多久。
 --卡單自動清空（autoPurge，預設開）：成品已經交完、材料卻還留在 CPU 裡的單，用同一輪的 activeItems 判斷，見 checkStuck。
 --清掉：CPU 變閒、換了一台（名稱／容量／協處理器變了）就結束那張單，摘要放進「最近完成」（最多 6 張），
---  keepMinutes 分後丟掉；佇列與物品數有上限（tracker.lua），不存檔。
---回報 modules.tools.craftTiming（Main 與其他主機的「開始監控」看得到）：
+--  keepMinutes 分後丟掉；佇列與物品數有上限（craftTracker.lua），不存檔。
+--回報 modules.tools.craftTiming（Main 與其他主機的「開始監控」看得到）。代號沿用獨立模組時的，舊版 Main、已存的
+--面板選擇照樣能用；不併進自動補貨的回報，否則那個面板每 5 秒都會因為這裡的數字變了而整頁重畫：
 --  {poll, watching, skipped, cost, error, purge, purged, ["cpu:<索引>"] = {n, f, mon, age, prec, rows, more}, recent}
 --  purge = 卡單自動清空有沒有開；purged = {{i CPU 索引, n CPU 名稱, t 時刻, e 幾分前, k 退回幾種}}（新的在前）
 --  rows = {{l 名稱, p 是成品, b 在途批數, q 在途數量, w 最久在途秒, c 完成批數, a 平均秒, m 最長秒, x 上一批秒}}
---錯誤：元件呼叫的錯誤由 aeCpu 以 nil 回傳；其他錯誤由 runtime 接住，只在主選單標這個模組「錯誤」。
+--錯誤：元件呼叫的錯誤由 aeCpu 以 nil 回傳；其他錯誤由自動補貨接住，只在主選單標自動補貨「錯誤」。
+local computer = require("computer")
+local settings = require("core.settings")
+local report = require("lib.utils.report")
 local aeCpu = require("lib.components.aeCpu")
 local meLib = require("lib.utils.me")
-local tracker = require("modules.tools.craftTiming.tracker")
+local tracker = require("modules.tools.autostocker.craftTracker")
 local itemNames = require("lib.utils.itemNames")
-local hostname = require("lib.utils.hostname")
 
-local craftTiming = {interface = 2, interval = 0.5}
+local craftTiming = {}
 
 local reportName = "modules.tools.craftTiming"
+local configName = "craftTimingConfig"
+local stepSeconds = 0.5    --每次 update 最多讀一台 CPU，至少隔這麼久
 local rowsPerCpu = 10
 local maxRecent = 6
 local stuckSeconds = 120   --卡單：三個條件連續成立這麼久才取消
 local stuckSamples = 3     --而且至少看過這麼多次（輪詢間隔設很長、或主迴圈停過一陣子時不靠兩次讀值就取消）
 local maxPurged = 3
 
-local config, saveConfig = {pollSeconds = 5, maxCpus = 8, keepMinutes = 30, autoPurge = true}, function() return false end
 local defaults = {pollSeconds = 5, maxCpus = 8, keepMinutes = 30, autoPurge = true}
+local config = settings.load(configName, nil)
+if type(config) ~= "table" then config = {} end
+for key, value in pairs(defaults) do
+    if config[key] == nil then config[key] = value end
+end
 
 local jobs = {}        --[CPU 索引] = tracker 的 job（加上 fp、cpuName）
 local recent = {}      --最近完成的單：{n, f, d, c, endedAt, top}
@@ -40,6 +51,7 @@ local queue = {}       --這一輪還沒讀的 CPU（aeCpu.list 的項目）
 local roundStart = nil
 local lastRound = {cost = nil, watching = 0, skipped = 0, error = nil}
 local lastReport = nil
+local lastStepAt, lastRoundAt = -math.huge, -math.huge
 
 local function number(value, low, high, default)
     value = tonumber(value)
@@ -204,7 +216,7 @@ end
 local function buildReport(now)
     local data = {
         poll = round(pollSeconds()), watching = lastRound.watching or 0, skipped = lastRound.skipped or 0,
-        cost = lastRound.cost and round(lastRound.cost * 1000) or nil, error = lastRound.error,
+        cost = lastRound.cost and round(lastRound.cost * 1000, 100) or nil, error = lastRound.error,
         purge = config.autoPurge and true or false
     }
     for index, job in pairs(jobs) do
@@ -232,95 +244,65 @@ local function buildReport(now)
     return data
 end
 
-function craftTiming.init(ctx)
-    config, saveConfig = ctx:config("craftTimingConfig", defaults)
-end
-
-function craftTiming.update(ctx, now)
+--中文名稱由自動補貨的 update 讀（itemNames.step），這裡只登記要查的名稱
+function craftTiming.update()
+    local now = computer.uptime()
+    if now - lastStepAt < stepSeconds then return end
+    lastStepAt = now
     if #queue > 0 then
         pollOne(table.remove(queue, 1), now)
         if #queue == 0 and roundStart then
             lastRound.cost = now - roundStart
             prune(now)
             lastReport = buildReport(now)
-            ctx:publish(lastReport)
+            report.publish(reportName, lastReport)
         end
         return
     end
-    if ctx:throttle("round", pollSeconds()) then
+    if now - lastRoundAt >= pollSeconds() then
+        lastRoundAt = now
         --沒有忙碌的 CPU（或讀不到 ME）時這一輪沒有要讀的，直接回報
         if not startRound(now) or #queue == 0 then
             lastRound.cost = nil
             prune(now)
             lastReport = buildReport(now)
-            ctx:publish(lastReport)
+            report.publish(reportName, lastReport)
         end
     end
-    if ctx:throttle("names", 1) then pcall(itemNames.step) end
 end
 
 function craftTiming.stop()
     jobs, recent, queue, lastReport, roundStart = {}, {}, {}, nil, nil
     lastRound = {watching = 0, skipped = 0}
     purged, purgeError = {}, nil
+    lastStepAt, lastRoundAt = -math.huge, -math.huge
 end
 
---主選單：取消卡單失敗時標在這個模組上，不中斷其他模組
+--主選單：取消卡單失敗的原因（標在自動補貨上），沒有時 nil
 function craftTiming.getProblem()
     return purgeError and purgeError.text or nil
 end
 
-function craftTiming.getStatus()
-    if lastRound.error then return "讀不到", lastRound.error, 0xFF5A5A end
-    if lastReport == nil then return nil end
-    return "監看 " .. tostring(lastRound.watching or 0) .. " 台", "正在合成的 CPU 有幾台在追蹤每批耗時（上限見設定）"
+--讀不到 ME 或 CPU 的原因，沒有時 nil
+function craftTiming.getReadError()
+    return lastRound.error
 end
 
---畫面：「合成計時」面板（lib/graphics/craftPanel.lua），用本機最近一次的回報
-local function panelId()
-    return "report|" .. hostname.get() .. "|" .. reportName
+--給畫面：本機最近一次的回報（還沒跑完第一輪時 nil）
+function craftTiming.reportData()
+    return lastReport
 end
 
-local function openPanel(onExit)
-    local renderer = require("lib.graphics.renderer")
-    local panelMonitor = require("lib.graphics.panelMonitor")
-    local id = panelId()
-    local ok, message = pcall(panelMonitor.open, id, function(keys)
-        local result = {}
-        for _, key in ipairs(keys or {id}) do result[key] = lastReport end
-        return result
-    end, function()
-        if onExit then onExit() else renderer.update() end
-    end, nil)
-    if not ok then
-        if tostring(message):find("interrupted") then error(message, 0) end
-        pcall(renderer.switchWindow, "main")
-        error(message, 0)
-    end
-end
-
-function craftTiming.windowButton()
-    return {name = "合成計時", func = function() openPanel(nil) end}
-end
-
-local currentConfigWindow = {}
-function craftTiming.configure(x, y, gui, graphics, renderer, page)
-    graphics.context().gpu.setActiveBuffer(page)
-    local _, ySize = graphics.context().gpu.getBufferSize(page)
-    local attributeChangeList = {
-        {name = "輪詢間隔(秒)", attribute = "pollSeconds", type = "number", defaultValue = defaults.pollSeconds, minValue = 2, maxValue = 60},
-        {name = "最多追蹤CPU", attribute = "maxCpus", type = "number", defaultValue = defaults.maxCpus, minValue = 1, maxValue = 32},
-        {name = "保留完成(分)", attribute = "keepMinutes", type = "number", defaultValue = defaults.keepMinutes, minValue = 1, maxValue = 1440},
-        {name = "卡單自動清空", attribute = "autoPurge", type = "boolean", defaultValue = defaults.autoPurge}
-    }
-    gui.multiAttributeList(x + 3, y + 1, page, currentConfigWindow, attributeChangeList, config)
-    graphics.context().gpu.setActiveBuffer(page)
-    graphics.text(3, 2 * (y + 6) - 1, "每台 CPU 每次讀取等 2 個 tick（約 0.1 秒）；台數多時一輪會變長，精度跟著變差。", gui.borderColor())
-    graphics.text(3, 2 * (y + 7) - 1, "CPU 接了合成監控器才分得出成品；缺料模式缺的料會一直顯示在途。", gui.borderColor())
-    graphics.text(3, 2 * (y + 8) - 1, "卡單：成品已交完、材料留在 CPU 裡 2 分鐘沒變就取消，材料退回網路；沒接監控器的不處理。", gui.borderColor())
-    table.insert(currentConfigWindow, gui.bigButton(x + 2, y + tonumber(ySize) - 4, "儲存設定", function() saveConfig() end))
-    renderer.update()
-    return currentConfigWindow
+--設定（自動補貨設定頁的「合成計時」那一段）
+craftTiming.attributes = {
+    {name = "輪詢間隔(秒)", attribute = "pollSeconds", type = "number", defaultValue = defaults.pollSeconds, minValue = 2, maxValue = 60},
+    {name = "最多追蹤CPU", attribute = "maxCpus", type = "number", defaultValue = defaults.maxCpus, minValue = 1, maxValue = 32},
+    {name = "保留完成(分)", attribute = "keepMinutes", type = "number", defaultValue = defaults.keepMinutes, minValue = 1, maxValue = 1440},
+    {name = "卡單自動清空", attribute = "autoPurge", type = "boolean", defaultValue = defaults.autoPurge}
+}
+craftTiming.config = config
+function craftTiming.saveConfig()
+    return settings.save(configName, config)
 end
 
 return craftTiming

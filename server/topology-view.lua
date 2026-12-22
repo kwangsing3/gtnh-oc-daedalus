@@ -15,6 +15,7 @@ local graphics = require("lib.graphics.graphics")
 local renderer = require("lib.graphics.renderer")
 local gui = require("lib.graphics.gui")
 local hostname = require("lib.utils.hostname")
+local report = require("lib.utils.report")
 local constants = require("configuration.constants")
 local hostPanel = require("lib.graphics.hostPanel")
 
@@ -33,7 +34,7 @@ local moduleNames = {
     ["modules.tools.OreProcessing"] = "礦物處理",
     ["modules.tools.autostocker"] = "自動補貨",
     ["modules.tools.powerControl"] = "電力控制",
-    ["modules.tools.craftTiming"] = "合成計時",
+    ["modules.tools.craftTiming"] = "合成計時", --已併入自動補貨；只有還沒更新、單獨啟用它的主機會列出
     ["modules.displays.fluidSelector"] = "流體選擇",
     ["modules.infusion"] = "注魔"
 }
@@ -77,7 +78,7 @@ return function(namespace, deps)
 
     local function remoteNode(entry)
         local node = {name = tostring(entry.name), modules = {}, secondsAgo = tonumber(entry.secondsAgo) or 0}
-        for _, path in ipairs(type(entry.modules) == "table" and entry.modules or {}) do
+        for _, path in ipairs(report.withoutCompanions(type(entry.modules) == "table" and entry.modules or {})) do
             table.insert(node.modules, moduleName(path))
         end
         local data = type(entry.data) == "table" and entry.data or {}

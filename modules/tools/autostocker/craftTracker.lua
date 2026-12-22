@@ -1,5 +1,5 @@
 --合成計時的批次追蹤（不呼叫元件，只吃兩次輪詢之間的差值）。
---  local tracker = require("modules.tools.craftTiming.tracker")
+--  local tracker = require("modules.tools.autostocker.craftTracker")
 --  local job = tracker.new(now, finalKey)        一張單（一台 CPU 從忙碌開始到結束）
 --  tracker.poll(job, active, pending, labels, now)
 --      active／pending：aeCpu.items 的 {[物品鍵] = 數量}。每個物品鍵：

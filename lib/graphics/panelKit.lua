@@ -7,6 +7,9 @@
 --  pen.bar(x, y, 寬, 比例 0～1[, 色])   █ 填滿、░ 空格
 --  pen.box(x, y, 寬, 高, 標題)          ┌─ 標題 ─┐ 外框
 --  pen.frame(寬, 高, 標題)              整個面板的外框（box(1, 1, ...)）
+--右上角的更新時間（自動補貨、合成計時；資料沒變時 panels.render 只重畫這一格）：
+--  panelKit.clockWidth(前後空白)        「更新 HH:MM:SS」加前後空白的寬度（固定）
+--  panelKit.drawClock(gpu, cell)        cell = {x, y, pad = 前後空白}；nil 時不畫
 --函式是閉包，可以直接拿成 local（local put = pen.put），不用冒號呼叫。
 --只用綁上的 gpu 畫：不要改用 graphics.text 或 graphics.context().gpu，畫面緩衝才比對得到。
 --中文字佔 2 格：寬度一律用 gui.textWidth／gui.truncate。
@@ -18,6 +21,22 @@ panelKit.colors = {
     frame = 0x5A5A5A, white = 0xFFFFFF, label = 0x7A7A7A, green = 0x4EE07A, red = 0xFF5A5A,
     yellow = 0xFFC940, cyan = 0x40D8FF, magenta = 0xFF40FF, dim = 0x2A2A2A
 }
+
+function panelKit.clockWidth(pad)
+    return gui.textWidth("更新 00:00:00") + 2 * #(pad or "")
+end
+
+function panelKit.drawClock(target, cell)
+    if type(cell) ~= "table" then return end
+    local ok, clock = pcall(os.date, "%H:%M:%S")
+    if not ok or clock == nil then return end
+    local pad = cell.pad or ""
+    pcall(target.setActiveBuffer, 0)
+    target.setBackground(0x000000)
+    target.setForeground(panelKit.colors.label)
+    target.set(cell.x, cell.y, pad .. "更新 " .. tostring(clock) .. pad)
+    target.setForeground(panelKit.colors.white)
+end
 
 function panelKit.pen(options)
     options = options or {}

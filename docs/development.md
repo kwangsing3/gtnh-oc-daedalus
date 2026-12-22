@@ -163,16 +163,18 @@ return myModule
 - 列出 ME 網路中的流體（從 ME 控制器 `me_controller` 讀取），替每副眼鏡挑選要在 HUD 顯示哪些流體、以什麼順序顯示。
 - 可調整：名稱與數量的縮放、文字顏色、寬度、長條高度與位置。
 
-## **合成計時**（`modules/tools/craftTiming.lua`）
+## **合成計時**（自動補貨的一部分，`modules/tools/autostocker/craftTiming.lua`）
 
-- 新介面（`interface = 2`）模組，用 `ctx:config`／`ctx:throttle`／`ctx:publish`，元件呼叫在 `lib/components/aeCpu.lua`，差值與批次佇列在 `modules/tools/craftTiming/tracker.lua`，面板是 `lib/graphics/craftPanel.lua`（panelKit）。
+- 不是獨立模組：啟用自動補貨就會跑，由 `modules/tools/autostocker.lua` 的 `update` 呼叫並包 `pcall`，錯誤經自動補貨的 `getProblem()` 標在主選單，補貨照常。畫面是自動補貨底部的「合成計時」頁。
+- 回報代號與存檔沿用獨立模組時的 `modules.tools.craftTiming`、`settings/craftTimingConfig`；代號由 `lib/utils/report.lua` 的 `companions` 跟著自動補貨啟用。舊存檔裡啟用的合成計時載入時略過（`configuration/menu.lua` 的 `mergedModules`）。
+- 元件呼叫在 `lib/components/aeCpu.lua`，差值與批次佇列在 `modules/tools/autostocker/craftTracker.lua`，面板是 `lib/graphics/craftPanel.lua`（panelKit）。
 - 沒有 CPU 合成事件，只能輪詢差值：每「輪詢間隔」（預設 5 秒）一輪，`getCpus()` 一次，列出忙碌的 CPU（最多「最多追蹤CPU」台，預設 8）；之後每 0.5 秒讀一台的 `activeItems`、`pendingItems`（各 1 tick），新的單另讀一次 `finalOutput`。一輪約 0.05 秒 + 每台 0.1 秒的 tick，台數多時一輪變長，每台的精度 ≈ max(輪詢間隔, 一輪實際時間)，畫面上的「精度」是兩次讀同一台最久隔多久。
 - 每個物品：投料 = pending 減少的量；交回 = 投料 − active 增量（active 多出來的也當投料）。投料進佇列（數量、時刻），交回先進先出抵銷，一筆抵完就是一批，耗時 = 交回 − 投料。同一次輪詢裡投的好幾批併成一筆（只看得到總數）。開始監看前就在機器裡的量不知道投料時刻，交回時不算。
 - 成品：CPU 有接合成監控器時用 `finalOutput` 標「成品」；沒接時成品混在列表裡（`storedItems` 不讀：交回的中間產物常常馬上被下一批用掉，看不出來，又多 1 tick）。
 - 缺料模式下缺的料也在 active 裡，會一直顯示在途。
 - 清掉：CPU 變閒、換了一台（名稱／容量／協處理器）就結束那張單，摘要放進「最近完成」（最多 6 張、「保留完成」分後丟掉）。每張單最多 60 個物品、每個物品佇列最多 32 筆；只存統計，不存每批歷史，不存檔。
 - 卡單自動清空（`autoPurge`，預設開；`checkStuck`）：成品已交完但還有沒推完的樣板時，AE 不結束那張單，材料一直留在 CPU 裡。`finalOutput` 回 `Nothing is crafted` 且 `storedItems` 有東西、`activeItems` 為空、`storedItems` 完全沒變，三項連續 120 秒（至少 3 次讀值）才 `cancel()`。沒接合成監控器的 CPU 標「無法判斷卡單」，不取消。`activeItems` 用同一輪的讀值，為空時才多讀 `finalOutput`，沒有成品時才再讀 `storedItems`（各 1 tick）。只看有追蹤的 CPU（「最多追蹤CPU」以內）。面板上方留最近 3 筆紀錄（時間、CPU、退回幾種），不存檔；取消失敗經 `getProblem()` 標在主選單。
-- 自動補貨也會讀認出的 CPU 的 pending／active／stored（判斷卡住），兩個都開時那幾台每輪多讀幾次。
+- 補貨判斷卡住時也會讀認出的 CPU 的 pending／active／stored，那幾台每輪多讀幾次。
 
 ## **礦物處理**（`modules/tools/OreProcessing.lua`）
 
@@ -253,13 +255,11 @@ return myModule
 - 卡住取消(分)：CPU 剩餘數量多久沒變算卡住，預設 20（0 = 不取消）
 - 每次下單(%)
 - 最多佔用CPU
-
-## **合成計時**
-
-- 輪詢間隔(秒)：2–60，預設 5
-- 最多追蹤CPU：1–32，預設 8
-- 保留完成(分)：1–1440，預設 30
-- 卡單自動清空（啟用／停用）：預設啟用
+- 合成計時（同一頁下半，存在 `settings/craftTimingConfig`）：
+  - 輪詢間隔(秒)：2–60，預設 5
+  - 最多追蹤CPU：1–32，預設 8
+  - 保留完成(分)：1–1440，預設 30
+  - 卡單自動清空（啟用／停用）：預設啟用
 
 ## **礦物處理**
 

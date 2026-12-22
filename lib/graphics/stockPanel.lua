@@ -1,6 +1,6 @@
 --自動補貨監控面板（照定案草稿 artifact「Daedalus 自動補貨模擬」）：一台主機的自動補貨回報畫成一整頁。
 --自動補貨模組的「補貨監控」畫面與多螢幕的「自動補貨」面板都用它；只用回報資料，不讀模組自己的狀態。
---  stockPanel.draw(gpu, width, height, data, host)
+--  stockPanel.draw(gpu, width, height, data, host)   回傳 {clock = 更新時間那一格}（資料沒變時只重畫它，panelKit.drawClock）
 --不列逐項庫存（使用者定案）：外框「自動補貨 · ME」，負責／待命、ME 一行「產 耗 淨 儲」、補貨達成率與
 --狀態計數（達標、合成中、排隊、缺料、逾時）、需要處理、合成中、排隊、CPU、最近補貨；寬的版面加 ME 近 1 小時產／耗趨勢。
 --版面依寬度：< 90 一欄；< 125 兩欄（左 ME＋最近補貨，右補貨）；更寬三欄（ME｜補貨｜最近補貨）。
@@ -42,19 +42,17 @@ end
 --一列「左邊文字 …… 右邊文字」
 
 --右上「更新 HH:MM:SS」（使用者定案：三種版面都有）。row 2 右邊放得下就放那裡，否則放在外框頂線右邊。
-local function clockText()
-    local ok, clock = pcall(os.date, "%H:%M:%S")
-    return ok and ("更新 " .. tostring(clock)) or nil
-end
+--回傳那一格的位置，放不下時 nil。
 local function drawClock(w, usedUntil)
-    local text = clockText()
-    if text == nil then return end
-    local tw = gui.textWidth(text)
+    local tw = panelKit.clockWidth()
+    local cell = nil
     if usedUntil + 2 + tw <= w - 2 then
-        putRight(3, 2, w - 4, text, label)
+        cell = {x = w - 1 - tw, y = 2}
     elseif w >= tw + 20 then
-        put(w - tw - 3, 1, " " .. text .. " ", label)
+        cell = {x = w - tw - 3, y = 1, pad = " "}
     end
+    panelKit.drawClock(gpu, cell)
+    return cell
 end
 
 
@@ -299,6 +297,7 @@ function stockPanel.draw(target, width, height, data, host)
     gpu.setBackground(0x000000)
     gpu.fill(1, 1, width, height, " ")
     drawFrame(width, height, "自動補貨 · ME")
+    local layout = {}
     local s = summarize(data)
     local x0, w0, bottom = 3, width - 4, height - 1
     local roleL, roleLC, roleR, roleRC = roleText(data, host)
@@ -311,7 +310,7 @@ function stockPanel.draw(target, width, height, data, host)
         else
             putRight(x0, row, w0, roleL, roleLC)
         end
-        drawClock(width, width) --一欄時第 2 列已滿，放在外框頂線
+        layout.clock = drawClock(width, width) --一欄時第 2 列已滿，放在外框頂線
         row = row + 1
         local tall = height >= 40
         if tall then
@@ -339,7 +338,7 @@ function stockPanel.draw(target, width, height, data, host)
         if bottom - 1 - row >= 3 then drawHistory(x0, row, w0, bottom - 1, s) end
         if footer then put(x0, bottom, gui.truncate(footer, w0), label) end
         gpu.setForeground(white)
-        return
+        return layout
     end
 
     --兩欄或三欄：第 2 列負責／待命，第 3 列分隔線
@@ -349,7 +348,7 @@ function stockPanel.draw(target, width, height, data, host)
     end
     local usedUntil = x0 + gui.textWidth(roleL) - 1
     if roleR then usedUntil = x0 + gui.textWidth(roleL) + 4 + gui.textWidth(roleR) - 1 end
-    drawClock(width, usedUntil)
+    layout.clock = drawClock(width, usedUntil)
     put(x0, 3, string.rep("─", w0), frame)
     local top = 4
     local footerRow = width >= 125 and bottom or nil
@@ -404,6 +403,7 @@ function stockPanel.draw(target, width, height, data, host)
             "% 時下單補到 100%；完整清單在終端機的自動補貨設定頁", w0), label)
     end
     gpu.setForeground(white)
+    return layout
 end
 
 return stockPanel
