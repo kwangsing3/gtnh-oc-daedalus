@@ -114,6 +114,10 @@
 | `isDone()` | `是否完成, 原因` | 遊戲內 |
 | `cancel` | **沒有**（OC 1.12.71-GTNH）。要取消用 `getCpus()` 那台的 `cpu.cancel()` | 遊戲內 |
 
+`isDone`／`isCanceled` 只轉述 AE2 的 `CraftingLink`（rv3-beta-1104-GTNH），**可能兩個永遠是 false**，不能當唯一依據：
+- OC 的 Craftable 不是網路上的機器，ME 網路重組時 `CraftingGridCache` 只把 CPU 那一側的 link 接到新網路，追蹤物件的 link 還綁在舊的 `CraftingLinkNexus`；舊網路不再 tick 就不會更新。
+- `completeJob()` 只在成品交完的那一刻呼叫，還有沒推完的樣板就直接返回；之後 CPU 變閒也不會補標完成。
+
 ### CPU 物件（`getCpus()` 每筆的 `cpu`）
 
 | 方法 | 回傳／用途 | 狀態 |

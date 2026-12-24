@@ -819,7 +819,10 @@ function autostocker.stop()
 end
 
 -- 合成計時的錯誤標在自動補貨上（core/runtime.lua 每次 update 之後讀），自動補貨照常運作
+-- 下單邏輯裡單一項目或單一合成單的錯誤也在這裡標，其他項目照常補
 function autostocker.getProblem()
+    local stockProblem = crafting.takeProblem()
+    if stockProblem then return stockProblem end
     if craftTiming == nil then return craftLoadError end
     if craftProblem ~= nil then
         local problem = craftProblem

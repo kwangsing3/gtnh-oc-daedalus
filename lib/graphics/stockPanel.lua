@@ -17,7 +17,7 @@ local frame, white, label, green, red, yellow, cyan, magenta, dim =
 local resultLabels = {
     done = {"補完", green}, failed = {"缺料", red}, canceled = {"取消", yellow},
     timeout = {"逾時取消", red}, timeoutKept = {"逾時", yellow}, lost = {"追蹤失敗", red},
-    nocpu = {"沒CPU", yellow}
+    nocpu = {"沒CPU", yellow}, ended = {"已結束", white}
 }
 local timeoutResults = {timeout = "逾時已取消", timeoutKept = "逾時未取消", lost = "追蹤失敗"}
 
