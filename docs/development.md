@@ -304,7 +304,7 @@ return myModule
 ## **發佈的觸發方式**
 
 - **推 tag（`auto-release*` 以外）才會產生正式 Release**，由 `CI-master` 執行。它的觸發條件只寫了 `tags-ignore: auto-release*`，沒有寫 `branches`，所以推 `master` 不會發正式版。
-- **推 `master` 會更新開發版**：`CI-dev`（`.github/workflows/dev-build.yml`）先跑 Lua 檢查，過了才打包 `NIDAS.tar`、`NIDAS-tablet.tar`、`item-names.txt`，刪掉舊的再建同一個預先發行版 `auto-release-master`（tag 指向這次的 commit）。內文的 `daedalus-version=` 是那個 commit 的 `nidas_version`。開發者模式（`setup dev`、主選單檢查更新）把它當成 `master-<版本>@<commit 前 7 碼>`，和 tag 比版本號取新：數字相同時開發版較新，commit 不同就算有新版。檢查沒過就不更新，留著上一份；刪掉與建好之間的幾秒下載會失敗，舊版不受影響。
+- **推 `master` 會更新開發版**：`CI-dev`（`.github/workflows/dev-build.yml`）先跑 Lua 檢查，過了才打包 `NIDAS.tar`、`NIDAS-tablet.tar`、`item-names.txt`，刪掉舊的再建同一個預先發行版 `auto-release-master`（tag 指向這次的 commit）。內文的 `daedalus-version=` 是那個 commit 的 `nidas_version`。開發者模式（`setup dev`、主選單檢查更新）把它當成 `master-<版本>@<commit 前 7 碼>`，只看它、不看任何 tag；和已裝的版本比，數字相同時開發版比 tag 新，commit 不同就算有新版。檢查沒過就不更新，留著上一份；刪掉與建好之間的幾秒下載會失敗，舊版不受影響。
 - 發佈步驟：
   1. 在 `master` 上調高 `nidas_version.lua` 的版本號（主選單顯示用），並推上去。
   2. 再推 tag：正式版用 `v1.67` 這種一般 tag；開發版用 `dev-` 開頭，例如 `dev-1.67`、`dev-1.67.1`。
@@ -322,11 +322,11 @@ return myModule
 | 參數 | 安裝的版本 |
 |---|---|
 | 無或 `latest` | 最新的正式版（一般 tag）；查不到時（例如 GitHub API 次數用完）退回 `releases/latest` |
-| `dev` 或 `staging` | 一般 tag 與 `dev-` tag 中最新的一版；查不到時停下並顯示原因 |
+| `dev` 或 `staging` | master 最新的開發版 `auto-release-master`，不看 tag；API 查不到代號時照樣從固定網址下載，記成 `master-<版本>@unknown` |
 | 其他（例如 `v1.66`、`dev-1.67`） | 指定的 tag：`releases/download/<tag>/NIDAS.tar` |
 | `query`、`query dev` | 不安裝，只回傳查到的 tag（主選單檢查更新用） |
 
-tag 從 GitHub 的 releases API 查（未登入每小時 60 次，以 IP 計），略過草稿與 `auto-release-*`。需要網際網路卡。
+tag 從 GitHub 的 releases API 查（未登入每小時 60 次，以 IP 計），正式版略過草稿、預先發行版、`dev-` 與 `auto-release-*`。需要網際網路卡。
 
 安裝流程。任何一步失敗都會停下、在畫面上顯示原因，而且**不會**重新開機：
 

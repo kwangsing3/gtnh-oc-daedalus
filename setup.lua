@@ -3,20 +3,19 @@
 --
 -- 用法：
 --   setup              安裝最新的正式版（最新的一般 tag，例如 v1.66）
---   setup dev          開發者模式：一般 tag、dev- tag 與 master 最新的開發版（auto-release-master，CI-dev
---                      每次推 master 覆蓋）中最新的一版；開發版記成 master-<版本>@<commit>，commit 變了就算新版
+--   setup dev          開發版：一律裝 master 最新的 auto-release-master（CI-dev 每次推 master 覆蓋），不看任何 tag；
+--                      記成 master-<版本>@<commit>，commit 變了就算新版
 --   （不帶參數時，存檔的開發者模式打開就等於 setup dev；要強制裝正式版用 setup latest）
 --   setup <tag>        安裝指定的 tag（例如 setup v1.66、setup dev-1.67）
 --   setup query [dev]  不安裝、不畫畫面，只回傳查到的 tag（主選單檢查更新用，和安裝用同一套查法）
 --
 -- tag 從 GitHub 的 releases API 查（只有發了 Release、附 NIDAS.tar 的 tag 才裝得了）：
--- 略過草稿與 auto-release-*（分支預先發行版）；一般模式只看非 dev- 且非預先發行的 tag，
--- dev 模式再加上 dev- 開頭的 tag。版本依 tag 裡的數字逐段比大小（1.66 > 1.65，1.66.1 > 1.66），
--- 數字相同時一般 tag 比 dev- tag 新。裝好後把 tag 記在 /home/NIDAS/settings/installedTag。
+-- 略過草稿、預先發行版、dev- 與 auto-release-*。版本依 tag 裡的數字逐段比大小（1.66 > 1.65，1.66.1 > 1.66）。
+-- 裝好後把 tag 記在 /home/NIDAS/settings/installedTag。
 
 local repo = "kwangsing3/gtnh-oc-daedalus"
 local releasesApi = "https://api.github.com/repos/" .. repo .. "/releases?per_page=30"
--- 開發版另外直接查（releases 清單依 commit 日期排，不保證在前 30 筆）
+-- 開發版直接查這一個 Release
 local masterApi = "https://api.github.com/repos/" .. repo .. "/releases/tags/auto-release-master"
 local downloadBase = "https://github.com/" .. repo .. "/releases/download/"
 local latestDownload = "https://github.com/" .. repo .. "/releases/latest/download/NIDAS.tar"
@@ -31,10 +30,6 @@ local masterTag = "auto-release-master"
 local function isMasterId(id)
     return id:sub(1, 7) == "master-"
 end
-local function idVersion(id)
-    if isMasterId(id) then return id:match("^master%-([%d%.]+)") or "" end
-    return id
-end
 
 local function versionParts(tag)
     local parts = {}
@@ -42,21 +37,15 @@ local function versionParts(tag)
     return parts
 end
 
---a 比 b 新時回傳 true。開發版用它的版本號比（使用者定案：master 和 tag 取新）。
+--a 比 b 新時回傳 true（只比正式版 tag 的數字）。
 local function newerTag(a, b)
     if b == nil then return true end
-    local pa, pb = versionParts(idVersion(a)), versionParts(idVersion(b))
+    local pa, pb = versionParts(a), versionParts(b)
     for i = 1, math.max(#pa, #pb) do
         local x, y = pa[i] or 0, pb[i] or 0
         if x ~= y then return x > y end
     end
-    -- 版本號相同：開發版比 tag 新（tag 之後的 commit 都在 master 上）；兩個開發版 commit 不同就當 a 較新
-    if isMasterId(a) or isMasterId(b) then
-        if isMasterId(a) and isMasterId(b) then return a ~= b end
-        return isMasterId(a)
-    end
-    -- 數字相同：一般 tag 比 dev- tag 新
-    return isDevTag(b) and not isDevTag(a)
+    return false
 end
 
 local function fetch(url)
@@ -71,9 +60,21 @@ local function fetch(url)
     return table.concat(chunks)
 end
 
---查最新可安裝的 tag；dev 為 true 時也看 dev- tag。失敗回傳 nil, 原因。
+--查 master 最新的開發版，回傳代號 "master-<版本>@<commit>"；失敗回傳 nil, 原因。
+local function latestMaster()
+    local body, err = fetch(masterApi)
+    if body == nil then return nil, "查詢開發版失敗：" .. tostring(err) end
+    if not body:find("NIDAS.tar", 1, true) then return nil, "開發版沒有安裝包" end
+    local version = body:match("daedalus%-version=([%d%.]+)")
+    local commit = body:match('"target_commitish"%s*:%s*"(%x+)"')
+    if version == nil or commit == nil or #commit < 7 then return nil, "開發版的 Release 讀不到版本" end
+    return "master-" .. version .. "@" .. commit:sub(1, 7)
+end
+
+--查最新可安裝的版本：dev 為 true 時只看 master 的開發版，否則只看正式版 tag。失敗回傳 nil, 原因。
 local function latestTag(dev)
     if not require("component").isAvailable("internet") then return nil, "沒有網際網路卡" end
+    if dev then return latestMaster() end
     local body, err = fetch(releasesApi)
     if body == nil then return nil, "查詢 Release 失敗：" .. tostring(err) end
     local best = nil
@@ -86,29 +87,10 @@ local function latestTag(dev)
         local segment = body:sub(finish + 1, nextStart - 1)
         local draft = segment:match('"draft"%s*:%s*(%a+)') == "true"
         local prerelease = segment:match('"prerelease"%s*:%s*(%a+)') == "true"
-        local usable = not draft and tag:sub(1, 13) ~= "auto-release-" and tag:match("%d") ~= nil
-        if usable then
-            if isDevTag(tag) then
-                usable = dev
-            else
-                usable = dev or not prerelease
-            end
-        end
+        local usable = not draft and not prerelease and tag:sub(1, 13) ~= "auto-release-" and not isDevTag(tag)
+            and tag:match("%d") ~= nil
         if usable and newerTag(tag, best) then best = tag end
         position = nextStart
-    end
-    -- 開發者模式也看 master 最新的開發版（附了安裝包、內文有版本、不是草稿才算）；查不到就只看 tag
-    if dev then
-        local master = fetch(masterApi)
-        if master and master:find('"tag_name"%s*:%s*"' .. masterTag .. '"') and master:find("NIDAS.tar", 1, true)
-            and master:match('"draft"%s*:%s*(%a+)') ~= "true" then
-            local version = master:match("daedalus%-version=([%d%.]+)")
-            local commit = master:match('"target_commitish"%s*:%s*"(%x+)"')
-            if version and commit and #commit >= 7 then
-                local id = "master-" .. version .. "@" .. commit:sub(1, 7)
-                if newerTag(id, best) then best = id end
-            end
-        end
     end
     if best == nil then return nil, "找不到可安裝的 Release" end
     return best
@@ -181,30 +163,27 @@ local function savedDeveloperMode()
 end
 
 -- 要安裝的 tag：沒給參數時依存檔的開發者模式（打開就同 dev），latest 查最新正式版，
--- dev（或 staging）查含 dev- 的最新版，其他參數當成 tag。
+-- dev（或 staging）裝 master 最新的開發版，其他參數當成 tag。
 -- 沒給參數也看開發者模式，是因為 v1.66 的主選單更新一律執行不帶參數的 setup：
--- 這樣從 master 重新下載的 setup.lua 不帶參數執行，也能裝到 dev- 版。
+-- 這樣從 master 重新下載的 setup.lua 不帶參數執行，也能裝到開發版。
 if arg[1] == nil and savedDeveloperMode() then arg[1] = "dev" end
 local NIDAS
 local installTag = nil
-local lookupError = nil
+local downloadTag = nil
 if arg[1] == nil or arg[1] == "latest" then
-    installTag, lookupError = latestTag(false)
+    installTag = latestTag(false)
 elseif arg[1] == "dev" or arg[1] == "staging" then
-    installTag, lookupError = latestTag(true)
-    if installTag == nil then
-        gpu.setForeground(colorError)
-        showLine(0, "更新失敗！")
-        showDetail(4, tostring(lookupError))
-        showDetail(5, "沒有重新開機；可修正後再執行 setup dev")
-        return
-    end
+    -- 下載網址固定，查不到代號（例如 API 次數用完）也照裝，不退回舊 tag；代號等解開後從安裝包的版本補
+    installTag = latestTag(true)
+    downloadTag = masterTag
 else
     installTag = arg[1]
 end
 -- 開發版的代號（master-版本@commit）從 auto-release-master 下載；記錄仍寫代號，主選單才比得出有沒有新 commit
-local downloadTag = installTag ~= nil and isMasterId(installTag) and masterTag or installTag
-if installTag ~= nil then
+if downloadTag == nil and installTag ~= nil then
+    downloadTag = isMasterId(installTag) and masterTag or installTag
+end
+if downloadTag ~= nil then
     NIDAS = downloadBase .. downloadTag .. "/NIDAS.tar"
 else
     -- 查不到 tag（例如 API 次數用完）時，正式版退回 releases/latest（dev- 不會被標成 latest）
@@ -212,7 +191,7 @@ else
 end
 -- 物品中文名稱對照（約 850 KB）不放進 NIDAS.tar，是 Release 的另一個附件：換上新版、刪掉舊版之後才下載，
 -- 硬碟不夠就略過（畫面照舊顯示英文）。安裝時舊版、NIDAS.tar、解開的新版同時佔空間，放在 tar 裡會裝不下。
-local itemNamesUrl = installTag ~= nil and (downloadBase .. downloadTag .. "/item-names.txt")
+local itemNamesUrl = downloadTag ~= nil and (downloadBase .. downloadTag .. "/item-names.txt")
     or ("https://github.com/" .. repo .. "/releases/latest/download/item-names.txt")
 local itemNamesBytes = 900 * 1024
 
@@ -330,6 +309,10 @@ local successful, failReason =
         end
         filesystem.makeDirectory(newDir .. "settings")
         -- 記下裝的是哪個 tag，主選單檢查更新時和查到的 tag 比；不知道 tag 時刪掉舊紀錄，改用 nidas_version.lua
+        if installTag == nil and downloadTag == masterTag then
+            local okVersion, version = pcall(dofile, newDir .. "nidas_version.lua")
+            if okVersion and version then installTag = "master-" .. tostring(version) .. "@unknown" end
+        end
         local tagPath = newDir .. "settings/installedTag"
         filesystem.remove(tagPath)
         if installTag ~= nil then

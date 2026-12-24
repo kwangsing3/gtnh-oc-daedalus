@@ -211,7 +211,7 @@ end
 
 local availableTag = nil
 
---Version ids, the same rules as setup.lua's newerTag: a tag ("v1.95", "dev-1.96") or a master build
+--Version ids, compared with the installed one: a tag ("v1.95", "dev-1.96") or a master build
 --("master-1.95@abc1234": nidas_version of that commit, then the commit; CI-dev overwrites auto-release-master
 --on every push to master). Numbers first; on equal numbers a master build is newer than a tag, two master
 --builds with different commits count the first as newer, and a normal tag is newer than a dev- tag.
@@ -256,8 +256,8 @@ local function installedTag()
 end
 
 --Update check and install use the same lookup, in setup.lua ("setup query [dev]"), so the version found
---is the version installed. Developer mode (configurationData.debug) also looks at "dev-" tags and the
---newest master build; otherwise only the newest normal tag (the latest release) counts.
+--is the version installed. Developer mode (configurationData.debug) only looks at the newest master build
+--(auto-release-master); otherwise only the newest normal tag (the latest release) counts.
 local function updateAvailable()
     availableTag = nil
     local script = loadfile("/home/NIDAS/setup.lua") or loadfile("/home/setup.lua")
