@@ -765,32 +765,24 @@ local function drawPanel()
         confirmDelete = false
         redraw()
     end, 16, gui.accentColor())
-    --快捷鈕：不打字也能設（平板隨手補貨）
-    local qx = bx + 18
-    for _, quick in ipairs({{"64", 64}, {"1000", 1000}, {"1萬", 10000}, {"×2", "double"}}) do
+    --快捷鈕：不打字也能設（平板隨手補貨）。輸入框右邊放不下全部時整排移到下一列，不藏按鈕
+    local quicks = {{"64", 64}, {"1000", 1000}, {"5000", 5000}, {"1萬", 10000}, {"×2", "double"}}
+    local quickW = -1
+    for _, quick in ipairs(quicks) do quickW = quickW + gui.textWidth(quick[1]) + 3 end
+    local qx, qy = bx + 18, 8
+    if qx + quickW > x + w then
+        qx, qy = bx, 9
+        if qx + quickW > x + w then qx = x end
+    end
+    for _, quick in ipairs(quicks) do
         local label, amount = quick[1], quick[2]
-        if qx + gui.textWidth(label) + 2 > x + w then break end
-        btn(qx, 8, label, function()
+        btn(qx, qy, label, function()
             if amount == "double" then draft.target = math.max(1, (tonumber(draft.target) or 0) * 2)
             else draft.target = amount end
             confirmDelete = false
             redraw()
         end, gui.textWidth(label) + 2)
         qx = qx + gui.textWidth(label) + 3
-    end
-    if qx == bx + 18 then
-        --右側太窄：快捷鈕放在下一列
-        qx = bx
-        for _, quick in ipairs({{"64", 64}, {"1000", 1000}, {"1萬", 10000}, {"×2", "double"}}) do
-            local label, amount = quick[1], quick[2]
-            btn(qx, 9, label, function()
-                if amount == "double" then draft.target = math.max(1, (tonumber(draft.target) or 0) * 2)
-                else draft.target = amount end
-                confirmDelete = false
-                redraw()
-            end, gui.textWidth(label) + 2)
-            qx = qx + gui.textWidth(label) + 3
-        end
     end
     put(x, 10, "每次下單：", grey)
     local percentText = draft.p and (tostring(draft.p) .. "%") or ("預設 " .. tostring(shared.config.batchPercent or 2) .. "%")
