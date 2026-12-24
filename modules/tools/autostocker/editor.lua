@@ -292,7 +292,8 @@ local function saveDraft()
             setNotice("送不出去：" .. tostring(reason), red)
         end
     end
-    draft, mode = nil, "list"
+    -- 留在原本的畫面：從選樣板加入的可以接著挑下一個（搜尋、型態、頁碼不變），要離開按「返回清單」
+    draft, confirmDelete = nil, false
     redraw()
 end
 

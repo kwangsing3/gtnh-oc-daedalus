@@ -100,6 +100,7 @@ function remote.searchResult(host)
     local entry = results[host]
     if entry == nil then return nil end
     if computer.uptime() - entry.at > 300 then results[host] = nil return nil end
+    entry.at = computer.uptime() -- 畫面還在用就不過期（連續加入時會停在同一頁很久）
     return entry.result
 end
 
