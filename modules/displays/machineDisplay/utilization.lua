@@ -100,7 +100,7 @@ function utilizationLib.track(data)
     lastPass = now
     for address, status in pairs(data.multiblocks) do
         -- 別台主機轉來的狀態（Main 上有 source）由那台自己記，會透過回報送到 Main
-        if type(status) == "table" and status.source == nil then
+        if type(status) == "table" and status.source == nil and not status.purification then
             local ok, err = pcall(sample, address, status, now)
             if not ok and flags.debug then print("忙碌率取樣失敗：" .. tostring(err)) end
         end

@@ -205,6 +205,18 @@
 - 礦物機器在設定頁從已知機器勾選（`settings/oreConfig` 的 `machines`），維修／耗電讀主伺服器狀態的 `problems`、`probablyUses`。
 - 舊的轉運器分送礦石功能已移除。
 
+## 淨水廠
+
+- `modules/tools/purification.lua`（規格：Claude Doc「淨水廠模組規格：閾值調度＋八級投料」，檔案分工見 `docs/development.md`）。使用者定案：專用子主機跑；能源倉上限手填，沒填不自動開也不動開關；主控讀不到（連續 3 次）就停調度、T3～T8 全部 `setWorkAllowed(false)`、T1／T2 不動；同一台連續 3 輪驗收失敗就停用並標人工；加水每級一個開關，預設關；機器面板不列主控與單元；調度與投料以 OC 判斷為準，不用 ME 請求器。
+- 純邏輯（`cycle`、`scheduler`、`materials`、`feeders/`）不碰元件；元件只在本體與 `lib/components/purification.lua`、`transposerFeed.lua`。感測資訊依翻譯鍵找行；T6 的鏡片只看那行有沒有變、不比對名稱；T8 的觸媒照顏色碼認。
+- T2 任何時候讀到超過 1,024,000 L 就停用並抽回。T1、T2 是備下一輪的料，沒在跑的單元也照補。
+- 開關和 OC 上次設的不同就標「人工」並存檔（`units[].manual`），投料照做；按「交回自動」才恢復。機器自己停機看起來一樣，也會標人工。
+- 錯誤各台自己 `pcall`：轉運器、適配器的問題標「接線」並停用那台（能源倉上限沒填時不動開關），主控、ME、電力的問題寫在面板頂列。
+- 設定頁是表單（`form.lua` 產生、`editor.lua` 畫）：本機直接呼叫，其他主機與平板經 `purification_set`／`purification_result`（`server.downlink.request`，單次內容 7000 位元組內）。加欄位只改 `form.lua`。
+- 狀態帶 `purification = true` 的機器（`get-multiblock-status.lua` 依感測資訊判斷），feed 的 `machines`、忙碌率、HUD 都略過。
+- 平板包只留 `purification/editor.lua` 與 `remote.lua`（`tar-exclude-tablet.txt`）；面板與這兩個檔不可引用其他淨水廠檔案。
+- 流體、物品名稱、感測格式、轉運器行為都沒在遊戲內 dump，核對後回來改這裡與 OC API 參考。
+
 ## 核對資料
 
 - 機器讀值文字、物品名稱、LSC 元件與 API 名稱，都要先在遊戲內 dump 核對過再寫進程式；不可照猜測或舊版行號寫。

@@ -49,7 +49,7 @@ local function machinesFeed(keys)
     local list = {}
     local multiblocks = lastData and lastData.multiblocks or {}
     for address, status in pairs(multiblocks) do
-        if type(status) == "table" then
+        if type(status) == "table" and not status.purification then --淨水廠有自己的面板
             local stateName = type(status.state) == "table" and status.state.name or status.state
             local okUtil, util = pcall(utilization.get, address, status)
             util = okUtil and type(util) == "table" and util or {}

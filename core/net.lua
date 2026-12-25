@@ -42,7 +42,8 @@ return function(namespace, uplink)
         local all = {}
         for address, status in pairs(namespace.statuses.multiblocks) do
             if status.source == nil then
-                all[address] = {state = status.state, problems = status.problems, name = status.name, location = status.location}
+                all[address] = {state = status.state, problems = status.problems, name = status.name, location = status.location,
+                    purification = status.purification}
             end
         end
         sendHeartbeat()

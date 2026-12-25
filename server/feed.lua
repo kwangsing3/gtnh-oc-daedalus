@@ -58,7 +58,7 @@ return function(namespace, deps)
         end
         local list = {}
         for address, status in pairs(namespace.statuses.multiblocks or {}) do
-            if type(status) == "table" then
+            if type(status) == "table" and not status.purification then --淨水廠有自己的面板
                 local machine = names[address] or {}
                 local util = utilization[address] or {}
                 local stateName = type(status.state) == "table" and status.state.name or status.state

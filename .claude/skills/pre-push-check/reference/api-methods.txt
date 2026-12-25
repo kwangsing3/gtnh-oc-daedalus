@@ -175,6 +175,7 @@ getTankCapacity
 getTankCount
 getTankLevel
 transferFluid
+getFluidTransferRate
 transferItem
 
 # ---- OC navigation ----

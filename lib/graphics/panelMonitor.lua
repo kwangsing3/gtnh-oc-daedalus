@@ -173,6 +173,40 @@ local function openStockEditor(id, feed, onExit, onSwitch)
     end
 end
 
+--淨水廠面板：底部「淨水廠設定」（modules/tools/purification/editor.lua，返回時重開同一個面板），
+--點一級展開每台、按「交回自動」「這台不管理」直接送給跑淨水廠的那台
+local function openPurificationEditor(id, feed, onExit, onSwitch)
+    local function back()
+        local ok, message = pcall(panelMonitor.open, id, feed, onExit, onSwitch)
+        if ok then return end
+        if tostring(message):find("interrupted") then error(message, 0) end
+        if onExit then pcall(onExit) end
+    end
+    local ok, message = pcall(function()
+        require("modules.tools.purification.editor").open(back, panels.purificationHost(id))
+    end)
+    if not ok then
+        if tostring(message):find("interrupted") then error(message, 0) end
+        back()
+        local context = graphics.context()
+        pcall(drawError, context.gpu, context.width, context.height - 1, message)
+    end
+end
+
+local barNotice = nil --底列右邊的一句話（送出設定的結果）
+local function clickPurification(host)
+    local context = graphics.context()
+    local action = require("lib.graphics.purificationPanel").click(host, context.width, context.height - 1,
+        renderer.getX(), renderer.getY())
+    if action == "redraw" then
+        draw(true)
+    elseif type(action) == "table" then
+        local _, problem = require("modules.tools.purification.remote").call(host,
+            {op = "set", page = "unit|" .. tostring(action.unit), id = action.id, value = action.value})
+        barNotice = problem and ("送不出去：" .. tostring(problem)) or "已送出，幾秒後更新"
+    end
+end
+
 local function isStockPanel(id)
     return id == "stock" or tostring(id):find("|" .. stockModule, 1, true) ~= nil
 end
@@ -192,10 +226,39 @@ local function showBar()
                 close(function() openStockEditor(id, feed, onExit, onSwitch) end)
             end, {}, nil, gui.accentColor()))
         end
+        if panels.purificationHost(current.id) then
+            local id, feed = current.id, current.feed
+            table.insert(bar, gui.smallButton(33, height, "淨水廠設定", function()
+                close(function() openPurificationEditor(id, feed, onExit, onSwitch) end)
+            end, {}, nil, gui.accentColor()))
+        end
         renderer.update()
     end
     if barTimer ~= nil then event.cancel(barTimer) end
     barTimer = event.timer(barSeconds, hideBar, 1)
+end
+
+local function clickScreen()
+    if current == nil then return end
+    local host = panels.purificationHost(current.id)
+    if host then
+        barNotice = nil
+        local ok, message = pcall(clickPurification, host)
+        if not ok then
+            if tostring(message):find("interrupted") then error(message, 0) end
+            barNotice = "錯誤：" .. tostring(message)
+        end
+    end
+    showBar()
+    if host and barNotice then
+        local context = graphics.context()
+        pcall(context.gpu.setActiveBuffer, 0)
+        context.gpu.setForeground(0xFFC940)
+        context.gpu.set(2, context.height - 1, gui.truncate(" " .. barNotice .. " ", context.width - 3))
+        context.gpu.setForeground(0xFFFFFF)
+        fb:invalidate() --蓋過面板的那一列，下次整頁貼
+        current.signature = nil
+    end
 end
 
 --整個螢幕的低優先點擊區（見 renderer.setClickable），點了出現底部按鈕
@@ -211,7 +274,7 @@ local function buildWindow()
     context.gpu.setBackground(0x000000)
     context.gpu.fill(1, 1, context.width, context.height, " ")
     clickArea = renderer.createObject(1, 1, 1, 1)
-    renderer.setClickable(clickArea, showBar, nil, {1, 1}, {context.width + 1, context.height + 1}, true)
+    renderer.setClickable(clickArea, clickScreen, nil, {1, 1}, {context.width + 1, context.height + 1}, true)
     renderer.update()
 end
 

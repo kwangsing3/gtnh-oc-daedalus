@@ -8,5 +8,10 @@ modules/tools/*.lua
 modules/tools/autostocker/crafting.lua
 modules/tools/autostocker/craftTiming.lua
 modules/tools/autostocker/craftTracker.lua
+modules/tools/purification/cycle.lua
+modules/tools/purification/scheduler.lua
+modules/tools/purification/materials.lua
+modules/tools/purification/form.lua
+modules/tools/purification/feeders
 location-robot
 tools

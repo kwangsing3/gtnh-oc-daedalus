@@ -38,7 +38,8 @@ local groups = {
     }},
     {name = "監控", modules = {
         {name = "機器顯示", module = "modules.displays.machineDisplay", desc = descriptions.machineDisplay},
-        {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing}
+        {name = "礦物處理", module = "modules.tools.OreProcessing", desc = descriptions.OreProcessing},
+        {name = "淨水廠", module = "modules.tools.purification", desc = descriptions.purification}
     }},
     {name = "自動化", modules = {
         {name = "自動補貨", module = "modules.tools.autostocker", desc = descriptions.autostocker},
@@ -1460,6 +1461,12 @@ local function main()
             local okEditor, message = pcall(remoteEditor.tick)
             if not okEditor and tostring(message):find("interrupted") then error(message, 0) end
         end
+    end
+    --淨水廠設定（modules/tools/purification/editor.lua）：等遠端回應。沒開過就不載入
+    local purificationEditor = package.loaded["modules.tools.purification.editor"]
+    if type(purificationEditor) == "table" then
+        local okEditor, message = pcall(purificationEditor.tick)
+        if not okEditor and tostring(message):find("interrupted") then error(message, 0) end
     end
     --Modules run in core/runtime.lua, each in pcall: an error only marks that module as 錯誤.
     if running then

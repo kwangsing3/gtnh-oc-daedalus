@@ -110,7 +110,8 @@ return function(namespace)
                     state = multiblockStatus.state,
                     problems = multiblockStatus.problems,
                     name = machine.name,
-                    location = location or machine.location
+                    location = location or machine.location,
+                    purification = multiblockStatus.purification
                 }
             end
 

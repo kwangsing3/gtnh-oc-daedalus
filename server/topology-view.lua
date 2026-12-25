@@ -34,6 +34,7 @@ local moduleNames = {
     ["modules.tools.OreProcessing"] = "礦物處理",
     ["modules.tools.autostocker"] = "自動補貨",
     ["modules.tools.powerControl"] = "電力控制",
+    ["modules.tools.purification"] = "淨水廠",
     ["modules.tools.craftTiming"] = "合成計時", --已併入自動補貨；只有還沒更新、單獨啟用它的主機會列出
     ["modules.displays.fluidSelector"] = "流體選擇",
     ["modules.infusion"] = "注魔"

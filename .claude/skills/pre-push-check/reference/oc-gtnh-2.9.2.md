@@ -149,8 +149,33 @@
 | `getFluidInTank(side[, tank])` | 不給 tank：每個槽一個表的陣列；給 tank：單一表（槽資訊 `capacity`、`amount`，有流體時加流體表欄位）。沒有流體槽回 `nil, "no tank"`；同樣受 `allowItemStackInspection` 限制 | 原始碼（未 dump） |
 | `getTankLevel(side[, tank])`、`getTankCapacity(side[, tank])`、`getTankCount(side)` | 流體量、容量、槽數 | 原始碼 |
 | `transferItem(來源面, 目的面[, 數量[, 來源格[, 目的格]]])` | 回傳搬了幾個 | 原始碼 |
-| `transferFluid(來源面, 目的面[, 數量[, 來源槽]])` | 回傳 `是否成功, 搬的量` | 原始碼 |
+| `transferFluid(來源面, 目的面[, 數量[, 來源槽]])` | 回傳 `是否成功, 搬的量`；出錯是 `nil, 原因`。來源槽從 **0** 起算（`getFluidInTank` 的陣列從 1），指到空槽會丟錯。搬完讓整台電腦停住「搬的量 ÷ 速率 − 0.05」秒，所以大量流體要分批 | 原始碼（未 dump） |
+| `getFluidTransferRate()` | 流體速率 L/秒（非 direct）。依轉運器的等級／流體調節器，沒有時是 OC 設定 `transposerFluidTransferRate`（預設 16,000） | 原始碼（未 dump） |
 | 編程電路板 | `gregtech:gt.integrated_circuit`，輸入匯流排最後一格，不算「有東西」 | 未核對 |
+
+## 淨水廠（gt_machine 貼在主控或單元上）
+
+出處：GT5U 5.09.54.277 `multi/purification/` 的 `getInfoData`、`LoaderMetaTileEntities`，Computronics 的 `getName()`；全部未在遊戲內 dump。解析在 `lib/components/purification.lua`。
+
+- `getName()`（metaName）：主控 `multimachine.purificationplant`；T1～T8 `multimachine.purificationunit` 接 `clarifier`、`ozonation`、`flocculator`、`phadjustment`、`plasmaheater`、`uvtreatment`、`degasifier`、`extractor`。
+- `setWorkAllowed(開)` 下一 tick 才生效；機器自己停機也會把 `isWorkAllowed()` 變成 false。
+- 主控一輪 2,400 tick，結束與下一輪開始在同一 tick：`hasWork()` 可能一直是 true，要看 `getWorkProgress()` 變小。
+- 感測資訊是 `翻譯鍵\\參數\\參數`，參數帶 § 顏色碼。沒有 Problems／Currently uses 那幾行。`GT5U.infodata.` 之後的鍵：
+
+| 鍵 | 參數 |
+| --- | --- |
+| `purification_unit_base.linked_at`／`.not_linked` | 主控 x、y、z |
+| `purification_unit_base.success_chance` | 即時成功率 %，只在週期中有 |
+| `parallel.current` | 並聯，週期結束重設成 1 |
+| `purification_unit_flocculation.consumed` | 流體名稱、已吃 L（T3） |
+| `purification_unit_ph_adjustment.ph` | pH（T4） |
+| `purification_unit_plasma_heater.temperature`、`.heating_cycles` | K、完成的循環（T5） |
+| `purification_unit_uv_treatment.lens_swaps`、`.lens_requested`、`.removed_too_early` | 換片次數、要求的鏡片（伺服器重開後那一輪沒有）、太早拿走（T6） |
+| `purification_unit_degasser.control_signal`、`.output_multiplier`、`.fluid_inserted` | 二進位訊號（不補零）、倍率、已放的量與流體名稱；最後 4 行是各位元狀態，含 OK／NOT OK（T7） |
+| `pubp.catalyst_entry`、`pubp.quark_combination` | 序號、觸媒（顏色碼：上 9、下 d、奇 e、魅 a、底 b、頂 c）；找到了沒（§a Yes／§c No）（T8） |
+
+- 流體內部名稱是材料名稱轉小寫：`grade1purifiedwater`～`grade8purifiedwater`、`ozone`、`polyaluminiumchloride`、`hydrochloricacid_gt5u`、`supercoolant`、`helium`、`neon`、`krypton`、`xenon`；電漿 `plasma.` 開頭、熔融 `molten.` 開頭。
+- 物品（`gregtech:gt.metaitem.03`）：活性碳濾網 32233；觸媒 32235 上、32236 下、32237 奇、32238 魅、32239 底、32240 頂。氫氧化鈉粉推定是 `gregtech:gt.metaitem.01` 的 2685。
 
 ## tps_card（TPS 卡，OC 本體）
 

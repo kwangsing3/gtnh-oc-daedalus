@@ -176,6 +176,26 @@ return myModule
 - 卡單自動清空（`autoPurge`，預設開；`checkStuck`）：成品已交完但還有沒推完的樣板時，AE 不結束那張單，材料一直留在 CPU 裡。`finalOutput` 回 `Nothing is crafted` 且 `storedItems` 有東西、`activeItems` 為空、`storedItems` 完全沒變，三項連續 120 秒（至少 3 次讀值）才 `cancel()`。沒接合成監控器的 CPU 標「無法判斷卡單」，不取消。`activeItems` 用同一輪的讀值，為空時才多讀 `finalOutput`，沒有成品時才再讀 `storedItems`（各 1 tick）。只看有追蹤的 CPU（「最多追蹤CPU」以內）。面板上方留最近 3 筆紀錄（時間、CPU、退回幾種），不存檔；取消失敗經 `getProblem()` 標在主選單。
 - 補貨判斷卡住時也會讀認出的 CPU 的 pending／active／stored，那幾台每輪多讀幾次。
 
+## **淨水廠**（`modules/tools/purification.lua`）
+
+規格是 Claude Doc「淨水廠模組規格：閾值調度＋八級投料」；數字照 GT5U 5.09.54.277 原始碼，還沒在遊戲內實測。
+
+| 檔案 | 內容 |
+| --- | --- |
+| `modules/tools/purification.lua` | 元件讀寫、每秒一輪的流程、驗收、事件、回報 |
+| `purification/cycle.lua` | 一台主控的週期：start／adopt／decide（90%）／check（95%）／finish／abort |
+| `purification/scheduler.lua` | 決定點的調度：門檻、同級分配、電力 |
+| `purification/materials.lua` | 原料名稱、每級的轉運器路徑、一輪用量 |
+| `purification/feeders/t1.lua`～`t8.lua` | 各級投料狀態機，一台單元一個實例；介面寫在 `feeders/common.lua` 開頭 |
+| `purification/form.lua`、`editor.lua`、`remote.lua` | 設定頁：內容（跑模組的那台產生）、畫面、經 Main 的請求 |
+| `lib/components/purification.lua`、`transposerFeed.lua` | 元件存取層 |
+| `lib/graphics/purificationPanel.lua` | 監控面板，只用回報資料 |
+
+- `cycle`、`scheduler`、`materials`、`feeders` 不碰元件，輸入輸出都是表。
+- 用 `interval = 1` 的 `update`，不用 `ctx:every`：主選單「暫停」時 `update` 會停、計時器不會。
+- 轉運器搬流體時整台電腦停住「量 ÷ 速率」秒，所以每批最多 0.9 秒的量，建議用專用子主機。T2、T3 的轉運器低於 32,000 L/s 時設定頁標紅。
+- 存檔 `settings/purificationConfig`。執行狀態不存檔（重開機中途接手）；例外是單元的 `manual`，否則重開機後會把玩家手動關掉的單元又打開。
+
 ## **礦物處理**（`modules/tools/OreProcessing.lua`）
 
 - 每隔「讀取間隔」（預設 60 秒）讀一次 ME 子網路的全部物品，在背景分批分類，不卡住主程式。請接礦物專用的子網路，不要接主 ME。

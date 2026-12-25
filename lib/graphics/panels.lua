@@ -22,6 +22,7 @@ local moduleNames = {
     ["modules.displays.machineDisplay"] = "機器顯示",
     ["modules.displays.fluidSelector"] = "流體選擇",
     ["modules.tools.craftTiming"] = "自動補貨：合成計時", --自動補貨的一部分，用自己的代號回報
+    ["modules.tools.purification"] = "淨水廠",
     hud = "HUD"
 }
 function panels.moduleName(path)
@@ -117,9 +118,20 @@ local reportDrawers = {
     --合成計時：AE 合成 CPU 各物品每批耗時（lib/graphics/craftPanel.lua），只列在有回報的主機（啟用自動補貨就有）
     ["modules.tools.craftTiming"] = function(gpu, width, height, data, host)
         return require("lib.graphics.craftPanel").draw(gpu, width, height, data, host)
+    end,
+    --淨水廠（lib/graphics/purificationPanel.lua）：只列在有回報的主機
+    ["modules.tools.purification"] = function(gpu, width, height, data, host)
+        return require("lib.graphics.purificationPanel").draw(gpu, width, height, data, host)
     end
 }
 local craftModule = "modules.tools.craftTiming"
+local purificationModule = "modules.tools.purification"
+
+--淨水廠面板對應的主機名稱；不是淨水廠面板回傳 nil
+function panels.purificationHost(id)
+    local host, module = tostring(id):match("^report|(.-)|(.+)$")
+    return module == purificationModule and host or nil
+end
 
 --固定的五個面板（使用者要求：不看本機啟用了什麼，一律列出）。自動補貨、礦物處理用 feed 的 "module|<模組>"：
 --本機有啟用就是本機的回報，否則是 Main 送來的（Main 上依名稱找第一台有回報的主機）。
@@ -145,7 +157,8 @@ function panels.list(index)
     for _, entry in ipairs(fixed) do table.insert(list, {id = entry.id, name = entry.name}) end
     for _, entry in ipairs(index or {}) do
         for _, module in ipairs(entry.modules or {}) do
-            if module == fixedModules.stock or module == fixedModules.ore or module == craftModule then
+            if module == fixedModules.stock or module == fixedModules.ore or module == craftModule
+                or module == purificationModule then
                 table.insert(list, {id = "report|" .. entry.host .. "|" .. module,
                     name = panels.moduleName(module) .. "（" .. entry.host .. "）"})
             end
@@ -157,7 +170,7 @@ end
 --面板多久檢查一次資料（秒）：自動補貨 5 秒（使用者定案），其他 2 秒
 function panels.refreshSeconds(id)
     if id == "stock" or tostring(id):find("|modules.tools.autostocker", 1, true) then return 5 end
-    if tostring(id):find("|" .. craftModule, 1, true) then return 5 end
+    if tostring(id):find("|" .. craftModule, 1, true) or panels.purificationHost(id) then return 5 end
     return 2
 end
 
@@ -202,6 +215,8 @@ local empty = {}
 function panels.signatureExtra(id)
     local extra = ""
     if id == "machines" then extra = tostring(require("lib.graphics.machinePanel").page()) end
+    local host = panels.purificationHost(id)
+    if host then extra = require("lib.graphics.purificationPanel").signature(host) end
     if empty[id] then
         extra = extra .. "|" .. (lastSeen[id] and tostring(math.floor((computer.uptime() - lastSeen[id]) / 60)) or "never")
     end
@@ -211,7 +226,7 @@ end
 --右上有更新時間的面板：主機狀態、自動補貨（三種版面都有，使用者定案）、合成計時
 local function reportWithClock(id)
     return id == "stock" or tostring(id):find("|" .. fixedModules.stock, 1, true) ~= nil
-        or tostring(id):find("|" .. craftModule, 1, true) ~= nil
+        or tostring(id):find("|" .. craftModule, 1, true) ~= nil or panels.purificationHost(id) ~= nil
 end
 
 --這個面板的更新時間現在該寫什麼（沒有更新時間或沒資料時是空字串）：呼叫端用它決定要不要呼叫 render，

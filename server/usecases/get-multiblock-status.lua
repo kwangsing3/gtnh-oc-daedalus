@@ -1,5 +1,6 @@
 -- Import section
 local gtMachine = require("lib.components.gtMachine")
+local purification = require("lib.components.purification")
 
 local states = require("server.entities.states")
 local uptime = require("computer").uptime
@@ -31,6 +32,8 @@ local function exec(address, name, location)
         efficiencyPercentage = reading.efficiency,
         location = location,
         active = reading.active,
+        --淨水廠的主控與單元：機器面板、忙碌率、HUD 略過（它們沒有維修與耗電那幾行，有自己的面板）
+        purification = purification.isPurification(reading.lines) or nil,
         --When this reading was taken (computer.uptime()); machines are read in turns, see server.update().
         sampledAt = uptime()
     }
