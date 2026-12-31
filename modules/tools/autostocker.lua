@@ -595,6 +595,7 @@ end
 --   {label, target[, p, off]}：設定目標量（0 = 刪除）與每項選項；舊版 Main 只送 {label, target}，選項不動
 --   {label, delete = true}：刪除；{enabled}：開關自動下單
 --   {resend = true}：下次回報整包重送（Main 發現版本或項目數對不上）
+--   {clearShortage = 物品鍵}：清掉那一項的缺料紀錄（補貨編輯頁的「清除缺料」）
 --   {search = 關鍵字}：在這台的樣板清單搜尋，結果放進回報的 search，給 Main 的選樣板用
 local searchResult = nil
 local searchLimitBytes = 4200 -- 結果是一個頂層鍵，序列化後要在單段回報上限（6000）以內
@@ -681,6 +682,11 @@ local function registerRemoteHandler()
             report.resend()
             report.soon()
         end
+        if type(change.clearShortage) == "string" then
+            pcall(crafting.clearShortage, change.clearShortage, who)
+            if editor then editor.redraw() end
+            report.soon()
+        end
         if change.search ~= nil then
             local ok, result = pcall(searchPatterns, change)
             searchResult = ok and result or {q = tostring(change.search), r = {}, n = 0, loading = "搜尋出錯：" .. tostring(result)}
@@ -721,6 +727,7 @@ editor = require("modules.tools.autostocker.editor")({
         saveConfig()
     end,
     reportData = function() return crafting.reportData() end,
+    clearShortage = function(key) return crafting.clearShortage(key) end,
     remoteHosts = remoteHosts,
     sendRemote = sendRemote,
     searchResult = function(host) return remote.searchResult(host) end,

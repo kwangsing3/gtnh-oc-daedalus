@@ -134,7 +134,8 @@
 - `request` 是非同步的：另一條執行緒算計畫（`isComputing` = true），算完才在伺服器執行緒 `submitJob` 送到 CPU。剛下單時 `getCpus()` 裡那台 CPU 還是空閒。
 - 指定 `cpuName`：取 CPU 清單裡**第一台**同名的（`collectFirst`，不看忙不忙），而且**不檢查允許模式**，「仅限玩家」的也會被用。那台忙或放不下時 `submitJob` 回 null，`hasFailed` = `true, "request failed (missing resources?)"`。
 - 不指定 `cpuName`：AE 自己挑。條件：已成形、空閒、可用容量放得下；機器（OC）來源不用「仅限玩家」（ONLY_PLAYER）的，玩家來源不用「仅限自動」（ONLY_NONPLAYER）的。`prioritizePower = true` 時協處理器多的優先，再來容量大的，再依名稱；`false` 時反過來，協處理器少、容量小（放得下）的優先（自動補貨 v1.94 起用 `false`，照 AE2FC 等級維持器）。找不到可用的 CPU 一樣是 `"request failed (missing resources?)"`。
-- 計畫算不出來（缺料等）時 future 被取消：`"request failed (missing resources)"`（沒有問號）。
+- 缺料也是 `"request failed (missing resources?)"`（有問號）：AE2 rv3-beta-1104-GTNH 的 `CraftingJobV2` 缺料時由 `SimulateMissingItemResolver` 假裝有料（`context.wasSimulated = true`），計畫照樣算完、future 不取消；OC 接著 `submitJob`，`isSimulation()` 為 true 就回 null。所以這句分不出缺料還是沒 CPU，自動補貨看那一輪的 CPU 是不是全忙來分（原始碼，2027-01-01）。
+- 計畫算到一半出錯（`simulateFor` 例外或 FAILURE）時 future 被取消：`"request failed (missing resources)"`（沒有問號）。
 - 自動補貨的做法（不指定 CPU、認出 AE 挑的 CPU 來做逾時取消）寫在 CLAUDE.md「自動補貨」。
 
 ## 轉運器 transposer

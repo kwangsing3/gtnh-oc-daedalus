@@ -3,6 +3,7 @@
 --  stockPanel.draw(gpu, width, height, data, host)   回傳 {clock = 更新時間那一格}（資料沒變時只重畫它，panelKit.drawClock）
 --不列逐項庫存（使用者定案）：外框「自動補貨 · ME」，負責／待命、ME 一行「產 耗 淨 儲」、補貨達成率與
 --狀態計數（達標、合成中、排隊、缺料、逾時）、需要處理、合成中、排隊、CPU、最近補貨；寬的版面加 ME 近 1 小時產／耗趨勢。
+--缺料清單（存檔的缺料紀錄）鋪滿左欄 ME 下面的整塊；一欄時在最下面（使用者定案 2027-01-01）。
 --版面依寬度：< 90 一欄；< 125 兩欄（左 ME＋最近補貨，右補貨）；更寬三欄（ME｜補貨｜最近補貨）。
 --ME 容量與物品種類數不顯示（使用者定案）。
 local gui = require("lib.graphics.gui")
@@ -59,17 +60,15 @@ end
 --把回報整理成畫面要的東西
 local function summarize(data)
     local s = {total = 0, ok = 0, crafting = 0, queued = 0, failed = 0, timeout = 0,
-        need = {}, queue = {}, crafts = {}, history = {}}
+        need = {}, queue = {}, crafts = {}, history = {}, short = {}}
     --最近補貨，新的在前
     for seq, entry in pairs(type(data.history) == "table" and data.history or {}) do
         if type(seq) == "number" and type(entry) == "table" then table.insert(s.history, {seq = seq, entry = entry}) end
     end
     table.sort(s.history, function(a, b) return a.seq > b.seq end)
     local latest = {} --每個物品最近一筆紀錄的結果
-    local latestWhy = {} --每個物品最近一筆紀錄的失敗原因（AE 給的原文，dev-1.89 起）
     for i = #s.history, 1, -1 do
         latest[tostring(s.history[i].entry.item)] = s.history[i].entry.result
-        latestWhy[tostring(s.history[i].entry.item)] = s.history[i].entry.why
     end
 
     for key, item in pairs(data) do
@@ -79,13 +78,16 @@ local function summarize(data)
             local reached = stored ~= nil and stored >= target
             s.total = s.total + 1
             if reached then s.ok = s.ok + 1 end
+            --缺料清單（左欄 ME 下面，drawShortages）：缺料紀錄還在就一直列著，不放「需要處理」
+            if item.f then
+                s.failed = s.failed + 1
+                table.insert(s.short, {name = name(english), since = tonumber(item.fs), n = tonumber(item.fn),
+                    amount = tonumber(item.fa)})
+            end
             if item.c then
                 s.crafting = s.crafting + 1
             elseif item.f then
-                s.failed = s.failed + 1
-                local why = latestWhy[english]
-                table.insert(s.need, {name = name(english), short = "缺料",
-                    long = why and ("下單失敗：" .. tostring(why)) or "缺料，冷卻後重試"})
+                -- 已列在缺料清單
             elseif timeoutResults[latest[english]] and not reached then
                 s.timeout = s.timeout + 1
                 table.insert(s.need, {name = name(english), short = "逾時", long = timeoutResults[latest[english]]})
@@ -96,6 +98,11 @@ local function summarize(data)
         end
     end
     table.sort(s.need, function(a, b) return a.name < b.name end)
+    --最近開始缺料的在前；舊版主機沒帶時間的排最後
+    table.sort(s.short, function(a, b)
+        if (a.since or -1) ~= (b.since or -1) then return (a.since or -1) > (b.since or -1) end
+        return a.name < b.name
+    end)
     table.sort(s.queue)
     for _, craft in ipairs(type(data.crafts) == "table" and data.crafts or {}) do
         if type(craft) == "table" then table.insert(s.crafts, craft) end
@@ -221,11 +228,45 @@ local function drawWork(x, y, w, bottom, s, long)
         end
         row = row + 1
     end
-    if #s.need == 0 and #s.crafts == 0 and #s.queue == 0 and row <= bottom then
+    if #s.need == 0 and #s.crafts == 0 and #s.queue == 0 and #s.short == 0 and row <= bottom then
         put(x, row, gui.truncate(s.total > 0 and "全部達標，沒有要處理的" or "還沒有設定補貨目標量", w), label)
         row = row + 2
     end
     return row
+end
+
+--缺料清單要幾列（標題＋每項一列，最多 room 列；沒有缺料時 0）
+local function shortageHeight(s, room)
+    if #s.short == 0 or room < 2 then return 0 end
+    return math.min(room, 1 + #s.short)
+end
+--一項缺料的右半：放得下時「缺料 HH:MM 起 · 試 N 次 · 上次 N」，否則「缺料 · N 次」
+local function shortageText(e, nameWidth, w)
+    local short = "缺料" .. (e.n and (" · " .. number(e.n) .. " 次") or "")
+    if not e.since then return short end
+    local ok, clock = pcall(os.date, "%H:%M", e.since)
+    if not ok or clock == nil then return short end
+    local long = "缺料 " .. tostring(clock) .. " 起" .. (e.n and (" · 試 " .. number(e.n) .. " 次") or "") ..
+        (e.amount and (" · 上次 " .. number(e.amount)) or "")
+    if gui.textWidth(long) + 1 + math.min(nameWidth, 10) <= w then return long end
+    return short
+end
+--缺料清單（使用者定案 2027-01-01：鋪滿左欄 ME 下面的整塊，中間補貨欄已經太長）：從 y 起畫 h 列（h 由 shortageHeight 算）。
+--放不下時最後一列寫「還有 N 項缺料」，完整清單在補貨編輯頁
+local function drawShortages(x, y, w, h, s)
+    if h <= 0 then return end
+    line(x, y, w, "缺料清單", white, #s.short .. " 項", red)
+    local rows = h - 1
+    for i, e in ipairs(s.short) do
+        if i > rows then break end
+        local row = y + i
+        if i == rows and i < #s.short then
+            put(x, row, gui.truncate("還有 " .. (#s.short - i + 1) .. " 項缺料，完整清單在補貨編輯頁", w), red)
+            break
+        end
+        put(x, row, "●", red)
+        line(x + 2, row, w - 2, e.name, white, shortageText(e, gui.textWidth(e.name), w - 2), red)
+    end
 end
 
 local function drawHistory(x, y, w, bottom, s)
@@ -334,8 +375,12 @@ function stockPanel.draw(target, width, height, data, host)
         end
         row = row + 1
         local footer = s.ok > 0 and ("其餘 " .. s.ok .. " 項已達標") or nil
-        row = drawWork(x0, row, w0, bottom - 1, s, tall)
-        if bottom - 1 - row >= 3 then drawHistory(x0, row, w0, bottom - 1, s) end
+        --一欄沒有左欄：缺料清單放在最下面（頁尾上方），最多佔剩下高度的一半
+        local shortH = shortageHeight(s, math.floor((bottom - row) / 2))
+        local workBottom = bottom - 1 - (shortH > 0 and shortH + 1 or 0)
+        row = drawWork(x0, row, w0, workBottom, s, tall)
+        if workBottom - row >= 3 then drawHistory(x0, row, w0, workBottom, s) end
+        drawShortages(x0, bottom - shortH, w0, shortH, s)
         if footer then put(x0, bottom, gui.truncate(footer, w0), label) end
         gpu.setForeground(white)
         return layout
@@ -386,13 +431,20 @@ function stockPanel.draw(target, width, height, data, host)
         --兩欄：左 ME＋最近補貨，右補貨
         local half = math.floor((w0 - 3) / 2)
         local row = drawMe(x0, half)
-        drawHistory(x0, row, half, columnBottom, s)
+        --左欄：ME 下面整塊給缺料清單（使用者定案：鋪滿左欄，ME 那塊面積固定），剩下的列才給最近補貨
+        local shortH = shortageHeight(s, columnBottom - row + 1)
+        drawShortages(x0, row, half, shortH, s)
+        local historyTop = row + (shortH > 0 and shortH + 1 or 0)
+        if historyTop + 1 <= columnBottom then drawHistory(x0, historyTop, half, columnBottom, s) end
         divider(x0 + half + 1)
         drawStock(x0 + half + 3, w0 - half - 3)
     else
         --三欄：ME｜補貨｜最近補貨
         local cw = math.floor((w0 - 6) / 3)
-        drawMe(x0, cw)
+        local row = drawMe(x0, cw)
+        --左欄：ME 趨勢圖下面到欄底整塊都是缺料清單（使用者定案：鋪滿左欄）
+        local shortH = shortageHeight(s, columnBottom - row + 1)
+        drawShortages(x0, row, cw, shortH, s)
         divider(x0 + cw + 1)
         drawStock(x0 + cw + 3, cw)
         divider(x0 + 2 * cw + 4)

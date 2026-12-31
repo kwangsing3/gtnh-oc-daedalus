@@ -54,6 +54,7 @@ local seenVersion = {}      -- [主機] = 上次看到的清單版本
 local tickState = {}          -- interaction.due 的節流狀態：平常 2 秒，玩家操作中 3 tick
 local tickSeconds = 2
 local footerSig, panelSig = nil, nil
+local panelShort = nil -- 修改區畫出來的缺料紀錄文字（有沒有「清除缺料」按鈕）
 
 local function gpu() return graphics.context().gpu end
 
@@ -162,7 +163,7 @@ local function buildItems()
             if type(t) == "number" and t > 0 then
                 local r = type(data["item:" .. key]) == "table" and data["item:" .. key] or {}
                 local o = opts[key] or {}
-                add(key, {t = t, p = o.p, off = o.off, s = r.s, c = r.c, f = r.f, q = r.q})
+                add(key, {t = t, p = o.p, off = o.off, s = r.s, c = r.c, f = r.f, q = r.q, fs = r.fs, fn = r.fn})
             end
         end
     else
@@ -171,7 +172,7 @@ local function buildItems()
             local key = type(k) == "string" and k:match("^item:(.+)$")
             if key and type(v) == "table" then
                 add(key, {t = tonumber(v.t) or 0, p = v.p, off = v.off, s = v.s, c = v.c, f = v.f, q = v.q,
-                    n = type(v.n) == "string" and v.n or nil})
+                    fs = v.fs, fn = v.fn, n = type(v.n) == "string" and v.n or nil})
                 wanted[shared.getName(key) or key] = true
             end
         end
@@ -321,6 +322,36 @@ local function deleteDraft()
     end
     draft, confirmDelete = nil, false
     redraw()
+end
+
+-- 清掉這一項的缺料紀錄（本機直接清，子主機送 clearShortage 給它；舊版子主機不認，下次下單成功才會清）
+local function clearShortageDraft()
+    local d = draft
+    if d == nil then return end
+    if host == nil then
+        local ok, cleared = pcall(shared.clearShortage, d.key)
+        setNotice(ok and cleared and ("已清除缺料紀錄：" .. d.name) or "沒有缺料紀錄可清", ok and cleared and nil or grey)
+    else
+        local ok, reason = shared.sendRemote(host, {clearShortage = d.key})
+        if ok then
+            setNotice("已請 " .. host .. " 清除缺料紀錄，等它回報確認")
+        else
+            setNotice("送不出去：" .. tostring(reason), red)
+        end
+    end
+    redraw()
+end
+
+-- 缺料紀錄一行：「缺料 HH:MM 起 · 試 N 次」，沒有紀錄時 nil
+local function shortageText(it)
+    if it == nil or not it.f then return nil end
+    local parts = {"缺料"}
+    if tonumber(it.fs) then
+        local ok, clock = pcall(os.date, "%H:%M", tonumber(it.fs))
+        if ok and clock then parts[1] = "缺料 " .. tostring(clock) .. " 起" end
+    end
+    if tonumber(it.fn) then table.insert(parts, "試 " .. math.floor(tonumber(it.fn)) .. " 次") end
+    return table.concat(parts, " · ")
 end
 
 local function cancelDraft()
@@ -807,6 +838,15 @@ local function drawPanel()
     put(x, 15, gui.truncate(stockText, w), white)
     put(x, 16, gui.truncate(statusText, w), statusColor)
     panelSig = stockText .. statusText
+    --缺料紀錄：第 17 列寫從什麼時候、試了幾次，旁邊「清除缺料」（材料補齊後下次下單成功也會自己清掉）
+    local shortText = not draft.isNew and shortageText(byKey[draft.key]) or nil
+    panelShort = shortText
+    if shortText then
+        local clearW = gui.textWidth("清除缺料") + 2
+        put(x, 17, gui.truncate(shortText, math.max(1, w - clearW - 1)), red)
+        btn(x + w - clearW, 17, "清除缺料", clearShortageDraft, clearW, red)
+        panelSig = panelSig .. shortText
+    end
     local by = 18
     local saveLabel = draft.isNew and "加入清單" or "儲存"
     btn(x, by, saveLabel, saveDraft, gui.textWidth(saveLabel) + 4, green)
@@ -931,11 +971,25 @@ local function tickUnsafe()
     else
         local _, byKey = buildItems()
         local stockText, statusText, statusColor = draftStatus(byKey)
-        if stockText .. statusText ~= panelSig then
-            panelSig = stockText .. statusText
+        local shortText = not draft.isNew and shortageText(byKey[draft.key]) or nil
+        local sig = stockText .. statusText .. (shortText or "")
+        if sig ~= panelSig then
+            if (shortText ~= nil) ~= (panelShort ~= nil) then
+                --缺料紀錄出現或清掉：「清除缺料」按鈕要加或拿掉，整頁重畫
+                redraw()
+                return
+            end
+            panelSig = sig
             gpu().fill(L.editX, 15, L.panelW, 2, " ")
             put(L.editX, 15, gui.truncate(stockText, L.panelW), white)
             put(L.editX, 16, gui.truncate(statusText, L.panelW), statusColor)
+            if shortText then
+                local clearW = gui.textWidth("清除缺料") + 2
+                local tw = math.max(1, L.panelW - clearW - 1)
+                gpu().fill(L.editX, 17, tw, 1, " ")
+                put(L.editX, 17, gui.truncate(shortText, tw), red)
+            end
+            panelShort = shortText
             drew = true
         end
     end

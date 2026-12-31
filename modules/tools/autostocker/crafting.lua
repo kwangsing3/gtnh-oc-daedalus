@@ -9,6 +9,7 @@
 --   shared.itemOptions()     每項選項 [物品鍵] = {p 每次下單%, off 停用}
 --   shared.listVersion()     清單版本（任何改動 +1）；shared.searchResult() Main 要的樣板搜尋結果或 nil
 local computer = require("computer")
+local settings = require("core.settings")
 local colors = require("lib.graphics.colors")
 local gui = require("lib.graphics.gui")
 local report = require("lib.utils.report")
@@ -37,7 +38,10 @@ end
 local currentlyCrafting = {}
 local lastStored = {} -- [label] = 上次查到的庫存（回報給 Main，讓 Main 的自動補貨看得到這台的補貨清單）
 local requestTrackers = {}
-local failures = {}
+-- 缺料紀錄（使用者要求 2027-01-01：缺料的單要留在監控畫面，事後找得到）：[物品鍵] = {since 首次缺料, last 最後一次,
+-- n 試了幾次, amount 上次下單量, why AE 原文}（時間是 os.time()）。存 settings/autostockerShortages，重開機後還在。
+-- 之後一次下單真的送上 CPU、庫存到目標、項目刪掉或停用、在補貨編輯頁按「清除缺料」才清掉（見 clearShortage）。
+local shortages = {}
 local cpuSummary = nil -- CPU 概況，currentNetwork() 每 10 秒更新（回報在它之前定義，所以先宣告）
 
 -- 執行錯誤：一張單、一個項目出錯不能讓整輪停下來。記在 problem，autostocker.getProblem() 拿去標在主選單。
@@ -69,6 +73,55 @@ local function record(pattern, result, amount, why)
         why = why and tostring(why):sub(1, 60) or nil -- 失敗原因（AE 給的原文）
     }
     history[historySeq - historySize] = nil
+end
+
+-- 缺料紀錄的讀寫（變動後最多每 5 秒存一次，stop 時一定存）
+local shortageFile = "autostockerShortages"
+do
+    local ok, saved = pcall(settings.load, shortageFile, {})
+    if ok and type(saved) == "table" then
+        for key, entry in pairs(saved) do
+            if type(key) == "string" and type(entry) == "table" then shortages[key] = entry end
+        end
+    end
+end
+local shortageDirty, shortageSavedAt = false, -math.huge
+local function saveShortages(force)
+    if not shortageDirty then return end
+    local now = computer.uptime()
+    if not force and now - shortageSavedAt < 5 then return end
+    shortageSavedAt = now
+    if settings.save(shortageFile, shortages) ~= false then shortageDirty = false end
+end
+-- 記一次缺料。第一次與原因變了才寫紀錄（最近補貨只記一筆，重試不洗版）；why 是給人看的文字，raw 是 AE 原文
+local function noteShortage(pattern, amount, why, raw)
+    local now = math.floor(os.time())
+    local text = raw or why
+    text = text and tostring(text):sub(1, 60) or nil
+    amount = math.floor(tonumber(amount) or 0)
+    local entry = shortages[pattern]
+    if entry == nil then
+        shortages[pattern] = {since = now, last = now, n = 1, amount = amount, why = text}
+        printLog("F " .. tostring(amount) .. "x " .. tostring(getName(pattern)) .. (why and ("：" .. tostring(why)) or ""), colors.red)
+        record(pattern, "failed", amount, why)
+    else
+        entry.last = now
+        entry.n = math.floor(tonumber(entry.n) or 0) + 1
+        entry.amount = amount
+        if text ~= entry.why then
+            entry.why = text
+            record(pattern, "failed", amount, why)
+        end
+    end
+    shortageDirty = true
+end
+-- 清掉缺料紀錄；reason 有值時寫一行紀錄。回傳有沒有清掉
+local function clearShortage(pattern, reason)
+    if shortages[pattern] == nil then return false end
+    shortages[pattern] = nil
+    shortageDirty = true
+    if reason then printLog("缺料解除：" .. tostring(getName(pattern) or pattern) .. "（" .. reason .. "）", colors.green) end
+    return true
 end
 
 -- ME 控制器的電力（AE/t）：每 10 秒讀一次，方法不在或出錯時那一項為 nil。
@@ -371,21 +424,20 @@ local function failedReason(tracker)
     --（世界存檔、區塊卸載時）把還沒做完的單設成 failed = true、原因留預設的 "no link"：單子其實還在 CPU
     --上跑。以前把它當失敗、丟掉追蹤再重下，同一個物品因此佔了好幾台 CPU（使用者回報：鈦錠 5 台）。
     if not why:find("request failed", 1, true) then return nil end
-    --OC 的原因（NetworkControl.scala）翻成中文，原文附在後面
+    --OC 的原因（NetworkControl.scala）翻成中文，第二個回傳值是原文。
+    --GTNH AE2（rv3-beta-1104-GTNH 的 CraftingJobV2）缺料時用 SimulateMissingItemResolver「假裝有料」把計畫算完，
+    --future 不會被取消；OC 接著 submitJob，因為 isSimulation() 回 null，所以缺料和沒有可用的 CPU 都是
+    --"missing resources?"（有問號）。沒問號的只在計畫算到一半出錯、被取消時出現。
     if why:find("missing resources?", 1, true) then
-        return "沒有可用的 CPU（都在忙、仅限玩家或放不下）(" .. why .. ")"
+        return "缺料，或沒有放得下的 CPU", why
     elseif why:find("missing resources", 1, true) then
-        return "缺料，AE 算不出合成計畫 (" .. why .. ")"
+        return "AE 算不出合成計畫", why
     end
-    return why
+    return why, why
 end
 
-local function markFailed(pattern, amount, why)
-    if not failures[pattern] then
-        printLog("F "..tostring(math.floor(amount)).."x "..getName(pattern)..(why and ("："..tostring(why)) or ""), colors.red)
-        record(pattern, "failed", amount, why)
-    end
-    failures[pattern] = true
+local function markFailed(pattern, amount, why, raw)
+    noteShortage(pattern, amount, why, raw)
 end
 
 local capLoggedAt = -math.huge
@@ -431,16 +483,16 @@ local function requestCraft(pattern, amount)
         return
     end
     local okStatus, canceled = pcall(tracker.isCanceled)
-    local why = failedReason(tracker)
+    local why, raw = failedReason(tracker)
     if not okStatus or canceled or why then
-        markFailed(pattern, amount, why)
+        markFailed(pattern, amount, why, raw)
         return
     end
     table.insert(requestTrackers, 1, {pattern = pattern, tracker = tracker, startTime = computer.uptime(), amount = amount,
         busyBefore = busyBefore, progressAt = computer.uptime(), stockBefore = lastStored[pattern]})
     currentlyCrafting[pattern] = amount
+    --缺料紀錄不在這裡清：AE 還沒算完計畫，要等 checkTracker 看到真的送上 CPU 才清
     printLog("+ "..tostring(math.floor(amount)).."x "..getName(pattern), colors.green)
-    if failures[pattern] then failures[pattern] = false end
 end
 
 local hysteresis = 0.05
@@ -479,6 +531,7 @@ local function checkItem(label)
     local options = shared.itemOptions()[label] or {}
     if options.off then
         filling[label] = nil -- 停用的項目不補（補貨編輯頁的「啟用：關」）
+        clearShortage(label, "已停用")
     elseif stockingLevel > 0 and resolvePattern(label) ~= nil then
         local stocked = storedAmount(label)
         lastStored[label] = stocked
@@ -487,7 +540,10 @@ local function checkItem(label)
             --低於下限才開始補；開始後分批補到目標量為止（filling），每批最多目標量的 batchPercent %
             --（最少 1 個、不超過缺的量），同一物品上一批還在做就不下新單。
             if stocked < math.ceil(stockingLevel * (1 - hysteresis)) then filling[label] = true end
-            if stocked >= stockingLevel then filling[label] = nil end
+            if stocked >= stockingLevel then
+                filling[label] = nil
+                clearShortage(label, "庫存已到目標")
+            end
             if filling[label] and ordered <= 0 then
                 local percent = tonumber(options.p) or tonumber(config.batchPercent) or 2
                 if percent < 1 then percent = 1 elseif percent > 100 then percent = 100 end
@@ -506,6 +562,15 @@ local function doCraftingTasks()
     end
 end
 
+-- 讀得到 CPU 清單、而且每一台都在忙（分辨 "missing resources?" 是沒 CPU 還是缺料）；讀不到時 false
+local function noIdleCpu(list)
+    if type(list) ~= "table" or #list == 0 then return false end
+    for i = 1, #list do
+        if type(list[i]) == "table" and not list[i].busy then return false end
+    end
+    return true
+end
+
 -- 結束追蹤：清掉「製作中」，下一輪就會照庫存重新檢查這個物品
 local function endTracker(i, result, why)
     local tracker = table.remove(requestTrackers, i)
@@ -517,8 +582,16 @@ local function checkTracker(i, list)
     local tracker = requestTrackers[i]
     local okCanceled, canceled = pcall(tracker.tracker.isCanceled)
     local okDone, done = pcall(tracker.tracker.isDone)
-    local why = failedReason(tracker.tracker)
+    local why, raw = failedReason(tracker.tracker)
     if why and not done then canceled = true end --計畫失敗：照被取消處理（換 CPU 或記失敗）
+    --計畫算完、真的送上 CPU（不再計算、也沒失敗）：這個物品的缺料紀錄清掉
+    if not why and not tracker.submitted then
+        local okComputing, computing = pcall(tracker.tracker.isComputing)
+        if okComputing and computing == false then
+            tracker.submitted = true
+            clearShortage(tracker.pattern, "已送上 CPU")
+        end
+    end
     local now = computer.uptime()
     local elapsed = now - (tracker.startTime or now)
     local name = getName(tracker.pattern)
@@ -531,20 +604,21 @@ local function checkTracker(i, list)
         printLog("追蹤失敗，移除："..name, colors.red)
         endTracker(i, "lost")
         return
-    elseif canceled and elapsed < planSeconds and why and why:find("missing resources?", 1, true) then
-        --AE 找不到可用的 CPU（都在忙、仅限玩家或放不下）：不是缺料，紀錄寫「沒CPU」，下一輪再試
+    elseif canceled and elapsed < planSeconds and raw and raw:find("missing resources?", 1, true) and noIdleCpu(list) then
+        --"missing resources?" 又看到所有 CPU 都在忙：沒有可用的 CPU，紀錄寫「沒CPU」，下一輪再試。
+        --還有空閒的 CPU 時多半是缺料（或空閒的都放不下、仅限玩家），走下面記缺料。
         printLog("沒有可用的 CPU："..name, colors.yellow)
-        endTracker(i, "nocpu", why)
+        endTracker(i, "nocpu", raw)
         return
-    elseif canceled and elapsed < planSeconds and why then
-        --AE 算不出計畫（缺料）。記成下單失敗，下一輪再試。沒有失敗原因的是玩家剛下單就取消，走下面的「取消」。
-        printLog("F "..amountText.."："..why, colors.red)
-        failures[tracker.pattern] = true
-        endTracker(i, "failed", why)
+    elseif canceled and why then
+        --缺料或算不出計畫：記進缺料紀錄（留在補貨監控畫面），下一輪再試。
+        --沒有失敗原因的是玩家剛下單就取消，走下面的「取消」。
+        noteShortage(tracker.pattern, tracker.amount, why, raw)
+        endTracker(i, nil)
         return
     elseif canceled then
-        printLog("- "..amountText..(why and ("："..why) or ""), gui.accentColor())
-        endTracker(i, why and "failed" or "canceled", why)
+        printLog("- "..amountText, gui.accentColor())
+        endTracker(i, "canceled")
         return
     elseif done then
         printLog("R "..amountText, gui.primaryColor())
@@ -608,9 +682,16 @@ local function publishReport()
     local now = computer.uptime()
     if now - lastPublish < 1 then return end
     lastPublish = now
+    --缺料紀錄：項目被刪掉（不在清單或目標量 0）就一起清掉。清單整個是空的（還沒讀到存檔）時不清
+    local levels = shared.stockingLevels()
+    local hasLevels = next(levels) ~= nil
     local failed = 0
-    for _, value in pairs(failures) do
-        if value then failed = failed + 1 end
+    for key in pairs(shortages) do
+        if type(levels[key]) == "number" and levels[key] > 0 then
+            failed = failed + 1
+        elseif hasLevels then
+            clearShortage(key)
+        end
     end
     local data = {
         enabled = config.enabled and true or false,
@@ -649,7 +730,11 @@ local function publishReport()
             count = count + 1
             data["item:" .. label] = {n = reportName(getName(label)), t = level, s = lastStored[label],
                 c = (currentlyCrafting[label] or 0) > 0 or nil,
-                f = failures[label] or nil,   -- 下單失敗（多半缺料），冷卻中
+                f = shortages[label] and true or nil, -- 缺料中（缺料紀錄還在）
+                fs = shortages[label] and shortages[label].since or nil, -- 從什麼時候開始缺料（os.time()）
+                fn = shortages[label] and shortages[label].n or nil,     -- 試了幾次
+                fa = shortages[label] and shortages[label].amount or nil, -- 上次下單量
+                fw = shortages[label] and shortages[label].why or nil,    -- AE 原文
                 q = filling[label] or nil,    -- 低於下限、正在分批補（沒在合成就是排隊）
                 p = o.p, off = o.off}
         end
@@ -714,14 +799,23 @@ function crafting.takeProblem()
 end
 
 function crafting.stop()
+    pcall(saveShortages, true)
     lease.stop()
+end
+
+-- 補貨編輯頁的「清除缺料」（本機，或別台經 autostocker_set 的 clearShortage）。回傳有沒有清掉
+function crafting.clearShortage(key, who)
+    local cleared = clearShortage(key, who and ("由 " .. tostring(who) .. " 清除") or "手動清除")
+    if cleared then pcall(saveShortages, true) end
+    return cleared
 end
 
 -- 舊物品鍵轉成新格式（autostocker.lua 開機轉換時呼叫）：追蹤中的單與各項狀態跟著換鍵，
 -- 轉換前下的單才不會被當成沒在做而重下。
 function crafting.renameKey(old, new)
     if old == new then return end
-    for _, map in ipairs({currentlyCrafting, lastStored, failures, filling, duplicateLoggedAt}) do
+    if shortages[old] ~= nil then shortageDirty = true end
+    for _, map in ipairs({currentlyCrafting, lastStored, shortages, filling, duplicateLoggedAt}) do
         if map[old] ~= nil and map[new] == nil then map[new] = map[old] end
         map[old] = nil
     end
@@ -737,6 +831,7 @@ end
 -- 每次 update：檢查完成與逾時，輪到時下單（同一個 ME 網路只有負責的那台下單）
 function crafting.update()
     pcall(readPower)
+    pcall(saveShortages)
     guard("回報出錯", publishReport)
     if meInterface() ~= nil then
         -- 同一個 ME 網路只有一台負責下單；待命時仍追蹤自己先前下的單
