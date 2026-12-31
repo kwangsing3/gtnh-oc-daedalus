@@ -4,7 +4,7 @@
 --不列逐項庫存（使用者定案）：外框「自動補貨 · ME」，負責／待命、ME 一行「產 耗 淨 儲」、補貨達成率與
 --狀態計數（達標、合成中、排隊、缺料、逾時）、需要處理、合成中、排隊、CPU、最近補貨；寬的版面加 ME 近 1 小時產／耗趨勢。
 --缺料清單（存檔的缺料紀錄）鋪滿左欄 ME 下面的整塊；一欄時在最下面（使用者定案 2027-01-01）。
---版面依寬度：< 90 一欄；< 125 兩欄（左 ME＋最近補貨，右補貨）；更寬三欄（ME｜補貨｜最近補貨）。
+--版面依寬度：< 90 一欄；< 125 兩欄（左 ME＋缺料＋最近補貨，右補貨）；更寬三欄（ME＋缺料｜補貨｜最近補貨＋合成 CPU）。
 --ME 容量與物品種類數不顯示（使用者定案）。
 local gui = require("lib.graphics.gui")
 local panelKit = require("lib.graphics.panelKit")
@@ -290,6 +290,46 @@ local function drawHistory(x, y, w, bottom, s)
     end
 end
 
+--經過時間：「N 分」，一小時以上「H 時 MM 分」；early（開機前就在做）前面加「≥ 」
+local function duration(minutes, early)
+    minutes = math.max(0, math.floor(tonumber(minutes) or 0))
+    local text = minutes < 60 and (minutes .. " 分") or string.format("%d 時 %02d 分", math.floor(minutes / 60), minutes % 60)
+    return (early and "≥ " or "") .. text
+end
+--合成 CPU（使用者定案 2027-01-01：三欄時右欄下 2/3）：每台忙碌的 CPU 一列，左邊成品，右邊 CPU 名稱、補貨／其他、
+--已經做多久（Daedalus 自己的計時，做最久的在前，回報時已排好）。放不下時最後一列寫「還有 N 台」
+local function drawCpuJobs(x, y, w, bottom, data)
+    if y + 1 > bottom then return end
+    local jobs = data.cpuJobs
+    local busy = #jobs + (tonumber(data.cpuSkipped) or 0)
+    local cpus = type(data.cpus) == "table" and data.cpus or {}
+    local summary = "忙碌 " .. busy .. " 台" .. (cpus.free and (" · 空閒 " .. tostring(cpus.free) .. " 台") or "")
+    line(x, y, w, "合成 CPU", white, summary, label)
+    local row = y + 1
+    if busy == 0 then
+        put(x, row, gui.truncate("沒有忙碌的 CPU", w), label)
+        return
+    end
+    for i, job in ipairs(jobs) do
+        if row > bottom then break end
+        if row == bottom and i < #jobs then
+            put(x, row, gui.truncate("還有 " .. (#jobs - i + 1) .. " 台", w), label)
+            return
+        end
+        if type(job) == "table" then
+            local cpu = (job.n ~= nil and job.n ~= "") and tostring(job.n) or "未命名"
+            local right = cpu .. " · " .. (job.a and "補貨" or "其他") .. " · " .. duration(job.m, job.e)
+            put(x, row, "●", job.a and cyan or white)
+            local final = job.f and name(job.f) or "成品不明"
+            line(x + 2, row, w - 2, final, job.f and white or label, right, label)
+        end
+        row = row + 1
+    end
+    if (tonumber(data.cpuSkipped) or 0) > 0 and row <= bottom then
+        put(x, row, gui.truncate("另有 " .. data.cpuSkipped .. " 台沒追蹤（合成計時「最多追蹤CPU」）", w), label)
+    end
+end
+
 local sparks = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
 --ME 產電／耗電近 1 小時；回傳下一列
 local function drawTrend(x, y, w, bottom, data)
@@ -448,7 +488,15 @@ function stockPanel.draw(target, width, height, data, host)
         divider(x0 + cw + 1)
         drawStock(x0 + cw + 3, cw)
         divider(x0 + 2 * cw + 4)
-        drawHistory(x0 + 2 * cw + 6, top, w0 - 2 * cw - 6, columnBottom, s)
+        --右欄（使用者定案 2027-01-01）：上 1/3 最近補貨，下 2/3 合成 CPU；舊版主機沒有 cpuJobs 時整欄給最近補貨
+        local rx, rw = x0 + 2 * cw + 6, w0 - 2 * cw - 6
+        if type(data.cpuJobs) == "table" then
+            local historyBottom = top + math.floor((columnBottom - top + 1) / 3) - 1
+            drawHistory(rx, top, rw, historyBottom, s)
+            drawCpuJobs(rx, historyBottom + 2, rw, columnBottom, data)
+        else
+            drawHistory(rx, top, rw, columnBottom, s)
+        end
     end
     if footerRow then
         put(x0, footerRow, gui.truncate("低於目標量 " .. tostring(data.lowPercent or 95) ..

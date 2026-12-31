@@ -710,7 +710,11 @@ crafting = require("modules.tools.autostocker.crafting")({
     displayName = function(english) return itemNames.display(english) end,
     itemOptions = function() return itemStore.items end,
     listVersion = function() return itemStore.version end,
-    searchResult = function() return searchResult end
+    searchResult = function() return searchResult end,
+    cpuJobs = function()
+        if craftTiming == nil then return nil end
+        return craftTiming.cpuJobs()
+    end
 })
 
 local namesEpoch = 0

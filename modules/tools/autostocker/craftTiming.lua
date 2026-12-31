@@ -52,6 +52,7 @@ local roundStart = nil
 local lastRound = {cost = nil, watching = 0, skipped = 0, error = nil}
 local lastReport = nil
 local lastStepAt, lastRoundAt = -math.huge, -math.huge
+local roundsFinished = 0 --跑完幾輪；第一輪就看到在忙的 CPU 是開機前開始的，真正開始時間不知道（cpuJobs 的 early）
 
 local function number(value, low, high, default)
     value = tonumber(value)
@@ -191,6 +192,7 @@ local function pollOne(entry, now)
         local finalKey, finalLabel = aeCpu.finalOutput(entry)
         job = tracker.new(now, finalKey, finalKey and finalLabel or nil) --讀不到時第二個值是原因，不是名稱
         job.fp, job.cpuName, job.monitor = fp, entry.name, finalKey ~= nil or finalLabel ~= aeCpu.noMonitor
+        job.early = roundsFinished == 0
         jobs[index] = job
     end
     local active, labels = aeCpu.items(entry, "active")
@@ -253,6 +255,7 @@ function craftTiming.update()
         pollOne(table.remove(queue, 1), now)
         if #queue == 0 and roundStart then
             lastRound.cost = now - roundStart
+            roundsFinished = roundsFinished + 1
             prune(now)
             lastReport = buildReport(now)
             report.publish(reportName, lastReport)
@@ -264,6 +267,7 @@ function craftTiming.update()
         --沒有忙碌的 CPU（或讀不到 ME）時這一輪沒有要讀的，直接回報
         if not startRound(now) or #queue == 0 then
             lastRound.cost = nil
+            roundsFinished = roundsFinished + 1
             prune(now)
             lastReport = buildReport(now)
             report.publish(reportName, lastReport)
@@ -286,6 +290,18 @@ end
 --讀不到 ME 或 CPU 的原因，沒有時 nil
 function craftTiming.getReadError()
     return lastRound.error
+end
+
+--補貨監控右欄「合成 CPU」用（使用者定案 2027-01-01：時間用 Daedalus 自己的計時，不用 ME 的）：
+--追蹤中的每台忙碌 CPU {index, name CPU 名稱, final 成品（中文，讀不到時 nil）, startedAt 看到它開始忙的
+--computer.uptime(), early 開機後第一輪就在忙（真正開始得更早）}；第二個回傳值是超過「最多追蹤CPU」沒追蹤的台數
+function craftTiming.cpuJobs()
+    local list = {}
+    for index, job in pairs(jobs) do
+        table.insert(list, {index = index, name = job.cpuName, final = job.finalLabel and display(job.finalLabel) or nil,
+            startedAt = job.startedAt, early = job.early or nil})
+    end
+    return list, lastRound.skipped or 0
 end
 
 --給畫面：本機最近一次的回報（還沒跑完第一輪時 nil）

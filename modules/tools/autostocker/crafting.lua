@@ -718,6 +718,32 @@ local function publishReport()
             m = math.floor((now - (t.startTime or now)) / 60)})
     end
     data.crafts = crafts
+    -- 合成 CPU（補貨監控右欄）：每台忙碌的 CPU [i] = {n CPU 名稱, f 成品（中文）, m 已經過分鐘, e 開機前就在做, a 自動補貨下的}
+    -- 時間用合成計時自己看到的開始時間（不用 ME 的）；自動補貨下的單用下單時間（較早的那個）。
+    -- cpuSkipped：超過合成計時「最多追蹤CPU」沒列出的台數。合成計時沒載入時兩個都是 nil（面板右欄全給最近補貨）
+    if shared.cpuJobs then
+        local okJobs, jobs, skipped = pcall(shared.cpuJobs)
+        if okJobs and type(jobs) == "table" then
+            local list = {}
+            for _, job in ipairs(jobs) do
+                local started, ours = job.startedAt, false
+                for _, t in ipairs(requestTrackers) do
+                    if t.cpuIndex == job.index and not t.cpuEnded then
+                        ours = true
+                        if t.startTime and (started == nil or t.startTime < started) then started = t.startTime end
+                    end
+                end
+                table.insert(list, {n = job.name, f = job.final,
+                    m = math.max(0, math.floor((now - (started or now)) / 60)), e = (job.early and not ours) or nil, a = ours or nil})
+            end
+            table.sort(list, function(a, b)
+                if a.m ~= b.m then return a.m > b.m end
+                return tostring(a.f) < tostring(b.f)
+            end)
+            data.cpuJobs = list
+            data.cpuSkipped = tonumber(skipped) and skipped > 0 and math.floor(skipped) or nil
+        end
+    end
     -- 補貨清單：每項一個頂層鍵 "item:<物品鍵>" = {n 名稱, t 目標量, s 上次查到的庫存, c 製作中}，
     -- 頂層分開才不會讓單則回報超過封包上限（report 依頂層鍵切段）。Main 的自動補貨設定頁讀這些顯示與修改。
     -- p 每次下單%、off 停用（補貨編輯頁的每項選項，沒有就不帶）。
